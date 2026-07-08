@@ -1,0 +1,70 @@
+import type { Page } from "@/types/master";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+export function getToken() {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("access_token");
+}
+
+async function refreshAccessToken() {
+  const refreshToken = localStorage.getItem("refresh_token");
+  if (!refreshToken) return false;
+  const response = await fetch(`${API_URL}/auth/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: refreshToken }) });
+  if (!response.ok) return false;
+  const tokens = await response.json();
+  localStorage.setItem("access_token", tokens.access_token);
+  localStorage.setItem("refresh_token", tokens.refresh_token);
+  return true;
+}
+
+async function request(path: string, init: RequestInit = {}) {
+  const headers = new Headers(init.headers);
+  if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  const token = getToken();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  return fetch(`${API_URL}${path}`, { ...init, headers });
+}
+
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response = await request(path, init);
+  if (response.status === 401 && !path.startsWith("/auth/refresh") && !path.startsWith("/auth/login")) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) response = await request(path, init);
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({ detail: response.statusText }));
+    throw new ApiError(response.status, body.detail ?? "Request failed");
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+
+export function pageUrl(path: string, params: Record<string, string | number | boolean | undefined | null> = {}) {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  });
+  return `${path}${query.size ? `?${query}` : ""}`;
+}
+
+export async function downloadExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
+  const token = getToken();
+  const query = new URLSearchParams(filters as Record<string, string>);
+  const response = await fetch(`${API_URL}/exports/survey-entries.${format}?${query}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `survey-entries.${format}`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+export type { Page };

@@ -1,0 +1,102 @@
+import uuid
+from decimal import Decimal
+
+from sqlalchemy import Boolean, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models.base import Base, TimestampMixin, UUIDMixin
+
+
+class CompanyScoped:
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "products"
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    sku: Mapped[str | None] = mapped_column(String(80), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", "is_deleted", name="uq_products_company_name_deleted"),
+        Index("ix_products_company_active", "company_id", "is_active", "is_deleted"),
+    )
+
+
+class Territory(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "territories"
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    area: Mapped[str | None] = mapped_column(String(160), index=True)
+    city: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(120))
+    __table_args__ = (
+        UniqueConstraint("company_id", "name", "area", "is_deleted", name="uq_territories_company_name_area_deleted"),
+        Index("ix_territories_company_active", "company_id", "is_active", "is_deleted"),
+    )
+
+
+class Speciality(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "specialities"
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    __table_args__ = (UniqueConstraint("company_id", "name", "is_deleted", name="uq_specialities_company_name_deleted"),)
+
+
+class Degree(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "degrees"
+    name: Mapped[str] = mapped_column(String(160), index=True)
+    __table_args__ = (UniqueConstraint("company_id", "name", "is_deleted", name="uq_degrees_company_name_deleted"),)
+
+
+class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "retailers"
+    name: Mapped[str] = mapped_column(String(180), index=True)
+    normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
+    address: Mapped[str | None] = mapped_column(Text)
+    extra: Mapped[dict | None] = mapped_column(JSONB, default=dict)
+    __table_args__ = (
+        UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_retailer_normal_area_deleted"),
+        Index("ix_retailers_company_phone_area", "company_id", "phone", "territory_id"),
+        Index("ix_retailers_company_active", "company_id", "is_active", "is_deleted"),
+    )
+
+
+class Competitor(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "competitors"
+    name: Mapped[str] = mapped_column(String(180), index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    extra: Mapped[dict | None] = mapped_column(JSONB, default=dict)
+    __table_args__ = (
+        UniqueConstraint("company_id", "product_id", "name", "is_deleted", name="uq_competitors_company_product_name_deleted"),
+        Index("ix_competitors_company_active", "company_id", "is_active", "is_deleted"),
+    )
+
+
+class Hospital(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "hospitals"
+    name: Mapped[str] = mapped_column(String(180), index=True)
+    normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
+    address: Mapped[str | None] = mapped_column(Text)
+    __table_args__ = (
+        UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_hospitals_company_name_area_deleted"),
+        Index("ix_hospitals_company_active", "company_id", "is_active", "is_deleted"),
+    )
+
+
+class Doctor(UUIDMixin, TimestampMixin, CompanyScoped, Base):
+    __tablename__ = "doctors"
+    name: Mapped[str] = mapped_column(String(180), index=True)
+    normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    speciality_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("specialities.id", ondelete="SET NULL"), index=True)
+    degree_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("degrees.id", ondelete="SET NULL"), index=True)
+    hospital_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hospitals.id", ondelete="SET NULL"), index=True)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    __table_args__ = (
+        UniqueConstraint("company_id", "normalized_name", "degree_id", "hospital_id", "is_deleted", name="uq_doctors_company_name_degree_hospital_deleted"),
+        Index("ix_doctors_company_active", "company_id", "is_active", "is_deleted"),
+    )

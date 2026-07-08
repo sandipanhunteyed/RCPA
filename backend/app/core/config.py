@@ -1,0 +1,23 @@
+from pydantic import AnyHttpUrl, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "Medical RCPA Field Survey"
+    database_url: str = "postgresql+asyncpg://rcpa:rcpa@localhost:5432/rcpa"
+    secret_key: str = "dev-secret"
+    access_token_minutes: int = 60
+    refresh_token_days: int = 14
+    backend_cors_origins: list[str] = ["http://localhost:3000"]
+
+    @field_validator("backend_cors_origins", mode="before")
+    @classmethod
+    def split_origins(cls, value: str | list[AnyHttpUrl]) -> list[str]:
+        if isinstance(value, str):
+            return [item.strip() for item in value.split(",") if item.strip()]
+        return [str(item) for item in value]
+
+
+settings = Settings()

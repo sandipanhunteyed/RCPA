@@ -1,0 +1,4 @@
+export function FieldMappingSelector({ value, onChange, name }: { value?: string; onChange: (value: string) => void; name?: string }) {
+  const mappings = ["", "retailer.name", "retailer.phone", "territory.area", "competitor.1.name", "competitor.1.mrp", "competitor.2.name", "competitor.2.mrp", "competitor.3.name", "competitor.3.mrp", "doctor.name", "doctor.speciality", "doctor.degree", "hospital.name"];
+  return <select name={name} defaultValue={value ?? ""} onChange={(event) => onChange(event.target.value)}>{mappings.map((item) => <option key={item} value={item}>{item || "No mapping"}</option>)}</select>;
+}

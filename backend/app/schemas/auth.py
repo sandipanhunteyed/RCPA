@@ -6,7 +6,7 @@ from app.schemas.common import ORMModel
 
 
 class LoginRequest(BaseModel):
-    email: EmailStr
+    email: str
     password: str
 
 
@@ -28,6 +28,7 @@ class MeResponse(ORMModel):
     id: uuid.UUID
     company_id: uuid.UUID
     name: str
-    email: EmailStr
+    email: str
     role: str
     permissions: list[str] = []
+

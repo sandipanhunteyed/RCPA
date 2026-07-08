@@ -2,7 +2,7 @@ import asyncio
 
 from sqlalchemy import select
 
-from app.core.database import AsyncSessionLocal
+from app.core.database import get_db
 from app.core.security import hash_password
 from app.models.master import Product
 from app.models.survey import FieldType, OptionsSource, SurveyTemplate, SurveyTemplateField
@@ -29,7 +29,7 @@ DEFAULT_FIELDS = [
 
 
 async def seed() -> None:
-    async with AsyncSessionLocal() as db:
+    async for db in get_db():
         company = await db.scalar(select(Company).where(Company.code == "DEMO"))
         if not company:
             company = Company(name="Demo Medical Company", code="DEMO")

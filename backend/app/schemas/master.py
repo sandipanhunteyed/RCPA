@@ -203,9 +203,11 @@ class UserRead(ORMModel):
     id: uuid.UUID
     company_id: uuid.UUID
     name: str
-    email: EmailStr
+    email: str
     phone: str | None = None
     role_id: uuid.UUID
     territory_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
     is_active: bool
+
+

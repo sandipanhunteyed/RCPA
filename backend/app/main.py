@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, exports, hospitals, products, retailers, roles, specialities, survey_entries, survey_templates, territories, users
 from app.core.config import settings
@@ -40,3 +41,11 @@ for router in [
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/docs", include_in_schema=False)
+async def docs_alias():
+    return get_swagger_ui_html(
+        openapi_url="/api/openapi.json",
+        title=f"{settings.app_name} - Swagger UI",
+    )

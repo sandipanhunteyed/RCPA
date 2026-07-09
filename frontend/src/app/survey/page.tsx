@@ -38,15 +38,15 @@ function ImportResultDialog({ result, onClose }: { result?: ImportSummary; onClo
   if (!result) return null;
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
-      <Card className="w-full max-w-xl p-5">
-        <h2 className="text-lg font-black text-brand-900">Excel import complete</h2>
-        <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          <div className="rounded-xl bg-brand-50 p-3"><p className="text-xs font-black uppercase text-slate-400">Products</p><p className="text-2xl font-black text-brand-900">{result.products_processed}</p></div>
-          <div className="rounded-xl bg-emerald-50 p-3"><p className="text-xs font-black uppercase text-slate-400">Imported</p><p className="text-2xl font-black text-emerald-700">{result.rows_imported}</p></div>
-          <div className="rounded-xl bg-amber-50 p-3"><p className="text-xs font-black uppercase text-slate-400">Skipped</p><p className="text-2xl font-black text-amber-700">{result.rows_skipped}</p></div>
+      <Card className="w-full max-w-xl rounded-xl border-slate-200 p-4 shadow-sm">
+        <h2 className="text-base font-black text-brand-900">Excel import complete</h2>
+        <div className="mt-3 grid gap-2 sm:grid-cols-3">
+          <div className="rounded-lg bg-brand-50 p-3"><p className="text-[10px] font-black uppercase text-slate-400">Products</p><p className="text-xl font-black text-brand-900">{result.products_processed}</p></div>
+          <div className="rounded-lg bg-emerald-50 p-3"><p className="text-[10px] font-black uppercase text-slate-400">Imported</p><p className="text-xl font-black text-emerald-700">{result.rows_imported}</p></div>
+          <div className="rounded-lg bg-amber-50 p-3"><p className="text-[10px] font-black uppercase text-slate-400">Skipped</p><p className="text-xl font-black text-amber-700">{result.rows_skipped}</p></div>
         </div>
-        {result.errors.length > 0 && <div className="mt-4 max-h-52 overflow-auto rounded-xl border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-xs uppercase text-slate-400"><tr><th className="p-2">Sheet</th><th className="p-2">Row</th><th className="p-2">Error</th></tr></thead><tbody>{result.errors.map((error, index) => <tr key={index} className="border-t border-slate-100"><td className="p-2">{error.sheet ?? "-"}</td><td className="p-2">{error.row ?? "-"}</td><td className="p-2 text-rose-700">{error.error}</td></tr>)}</tbody></table></div>}
-        <div className="mt-5 flex justify-end"><Button onClick={onClose}>Close</Button></div>
+        {result.errors.length > 0 && <div className="mt-3 max-h-52 overflow-auto rounded-lg border border-slate-200"><table className="w-full text-sm"><thead className="bg-slate-50 text-left text-[10px] uppercase text-slate-400"><tr><th className="p-2">Sheet</th><th className="p-2">Row</th><th className="p-2">Error</th></tr></thead><tbody>{result.errors.map((error, index) => <tr key={index} className="border-t border-slate-100"><td className="p-2">{error.sheet ?? "-"}</td><td className="p-2">{error.row ?? "-"}</td><td className="p-2 text-rose-700">{error.error}</td></tr>)}</tbody></table></div>}
+        <div className="mt-4 flex justify-end"><Button onClick={onClose}>Close</Button></div>
       </Card>
     </div>
   );
@@ -90,37 +90,36 @@ export default function SurveyPage() {
 
   return (
     <AppShell>
-      <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><ShieldCheck size={14} /> Field workflow</div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Medical RCPA Survey</h2>
-          <p className="muted-copy">Capture retailer, competitor, doctor and hospital intelligence with product-specific templates.</p>
+      <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-black text-brand-700"><ShieldCheck size={12} /> Field workflow</div>
+          <h2 className="mt-1 text-lg font-black tracking-tight text-brand-900 sm:text-xl">Medical RCPA Survey</h2>
+          <p className="text-sm text-slate-500">Retailer, competitor, doctor and hospital capture with Excel-compatible import/export.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <label className="inline-flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-bold text-slate-800 shadow-sm transition hover:-translate-y-0.5 hover:border-brand-200 hover:bg-brand-50"><Upload size={16} /> Import Excel<input type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) importExcel.mutate(file); event.target.value = ""; }} /></label>
-          <Button variant="secondary" onClick={sample}><FileSpreadsheet size={16} /> Sample Excel</Button>
-          <Button variant="secondary" onClick={exportActive}><Download size={16} /> Export Excel</Button>
-          <Button onClick={() => setAdding(true)}><Plus size={16} /> Add Entry</Button>
+          <label className="inline-flex min-h-9 cursor-pointer items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 shadow-sm transition hover:border-brand-200 hover:bg-brand-50"><Upload size={14} /> Import Excel<input type="file" accept=".xlsx,.xlsm" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) importExcel.mutate(file); event.target.value = ""; }} /></label>
+          <Button className="min-h-9 px-3" variant="secondary" onClick={sample}><FileSpreadsheet size={14} /> Sample Excel</Button>
+          <Button className="min-h-9 px-3" variant="secondary" onClick={exportActive}><Download size={14} /> Export Excel</Button>
+          <Button className="min-h-9 px-3" onClick={() => setAdding(true)}><Plus size={14} /> Add Entry</Button>
         </div>
       </div>
       <ProductTabs products={products.data?.items ?? []} activeId={activeProduct} counts={counts} onChange={setProductId} />
-      <div className="mb-5 grid gap-4 lg:grid-cols-[360px_1fr]">
+      <div className="mb-3 grid gap-3 lg:grid-cols-[280px_1fr] lg:items-start">
         <SurveyProgressCard label="Current product progress" count={entries.length} target={template?.target_count ?? 40} />
-        <Card className="grid gap-4 p-5 md:grid-cols-3">
-          <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Template</p><p className="mt-1 font-black text-brand-900">{template?.name ?? "Loading"}</p></div>
-          <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Sections</p><p className="mt-1 font-black text-brand-900">Retail, Pricing, Doctor, Hospital</p></div>
-          <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Excel Format</p><p className="mt-1 font-black text-emerald-700">One sheet per product</p></div>
-        </Card>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Template</p><p className="mt-1 text-sm font-black text-brand-900">{template?.name ?? "Loading"}</p></Card>
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Sections</p><p className="mt-1 text-sm font-black text-brand-900">Retail, Pricing, Doctor, Hospital</p></Card>
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Workbook</p><p className="mt-1 text-sm font-black text-emerald-700">4 product sheets</p></Card>
+        </div>
       </div>
       {adding && template ? <DynamicSurveyForm fields={template.fields} onSave={async (values, submit) => { await save.mutateAsync({ values, submit }); }} /> : null}
-      <div className="mt-5 grid gap-3">
-        {allEntries.isLoading && Array.from({ length: 3 }).map((_, i) => <Card key={i} className="h-28 skeleton" />)}
+      <div className="mt-3 grid gap-2.5">
+        {allEntries.isLoading && Array.from({ length: 3 }).map((_, i) => <Card key={i} className="h-24 rounded-xl border-slate-200 bg-white shadow-sm skeleton" />)}
         {entries.map((entry) => <SurveyEntryCard key={entry.id} entry={entry} />)}
-        {!allEntries.isLoading && !entries.length && <Card className="p-10 text-center"><div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-700"><Plus size={22} /></div><h2 className="mt-4 font-black text-brand-900">No entries for this product yet</h2><p className="muted-copy mx-auto mt-1 max-w-md">Start with Add Entry. The form follows the selected product template and keeps historical survey values intact.</p></Card>}
+        {!allEntries.isLoading && !entries.length && <Card className="rounded-xl border-slate-200 p-8 text-center shadow-sm"><div className="mx-auto grid size-12 place-items-center rounded-xl bg-brand-50 text-brand-700"><Plus size={18} /></div><h2 className="mt-3 text-base font-black text-brand-900">No entries for this product yet</h2><p className="mx-auto mt-1 max-w-md text-sm text-slate-500">Add Entry opens the same form-based survey flow and keeps historical values intact.</p></Card>}
       </div>
       <StickySurveyActions onAdd={() => setAdding(true)} onExport={exportActive} />
       <ImportResultDialog result={importResult} onClose={() => setImportResult(undefined)} />
     </AppShell>
   );
 }
-

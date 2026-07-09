@@ -1,10 +1,10 @@
-"use client";
+﻿"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, ChevronRight, FileCheck2, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, Settings2, ShieldCheck, Users, Database } from "lucide-react";
+import { Bell, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, ShieldCheck, Users } from "lucide-react";
 import { logout, me } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
@@ -36,6 +36,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const setUser = useAuthStore((state) => state.setUser);
   const auth = useQuery({ queryKey: ["me"], queryFn: me, retry: false });
   const user = auth.data;
+  const isSurveyPage = path === "/survey";
+  const [desktopCollapsed, setDesktopCollapsed] = useState(isSurveyPage);
   const breadcrumb = useMemo(() => {
     const current = nav.find((item) => item.href === path);
     return current ? [current.group, current.label] : ["Workspace"];
@@ -46,29 +48,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (auth.isError) router.replace("/login");
   }, [auth.data, auth.isError, router, setUser]);
 
+  useEffect(() => {
+    setDesktopCollapsed(isSurveyPage);
+  }, [isSurveyPage]);
+
   if (auth.isLoading) return <ShellSkeleton />;
 
   return (
     <div className="min-h-screen bg-transparent text-slate-950">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-72 border-r border-white/70 bg-white/85 p-4 shadow-soft backdrop-blur-xl lg:block">
-        <Link href="/survey" className="flex items-center gap-3 rounded-2xl bg-brand-900 p-3 text-white shadow-soft">
-          <div className="grid size-11 place-items-center rounded-xl bg-white/15 text-lg font-black">R</div>
-          <div>
-            <p className="text-sm font-black tracking-wide">RCPA CRM</p>
-            <p className="text-xs text-brand-100">Medical field force suite</p>
-          </div>
-        </Link>
-        <div className="mt-6 space-y-6">
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:block ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
+        <div className="flex items-center justify-between">
+          <Link href="/survey" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
+            <div className="grid size-8 place-items-center rounded-lg bg-white/15 text-sm font-black">R</div>
+            {!desktopCollapsed && (
+              <div>
+                <p className="text-sm font-black tracking-wide">RCPA CRM</p>
+                <p className="text-[11px] text-brand-100">Field survey suite</p>
+              </div>
+            )}
+          </Link>
+          <Button variant="ghost" className={`hidden h-8 w-8 px-0 lg:inline-flex ${desktopCollapsed ? "absolute left-[84px] top-4 border border-slate-200 bg-white shadow-sm" : ""}`} onClick={() => setDesktopCollapsed((current) => !current)} title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
+            {desktopCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          </Button>
+        </div>
+        <div className="mt-5 space-y-5">
           {["Field force", "Management", "Configuration"].map((group) => (
             <div key={group}>
-              <p className="mb-2 px-3 text-[11px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>
+              {!desktopCollapsed && <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>}
               <div className="space-y-1">
                 {nav.filter((item) => item.group === group).map((item) => {
                   const Icon = item.icon;
                   const active = path === item.href;
                   return (
-                    <Link key={item.href} href={item.href} className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition ${active ? "bg-brand-50 text-brand-700 shadow-sm" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}>
-                      <Icon size={18} /> {item.label}
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      title={desktopCollapsed ? item.label : undefined}
+                      className={`flex items-center rounded-xl text-sm font-bold transition ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}
+                    >
+                      <Icon size={18} />
+                      {!desktopCollapsed && item.label}
                     </Link>
                   );
                 })}
@@ -76,44 +95,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           ))}
         </div>
-        <div className="absolute bottom-4 left-4 right-4 rounded-2xl border border-brand-100 bg-brand-50 p-4">
-          <div className="flex items-center gap-2 text-sm font-black text-brand-900"><Settings2 size={16} /> Enterprise ready</div>
-          <p className="mt-2 text-xs leading-5 text-brand-800">Templates, masters, approvals and exports stay connected to live backend APIs.</p>
-        </div>
       </aside>
 
-      <header className="sticky top-0 z-20 border-b border-white/70 bg-white/80 backdrop-blur-xl lg:ml-72">
-        <div className="flex items-center gap-3 px-4 py-3 lg:px-7">
+      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
+        <div className={`flex items-center gap-3 px-4 ${isSurveyPage ? "py-2.5" : "py-3"} lg:px-5`}>
           <Button variant="ghost" className="px-3 lg:hidden"><Menu size={18} /></Button>
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-xs font-bold uppercase tracking-wide text-slate-400">
+            <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
               {breadcrumb.map((item, index) => <span key={item} className="inline-flex items-center gap-1">{index > 0 && <ChevronRight size={13} />}{item}</span>)}
             </div>
-            <h1 className="truncate text-lg font-black tracking-tight text-brand-900 md:text-2xl">{breadcrumb.at(-1)}</h1>
+            <h1 className={`truncate font-black tracking-tight text-brand-900 ${isSurveyPage ? "text-base md:text-lg" : "text-lg md:text-2xl"}`}>{breadcrumb.at(-1)}</h1>
           </div>
-          <label className="relative hidden w-full max-w-sm normal-case tracking-normal md:block">
-            <Search className="absolute left-3 top-2.5 text-slate-400" size={17} />
-            <input className="h-10 pl-10" placeholder="Search retailers, doctors, entries..." />
+          <label className="relative hidden w-full max-w-[220px] normal-case tracking-normal xl:block">
+            <Search className="absolute left-3 top-2 text-slate-400" size={15} />
+            <input className="h-8 pl-9 text-sm" placeholder="Search..." />
           </label>
-          <Button variant="secondary" className="hidden px-3 md:inline-flex"><Bell size={17} /></Button>
-          <div className="hidden items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm sm:flex">
-            <div className="grid size-9 place-items-center rounded-xl bg-brand-100 text-sm font-black text-brand-800">{user?.name?.slice(0, 1) ?? "A"}</div>
+          <Button variant="secondary" className="hidden h-8 px-2.5 md:inline-flex"><Bell size={15} /></Button>
+          <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm sm:flex">
+            <div className="grid size-8 place-items-center rounded-lg bg-brand-100 text-xs font-black text-brand-800">{user?.name?.slice(0, 1) ?? "A"}</div>
             <div className="leading-tight">
-              <p className="text-sm font-black text-slate-900">{user?.name ?? "Admin"}</p>
+              <p className="text-xs font-black text-slate-900">{user?.name ?? "Admin"}</p>
               <p className="text-xs text-slate-500">{user?.role ?? "Workspace"}</p>
             </div>
           </div>
-          <Button variant="ghost" onClick={logout} title="Logout"><LogOut size={17} /><span className="hidden md:inline">Logout</span></Button>
+          <Button variant="ghost" className="h-8 px-2.5" onClick={logout} title="Logout"><LogOut size={15} /><span className="hidden md:inline">Logout</span></Button>
         </div>
-        <nav className="flex gap-2 overflow-x-auto px-4 pb-3 lg:hidden">
+        <nav className="flex gap-2 overflow-x-auto px-4 pb-2 lg:hidden">
           {nav.map((item) => {
             const Icon = item.icon;
             const active = path === item.href;
-            return <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600"}`}><Icon size={16} /> {item.label}</Link>;
+            return <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600"}`}><Icon size={16} /> {item.label}</Link>;
           })}
         </nav>
       </header>
-      <main className="px-4 py-5 pb-28 lg:ml-72 lg:px-7 lg:py-7">{children}</main>
+      <main className={`px-4 pb-28 ${isSurveyPage ? "py-3" : "py-5"} ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"} ${isSurveyPage ? "lg:px-5 lg:py-4" : "lg:px-7 lg:py-7"}`}>{children}</main>
     </div>
   );
 }

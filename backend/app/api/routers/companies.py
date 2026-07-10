@@ -14,6 +14,7 @@ from app.models.user import Company, RoleCode, User
 from app.repositories.base import Repository
 from app.schemas.common import BaseRead, Page
 from app.services.audit_service import audit
+from app.services.master_csv_service import sample_csv_response
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 repo = Repository(Company)
@@ -46,7 +47,7 @@ def _csv_response(filename: str, rows: list[dict]) -> Response:
     writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(rows)
-    return Response(buffer.getvalue(), media_type="text/csv", headers={"Content-Disposition": f"attachment; filename={filename}"})
+    return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
 @router.get("", response_model=Page)
@@ -61,6 +62,12 @@ async def export_companies(params: ListParams = Depends(), db: AsyncSession = De
     assert_role(user, RoleCode.ADMIN)
     items, _ = await repo.list(db, None, params.search, 1, 5000, params.sort, {"is_active": params.is_active})
     return _csv_response("companies.csv", [_read_company(item) for item in items])
+
+
+@router.get("/sample.csv")
+async def sample_companies(user: User = Depends(current_user)) -> Response:
+    assert_role(user, RoleCode.ADMIN)
+    return sample_csv_response("companies")
 
 
 @router.post("/bulk-import")

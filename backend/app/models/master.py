@@ -96,13 +96,26 @@ class Hospital(UUIDMixin, TimestampMixin, CompanyScoped, Base):
 
 class Doctor(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "doctors"
+    doctor_code: Mapped[str] = mapped_column(String(40), index=True)
     name: Mapped[str] = mapped_column(String(180), index=True)
     normalized_name: Mapped[str] = mapped_column(String(180), index=True)
     speciality_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("specialities.id", ondelete="SET NULL"), index=True)
     degree_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("degrees.id", ondelete="SET NULL"), index=True)
     hospital_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hospitals.id", ondelete="SET NULL"), index=True)
+    territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
     phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    alternate_phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    email: Mapped[str | None] = mapped_column(String(180), index=True)
+    registration_number: Mapped[str | None] = mapped_column(String(80), index=True)
+    clinic: Mapped[str | None] = mapped_column(String(180))
+    address: Mapped[str | None] = mapped_column(Text)
+    city: Mapped[str | None] = mapped_column(String(120))
+    district: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(120))
+    pincode: Mapped[str | None] = mapped_column(String(6), index=True)
     __table_args__ = (
+        UniqueConstraint("company_id", "doctor_code", "is_deleted", name="uq_doctors_company_code_deleted"),
         UniqueConstraint("company_id", "normalized_name", "degree_id", "hospital_id", "is_deleted", name="uq_doctors_company_name_degree_hospital_deleted"),
         Index("ix_doctors_company_active", "company_id", "is_active", "is_deleted"),
+        Index("ix_doctors_company_phone", "company_id", "phone"),
     )

@@ -37,7 +37,11 @@ class Repository(Generic[ModelT]):
         if hasattr(self.model, "is_deleted"):
             conditions.append(self.model.is_deleted.is_(False))
         if search:
-            searchable = [getattr(self.model, attr) for attr in ("name", "email", "phone", "area") if hasattr(self.model, attr)]
+            searchable = [
+                getattr(self.model, attr)
+                for attr in ("name", "email", "phone", "area", "doctor_code", "registration_number", "sku", "code", "pincode")
+                if hasattr(self.model, attr)
+            ]
             if searchable:
                 conditions.append(or_(*[col.ilike(f"%{search}%") for col in searchable]))
         for key, value in (filters or {}).items():

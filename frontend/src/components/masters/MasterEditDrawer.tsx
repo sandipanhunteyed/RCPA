@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useQueries } from "@tanstack/react-query";
 import { LoaderCircle, MapPin, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
-import type { MasterRecord } from "@/types/master";
+import type { MasterRecord, Page } from "@/types/master";
 
-type Field = { name: string; label: string; type?: string; section: string; required?: boolean };
+type Field = { name: string; label: string; type?: string; section: string; required?: boolean; optionsSource?: "degrees" | "specialities" | "hospitals" | "territories" };
 type TerritoryLookupOption = { pincode: string; area: string; city?: string; district?: string; state?: string; region?: string; zone?: string };
 type TerritoryLookup = TerritoryLookupOption & { options: TerritoryLookupOption[] };
 
@@ -53,17 +54,20 @@ const catalog: Record<string, Field[]> = {
   doctors: [
     { name: "name", label: "Doctor Name", section: "Identity", required: true },
     { name: "doctor_code", label: "Doctor Code", section: "Identity" },
-    { name: "degree", label: "Degree", section: "Clinical" },
-    { name: "speciality", label: "Speciality", section: "Clinical" },
+    { name: "degree_id", label: "Degree", section: "Clinical", type: "select", optionsSource: "degrees" },
+    { name: "speciality_id", label: "Speciality", section: "Clinical", type: "select", optionsSource: "specialities" },
     { name: "registration_number", label: "Registration Number", section: "Clinical" },
-    { name: "hospital", label: "Hospital", section: "Practice" },
+    { name: "hospital_id", label: "Hospital / Clinic", section: "Practice", type: "select", optionsSource: "hospitals" },
     { name: "clinic", label: "Clinic", section: "Practice" },
+    { name: "territory_id", label: "Area / Territory", section: "Practice", type: "select", optionsSource: "territories" },
     { name: "phone", label: "Phone", section: "Contact" },
+    { name: "alternate_phone", label: "Alternate Phone", section: "Contact" },
     { name: "email", label: "Email", type: "email", section: "Contact" },
     { name: "address", label: "Address", section: "Location" },
-    { name: "birthday", label: "Birthday", type: "date", section: "Relationship" },
-    { name: "potential", label: "Potential", section: "Relationship" },
-    { name: "visit_frequency", label: "Visit Frequency", section: "Relationship" }
+    { name: "city", label: "City", section: "Location" },
+    { name: "district", label: "District", section: "Location" },
+    { name: "state", label: "State", section: "Location" },
+    { name: "pincode", label: "Pincode", section: "Location" }
   ],
   hospitals: [
     { name: "name", label: "Hospital Name", section: "Identity", required: true },
@@ -148,6 +152,16 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
   const [lookupWarning, setLookupWarning] = useState<string>();
   const [isLookingUp, setIsLookingUp] = useState(false);
 
+  const selectSources = useMemo(() => Array.from(new Set(fields.map((field) => field.optionsSource).filter(Boolean))) as Field["optionsSource"][], [fields]);
+  const lookupQueries = useQueries({
+    queries: selectSources.map((source) => ({
+      queryKey: ["master-drawer-options", master, source],
+      queryFn: () => api<Page<MasterRecord>>(`/${source}?size=200`),
+      enabled: open,
+    })),
+  });
+  const lookupMap = Object.fromEntries(selectSources.map((source, index) => [source, lookupQueries[index]?.data?.items ?? []])) as Record<string, MasterRecord[]>;
+
   useEffect(() => {
     setValues(createInitialValues(fields, record));
     setIsActive(record?.is_active ?? true);
@@ -224,21 +238,32 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
             <section key={section} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
               <h3 className="mb-3 font-black text-brand-900">{section}</h3>
               <div className="grid gap-3 md:grid-cols-2">
-                {sectionFields.map((field) => (
-                  <div key={field.name} className={field.name.includes("address") || field.name.includes("description") || field.name.includes("remarks") ? "md:col-span-2" : ""}>
-                    <label>{field.label}</label>
-                    <input
-                      name={field.name}
-                      type={field.type ?? "text"}
-                      inputMode={field.name === "pincode" ? "numeric" : undefined}
-                      maxLength={field.name === "pincode" ? 6 : undefined}
-                      pattern={field.name === "pincode" ? "\\d{6}" : undefined}
-                      value={values[field.name] ?? ""}
-                      onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
-                      required={field.required}
-                    />
-                  </div>
-                ))}
+                {sectionFields.map((field) => {
+                  const options = field.optionsSource ? lookupMap[field.optionsSource] ?? [] : [];
+                  const isWide = field.name.includes("address") || field.name.includes("description") || field.name.includes("remarks");
+                  return (
+                    <div key={field.name} className={isWide ? "md:col-span-2" : ""}>
+                      <label>{field.label}</label>
+                      {field.type === "select" ? (
+                        <select value={values[field.name] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))} required={field.required}>
+                          <option value="">Select {field.label}</option>
+                          {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                        </select>
+                      ) : (
+                        <input
+                          name={field.name}
+                          type={field.type ?? "text"}
+                          inputMode={field.name === "pincode" ? "numeric" : undefined}
+                          maxLength={field.name === "pincode" ? 6 : undefined}
+                          pattern={field.name === "pincode" ? "\\d{6}" : undefined}
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                          required={field.required}
+                        />
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               {master === "territories" && (

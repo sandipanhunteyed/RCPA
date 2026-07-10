@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.common import BaseRead, ORMModel
+from app.services.master_csv_service import normalize_indian_phone, normalize_pincode
 
 
 class ProductCreate(BaseModel):
@@ -43,9 +44,7 @@ class TerritoryBase(BaseModel):
     def validate_pincode(cls, value: str | None) -> str | None:
         if value is None or value == "":
             return None
-        if not value.isdigit() or len(value) != 6:
-            raise ValueError("Pincode must be exactly 6 digits")
-        return value
+        return normalize_pincode(value)
 
 
 class TerritoryCreate(TerritoryBase):
@@ -165,31 +164,75 @@ class HospitalRead(BaseRead):
     address: str | None = None
 
 
-class DoctorCreate(BaseModel):
-    name: str
-    speciality_id: uuid.UUID | None = None
-    degree_id: uuid.UUID | None = None
-    hospital_id: uuid.UUID | None = None
-    phone: str | None = None
-    is_active: bool = True
-
-
-class DoctorUpdate(BaseModel):
+class DoctorBase(BaseModel):
+    doctor_code: str | None = None
     name: str | None = None
     speciality_id: uuid.UUID | None = None
     degree_id: uuid.UUID | None = None
     hospital_id: uuid.UUID | None = None
+    territory_id: uuid.UUID | None = None
     phone: str | None = None
+    alternate_phone: str | None = None
+    email: EmailStr | None = None
+    registration_number: str | None = None
+    clinic: str | None = None
+    address: str | None = None
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    pincode: str | None = Field(default=None, min_length=6, max_length=6)
+
+    @field_validator("doctor_code")
+    @classmethod
+    def normalize_doctor_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip().upper()
+        return text or None
+
+    @field_validator("phone", "alternate_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_indian_phone(value)
+
+    @field_validator("pincode")
+    @classmethod
+    def validate_pincode(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_pincode(value)
+
+
+class DoctorCreate(DoctorBase):
+    name: str
+    is_active: bool = True
+
+
+class DoctorUpdate(DoctorBase):
+    name: str | None = None
     is_active: bool | None = None
 
 
 class DoctorRead(BaseRead):
     company_id: uuid.UUID
+    doctor_code: str
     name: str
     speciality_id: uuid.UUID | None = None
     degree_id: uuid.UUID | None = None
     hospital_id: uuid.UUID | None = None
+    territory_id: uuid.UUID | None = None
     phone: str | None = None
+    alternate_phone: str | None = None
+    email: str | None = None
+    registration_number: str | None = None
+    clinic: str | None = None
+    address: str | None = None
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    pincode: str | None = None
 
 
 class RoleCreate(BaseModel):
@@ -245,4 +288,3 @@ class UserRead(ORMModel):
     territory_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
     is_active: bool
-

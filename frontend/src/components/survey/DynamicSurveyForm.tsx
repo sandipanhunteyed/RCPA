@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -7,6 +7,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Cloud, CloudOff, Plus
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
+import { getMasterOptionLabel, getMasterOptionValue, groupTemplateFields } from "@/lib/templatePresentation";
 import type { Page, MasterRecord } from "@/types/master";
 import type { DynamicFormProps } from "@/types/survey";
 import type { OptionsSource, TemplateField } from "@/types/template";
@@ -21,18 +22,6 @@ const sourceEndpoint: Partial<Record<OptionsSource, string>> = {
   territory_master: "/territories"
 };
 
-const preferredOrder = ["Retail Outlet", "Competitor Pricing", "Doctor Details", "Hospital Details", "Remarks", "Survey"];
-
-function sectionName(field: TemplateField) {
-  const text = `${field.section ?? ""} ${field.field_key} ${field.label}`.toLowerCase();
-  if (text.includes("retail") || text.includes("area") || text.includes("territory")) return "Retail Outlet";
-  if (text.includes("competitor") || text.includes("mrp") || text.includes("price")) return "Competitor Pricing";
-  if (text.includes("doctor") || text.includes("dr") || text.includes("speciality") || text.includes("degree")) return "Doctor Details";
-  if (text.includes("hospital") || text.includes("clinic")) return "Hospital Details";
-  if (text.includes("remark") || text.includes("note")) return "Remarks";
-  return field.section ?? "Survey";
-}
-
 function fieldValueToString(value: unknown) {
   if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
@@ -45,15 +34,8 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
   const [online, setOnline] = useState(true);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const form = useForm<Record<string, unknown>>({ defaultValues: initialValues ?? {}, mode: "onChange" });
-  const activeFields = useMemo(() => fields.filter((f) => f.is_active).sort((a, b) => a.sort_order - b.sort_order), [fields]);
-  const grouped = useMemo(() => {
-    const groups = activeFields.reduce<Record<string, TemplateField[]>>((acc, field) => {
-      const section = sectionName(field);
-      acc[section] = [...(acc[section] ?? []), field];
-      return acc;
-    }, {});
-    return Object.fromEntries(Object.entries(groups).sort(([a], [b]) => (preferredOrder.indexOf(a) === -1 ? 99 : preferredOrder.indexOf(a)) - (preferredOrder.indexOf(b) === -1 ? 99 : preferredOrder.indexOf(b))));
-  }, [activeFields]);
+  const activeFields = useMemo(() => [...fields].filter((f) => f.is_active).sort((a, b) => a.sort_order - b.sort_order), [fields]);
+  const grouped = useMemo(() => groupTemplateFields(activeFields), [activeFields]);
   const dropdownSources = Array.from(new Set(activeFields.map((field) => field.options_source).filter((source) => sourceEndpoint[source])));
   const optionQueries = useQueries({ queries: dropdownSources.map((source) => ({ queryKey: ["options", source], queryFn: () => api<Page<MasterRecord>>(`${sourceEndpoint[source]}?size=200`) })) });
   const optionsBySource = Object.fromEntries(dropdownSources.map((source, index) => [source, optionQueries[index]?.data?.items ?? []])) as Record<string, MasterRecord[]>;
@@ -102,7 +84,7 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
   const duplicateSignals = activeFields.filter((field) => {
     const value = String(values[field.field_key] ?? "").trim().toLowerCase();
     const options = optionsBySource[field.options_source] ?? [];
-    return value.length > 2 && options.some((option) => String(option.name).toLowerCase() === value);
+    return value.length > 2 && options.some((option) => getMasterOptionValue(field.options_source, option).toLowerCase() === value);
   });
 
   return (
@@ -149,7 +131,7 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
                   const datalistId = `${field.id}-options`;
                   const hasMasterSource = Boolean(sourceEndpoint[field.options_source]);
                   const currentValue = fieldValueToString(values[field.field_key]);
-                  const exactMatch = hasMasterSource && options.some((option) => String(option.name).toLowerCase() === currentValue.toLowerCase());
+                  const exactMatch = hasMasterSource && options.some((option) => getMasterOptionValue(field.options_source, option).toLowerCase() === currentValue.toLowerCase());
                   return (
                     <div key={field.id} className={field.field_type === "textarea" ? "md:col-span-2" : ""}>
                       <div className="mb-1 flex items-center justify-between gap-2">
@@ -161,11 +143,11 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
                       ) : field.field_type === "boolean" ? (
                         <label className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-bold normal-case tracking-normal text-slate-700"><input disabled={locked} type="checkbox" className="size-5" {...form.register(field.field_key)} /> Yes / completed</label>
                       ) : field.field_type === "dropdown" || field.field_type === "multi_select" ? (
-                        <select disabled={locked} multiple={field.field_type === "multi_select"} {...form.register(field.field_key, { required: field.required })}><option value="">Select {field.label}</option>{options.map((option) => <option key={String(option.id)} value={String(option.name)}>{String(option.name)}</option>)}</select>
+                        <select disabled={locked} multiple={field.field_type === "multi_select"} {...form.register(field.field_key, { required: field.required })}><option value="">Select {field.label}</option>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(field.options_source, option)}>{getMasterOptionLabel(field.options_source, option)}</option>)}</select>
                       ) : (
                         <>
                           <input disabled={locked} list={hasMasterSource ? datalistId : undefined} type={field.field_type === "date" ? "date" : field.field_type === "number" || field.field_type === "currency" ? "number" : "text"} placeholder={field.placeholder ?? (hasMasterSource ? `Search or create ${field.label}` : field.label)} {...form.register(field.field_key, { required: field.required })} />
-                          {hasMasterSource && <datalist id={datalistId}>{options.map((option) => <option key={String(option.id)} value={String(option.name)} />)}</datalist>}
+                          {hasMasterSource && <datalist id={datalistId}>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(field.options_source, option)}>{getMasterOptionLabel(field.options_source, option)}</option>)}</datalist>}
                         </>
                       )}
                       {field.placeholder && <p className="mt-1 text-xs text-slate-400">{field.placeholder}</p>}
@@ -190,4 +172,3 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
     </form>
   );
 }
-

@@ -7,6 +7,15 @@ export type MasterRecord = {
   is_active: boolean;
   created_at?: string;
   updated_at?: string;
+  pincode?: string;
+  area?: string;
+  city?: string;
+  district?: string;
+  state?: string;
+  region?: string;
+  zone?: string;
+  territory?: string;
+  beat?: string;
   [key: string]: unknown;
 };
 

@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 from app.schemas.common import BaseRead, ORMModel
 
@@ -27,28 +27,61 @@ class ProductRead(BaseRead):
     description: str | None = None
 
 
-class TerritoryCreate(BaseModel):
-    name: str
+class TerritoryBase(BaseModel):
+    name: str | None = None
+    pincode: str | None = Field(default=None, min_length=6, max_length=6)
     area: str | None = None
     city: str | None = None
+    district: str | None = None
     state: str | None = None
+    region: str | None = None
+    zone: str | None = None
+    beat: str | None = None
+
+    @field_validator("pincode")
+    @classmethod
+    def validate_pincode(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        if not value.isdigit() or len(value) != 6:
+            raise ValueError("Pincode must be exactly 6 digits")
+        return value
+
+
+class TerritoryCreate(TerritoryBase):
+    name: str
     is_active: bool = True
 
 
-class TerritoryUpdate(BaseModel):
-    name: str | None = None
-    area: str | None = None
-    city: str | None = None
-    state: str | None = None
+class TerritoryUpdate(TerritoryBase):
     is_active: bool | None = None
 
 
 class TerritoryRead(BaseRead):
     company_id: uuid.UUID
     name: str
+    pincode: str | None = None
     area: str | None = None
     city: str | None = None
+    district: str | None = None
     state: str | None = None
+    region: str | None = None
+    zone: str | None = None
+    beat: str | None = None
+
+
+class TerritoryPincodeOption(BaseModel):
+    pincode: str
+    area: str
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    region: str | None = None
+    zone: str | None = None
+
+
+class TerritoryPincodeLookup(TerritoryPincodeOption):
+    options: list[TerritoryPincodeOption] = Field(default_factory=list)
 
 
 class NameCreate(BaseModel):
@@ -162,12 +195,14 @@ class DoctorRead(BaseRead):
 class RoleCreate(BaseModel):
     name: str
     code: str
+    description: str | None = None
     is_active: bool = True
 
 
 class RoleUpdate(BaseModel):
     name: str | None = None
     code: str | None = None
+    description: str | None = None
     is_active: bool | None = None
 
 
@@ -175,6 +210,7 @@ class RoleRead(BaseRead):
     company_id: uuid.UUID | None = None
     name: str
     code: str
+    description: str | None = None
 
 
 class UserCreate(BaseModel):
@@ -209,5 +245,4 @@ class UserRead(ORMModel):
     territory_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
     is_active: bool
-
 

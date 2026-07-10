@@ -28,12 +28,18 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
 class Territory(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "territories"
     name: Mapped[str] = mapped_column(String(160), index=True)
+    pincode: Mapped[str | None] = mapped_column(String(6), index=True)
     area: Mapped[str | None] = mapped_column(String(160), index=True)
     city: Mapped[str | None] = mapped_column(String(120))
+    district: Mapped[str | None] = mapped_column(String(120))
     state: Mapped[str | None] = mapped_column(String(120))
+    region: Mapped[str | None] = mapped_column(String(120))
+    zone: Mapped[str | None] = mapped_column(String(120))
+    beat: Mapped[str | None] = mapped_column(String(120))
     __table_args__ = (
         UniqueConstraint("company_id", "name", "area", "is_deleted", name="uq_territories_company_name_area_deleted"),
         Index("ix_territories_company_active", "company_id", "is_active", "is_deleted"),
+        Index("ix_territories_company_pincode", "company_id", "pincode"),
     )
 
 

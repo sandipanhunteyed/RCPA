@@ -31,6 +31,7 @@ export type SurveyTemplate = {
   company_id: string;
   product_id: string;
   name: string;
+  description?: string;
   target_count: number;
   is_active: boolean;
   fields: TemplateField[];

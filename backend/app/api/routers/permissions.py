@@ -1,0 +1,63 @@
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import assert_role, current_user, db_session
+from app.models.user import Permission, Role, RoleCode, User
+from app.services.audit_service import audit
+
+router = APIRouter(tags=["permissions"])
+ADMIN_ROLES = (RoleCode.ADMIN,)
+
+
+class PermissionRead(BaseModel):
+    id: uuid.UUID
+    code: str
+    description: str | None = None
+
+
+class RolePermissionsUpdate(BaseModel):
+    permission_codes: list[str]
+
+
+@router.get("/permissions", response_model=list[PermissionRead])
+async def list_permissions(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[PermissionRead]:
+    assert_role(user, *ADMIN_ROLES)
+    rows = list((await db.scalars(select(Permission).order_by(Permission.code.asc()))).all())
+    return [PermissionRead.model_validate(row, from_attributes=True) for row in rows]
+
+
+@router.get("/roles/{role_id}/permissions", response_model=list[PermissionRead])
+async def get_role_permissions(role_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[PermissionRead]:
+    assert_role(user, *ADMIN_ROLES)
+    role = await db.get(Role, role_id)
+    if not role or role.company_id != user.company_id or role.is_deleted:
+        raise HTTPException(404, "Role not found")
+    return [PermissionRead.model_validate(permission, from_attributes=True) for permission in sorted(role.permissions, key=lambda item: item.code)]
+
+
+@router.put("/roles/{role_id}/permissions", response_model=list[PermissionRead])
+async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[PermissionRead]:
+    assert_role(user, *ADMIN_ROLES)
+    role = await db.get(Role, role_id)
+    if not role or role.company_id != user.company_id or role.is_deleted:
+        raise HTTPException(404, "Role not found")
+
+    cleaned_codes = sorted({code.strip() for code in data.permission_codes if code and code.strip()})
+    permissions: list[Permission] = []
+    for code in cleaned_codes:
+        permission = await db.scalar(select(Permission).where(Permission.code == code))
+        if not permission:
+            permission = Permission(code=code, description=code.replace(".", " ").replace("_", " ").title())
+            db.add(permission)
+            await db.flush()
+        permissions.append(permission)
+
+    role.permissions = permissions
+    await audit(db, user.company_id, user.id, "roles", role.id, "update_permissions", after={"permission_codes": cleaned_codes})
+    await db.commit()
+    await db.refresh(role)
+    return [PermissionRead.model_validate(permission, from_attributes=True) for permission in sorted(role.permissions, key=lambda item: item.code)]

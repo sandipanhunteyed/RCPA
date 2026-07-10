@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 
-from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, exports, hospitals, products, retailers, roles, specialities, survey_entries, survey_templates, territories, users
+from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, exports, hospitals, permissions, products, retailers, roles, specialities, survey_entries, survey_templates, territories, users
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 

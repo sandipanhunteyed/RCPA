@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
 from app.models.audit import AuditLog
-from app.models.master import Doctor, Hospital, Retailer
+from app.models.master import Doctor, Hospital, Retailer, Territory
 from app.models.user import RoleCode, User
 from app.repositories.base import Repository
 from app.schemas.common import Page
@@ -48,6 +48,50 @@ def _prepare_values(model: type, data: Any, user: User, partial: bool = False) -
     return values
 
 
+def _normalize_headers(row: dict[str, Any]) -> dict[str, str]:
+    normalized: dict[str, str] = {}
+    for key, value in row.items():
+        if key is None:
+            continue
+        normalized[key.strip().lower()] = "" if value is None else str(value).strip()
+    return normalized
+
+
+def _extract_row_data(create_schema: type, row: dict[str, str]) -> dict[str, Any]:
+    payload: dict[str, Any] = {}
+    for field_name in create_schema.model_fields:
+        variants = {
+            field_name.lower(),
+            field_name.replace("_", " ").lower(),
+            field_name.replace("_", "-").lower(),
+        }
+        raw = next((row[name] for name in variants if name in row), None)
+        if raw is None or raw == "":
+            continue
+        if field_name == "is_active":
+            payload[field_name] = raw.lower() not in {"false", "0", "no", "inactive"}
+        else:
+            payload[field_name] = raw
+    return payload
+
+
+async def _find_existing(model: type, db: AsyncSession, user: User, payload: dict[str, Any]) -> Any:
+    if not hasattr(model, "name") or not hasattr(model, "company_id"):
+        return None
+    name = str(payload.get("name") or "").strip()
+    if not name:
+        return None
+    stmt = select(model).where(model.company_id == user.company_id, model.is_deleted.is_(False))
+    if model is Territory:
+        area = payload.get("area")
+        stmt = stmt.where(model.name.ilike(name))
+        if area:
+            stmt = stmt.where(model.area.ilike(str(area)))
+    else:
+        stmt = stmt.where(model.name.ilike(name))
+    return await db.scalar(stmt)
+
+
 def crud_router(path: str, tag: str, model: type, repo: Repository, create_schema: type, update_schema: type, read_schema: type) -> APIRouter:
     router = APIRouter(prefix=path, tags=[tag])
 
@@ -68,31 +112,28 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         reader = csv.DictReader(StringIO(content))
         created = 0
         updated = 0
-        for row in reader:
-            name = (row.get("name") or row.get("Name") or row.get("title") or "").strip()
-            if not name:
+        for source_row in reader:
+            row = _normalize_headers(source_row)
+            payload = _extract_row_data(create_schema, row)
+            if model is User:
+                payload.setdefault("password", row.get("password") or "Temp@12345")
+            name = str(payload.get("name") or "").strip()
+            if hasattr(model, "name") and not name:
                 continue
-            existing = None
-            if hasattr(model, "name") and hasattr(model, "company_id"):
-                existing = await db.scalar(select(model).where(model.company_id == user.company_id, model.name.ilike(name), model.is_deleted.is_(False)))
+            if model is User and not str(payload.get("email") or "").strip():
+                continue
+
+            existing = await _find_existing(model, db, user, payload)
             if existing:
-                if hasattr(existing, "is_active") and row.get("is_active") is not None:
-                    existing.is_active = str(row.get("is_active")).lower() not in {"false", "0", "no", "inactive"}
+                if model is User and payload.get("password"):
+                    payload["hashed_password"] = hash_password(str(payload.pop("password")))
+                values = _prepare_values(model, update_schema.model_validate(payload), user, partial=True)
+                for key, value in values.items():
+                    setattr(existing, key, value)
                 updated += 1
                 continue
-            values: dict[str, Any] = {"name": name}
-            if hasattr(model, "company_id"):
-                values["company_id"] = user.company_id
-            if hasattr(model, "is_active"):
-                values["is_active"] = str(row.get("is_active", "true")).lower() not in {"false", "0", "no", "inactive"}
-            if model in {Retailer, Doctor, Hospital}:
-                values["normalized_name"] = normalize_name(name)
-            if model is User:
-                values["email"] = (row.get("email") or row.get("Email") or "").strip()
-                if not values["email"]:
-                    continue
-                values["hashed_password"] = hash_password(row.get("password") or "Temp@12345")
-                values["role_id"] = row.get("role_id")
+
+            values = _prepare_values(model, create_schema.model_validate(payload), user)
             item = model(**values)
             db.add(item)
             created += 1

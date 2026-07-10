@@ -43,6 +43,7 @@ class Role(UUIDMixin, TimestampMixin, Base):
     company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     name: Mapped[str] = mapped_column(String(80), index=True)
     code: Mapped[str] = mapped_column(String(40), index=True)
+    description: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     permissions: Mapped[list[Permission]] = relationship(secondary=role_permissions, lazy="selectin")

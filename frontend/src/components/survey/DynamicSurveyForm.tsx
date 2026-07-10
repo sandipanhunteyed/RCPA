@@ -7,10 +7,10 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Cloud, CloudOff, Plus
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { api } from "@/lib/api";
-import { getMasterOptionLabel, getMasterOptionValue, groupTemplateFields } from "@/lib/templatePresentation";
+import { getMasterOptionLabel, getMasterOptionValue, groupTemplateFields, resolveFieldOptionsSource } from "@/lib/templatePresentation";
 import type { Page, MasterRecord } from "@/types/master";
 import type { DynamicFormProps } from "@/types/survey";
-import type { OptionsSource, TemplateField } from "@/types/template";
+import type { OptionsSource } from "@/types/template";
 
 const sourceEndpoint: Partial<Record<OptionsSource, string>> = {
   retailer_master: "/retailers",
@@ -35,10 +35,15 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({});
   const form = useForm<Record<string, unknown>>({ defaultValues: initialValues ?? {}, mode: "onChange" });
   const activeFields = useMemo(() => [...fields].filter((f) => f.is_active).sort((a, b) => a.sort_order - b.sort_order), [fields]);
+  const activeFieldKeys = useMemo(() => new Set(activeFields.map((field) => field.field_key)), [activeFields]);
   const grouped = useMemo(() => groupTemplateFields(activeFields), [activeFields]);
-  const dropdownSources = Array.from(new Set(activeFields.map((field) => field.options_source).filter((source) => sourceEndpoint[source])));
+  const dropdownSources = Array.from(new Set(activeFields.map((field) => resolveFieldOptionsSource(field)).filter((source) => sourceEndpoint[source])));
   const optionQueries = useQueries({ queries: dropdownSources.map((source) => ({ queryKey: ["options", source], queryFn: () => api<Page<MasterRecord>>(`${sourceEndpoint[source]}?size=200`) })) });
   const optionsBySource = Object.fromEntries(dropdownSources.map((source, index) => [source, optionQueries[index]?.data?.items ?? []])) as Record<string, MasterRecord[]>;
+  const territoryOptions = optionsBySource.territory_master ?? [];
+  const specialityOptions = optionsBySource.speciality_master ?? [];
+  const degreeOptions = optionsBySource.degree_master ?? [];
+  const hospitalOptions = optionsBySource.hospital_master ?? [];
 
   useEffect(() => {
     setOpenSections(Object.fromEntries(Object.keys(grouped).map((section, index) => [section, index === 0])));
@@ -69,6 +74,51 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
     return () => sub.unsubscribe();
   }, [form]);
 
+  function setIfPresent(fieldKey: string, value: unknown) {
+    if (!activeFieldKeys.has(fieldKey) || value === undefined || value === null || value === "") return;
+    form.setValue(fieldKey, value, { shouldDirty: true, shouldTouch: true });
+  }
+
+  function matchOption(source: OptionsSource, rawValue: unknown) {
+    const value = fieldValueToString(rawValue).trim().toLowerCase();
+    if (!value) return undefined;
+    return (optionsBySource[source] ?? []).find((option) => getMasterOptionValue(source, option).trim().toLowerCase() === value);
+  }
+
+  function applyMasterAutofill(fieldKey: string, rawValue: unknown) {
+    const field = activeFields.find((item) => item.field_key === fieldKey);
+    if (!field) return;
+    const source = resolveFieldOptionsSource(field);
+    if (!sourceEndpoint[source]) return;
+    const option = matchOption(source, rawValue);
+    if (!option) return;
+
+    if (source === "retailer_master") {
+      setIfPresent("retail_contact_no", option.phone);
+      const territory = territoryOptions.find((item) => item.id === option.territory_id);
+      setIfPresent("area", territory ? getMasterOptionValue("territory_master", territory) : option.area);
+      return;
+    }
+
+    if (source === "competitor_master") {
+      const suffix = field.field_key.match(/(\d+)/)?.[1] ?? field.auto_master_mapping?.match(/competitor\.(\d+)/)?.[1];
+      if (suffix) {
+        setIfPresent(`mrp_${suffix}`, option.mrp ?? "");
+      }
+      return;
+    }
+
+    if (source === "doctor_master") {
+      const speciality = specialityOptions.find((item) => item.id === option.speciality_id);
+      const degree = degreeOptions.find((item) => item.id === option.degree_id);
+      const hospital = hospitalOptions.find((item) => item.id === option.hospital_id);
+      setIfPresent("speciality", speciality?.name);
+      setIfPresent("degree", degree?.name);
+      setIfPresent("hospital_clinic_name", hospital?.name);
+      return;
+    }
+  }
+
   async function submit(status: boolean) {
     const valid = await form.trigger();
     if (!valid) return;
@@ -82,9 +132,11 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
   const requiredDone = required.filter((field) => Boolean(values[field.field_key])).length;
   const completion = Math.round((completed / Math.max(activeFields.length, 1)) * 100);
   const duplicateSignals = activeFields.filter((field) => {
+    const source = resolveFieldOptionsSource(field);
+    if (!sourceEndpoint[source]) return false;
     const value = String(values[field.field_key] ?? "").trim().toLowerCase();
-    const options = optionsBySource[field.options_source] ?? [];
-    return value.length > 2 && options.some((option) => getMasterOptionValue(field.options_source, option).toLowerCase() === value);
+    const options = optionsBySource[source] ?? [];
+    return value.length > 2 && options.some((option) => getMasterOptionValue(source, option).toLowerCase() === value);
   });
 
   return (
@@ -125,13 +177,18 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
               <div className="grid gap-4 border-t border-slate-100 p-4 md:grid-cols-2">
                 {sectionFields.map((field) => {
                   const fieldError = form.formState.errors[field.field_key];
-                  const sourceOptions = optionsBySource[field.options_source] ?? [];
+                  const source = resolveFieldOptionsSource(field);
+                  const sourceOptions = sourceEndpoint[source] ? (optionsBySource[source] ?? []) : [];
                   const staticOptions = field.options_json && Array.isArray(field.options_json) ? field.options_json.map((item) => ({ id: String(item), name: String(item) })) : [];
                   const options = staticOptions.length ? staticOptions : sourceOptions;
                   const datalistId = `${field.id}-options`;
-                  const hasMasterSource = Boolean(sourceEndpoint[field.options_source]);
+                  const hasMasterSource = Boolean(sourceEndpoint[source]);
                   const currentValue = fieldValueToString(values[field.field_key]);
-                  const exactMatch = hasMasterSource && options.some((option) => getMasterOptionValue(field.options_source, option).toLowerCase() === currentValue.toLowerCase());
+                  const exactMatch = hasMasterSource && options.some((option) => getMasterOptionValue(source, option).toLowerCase() === currentValue.toLowerCase());
+                  const registerProps = form.register(field.field_key, {
+                    required: field.required,
+                    onChange: (event) => applyMasterAutofill(field.field_key, event?.target?.value),
+                  });
                   return (
                     <div key={field.id} className={field.field_type === "textarea" ? "md:col-span-2" : ""}>
                       <div className="mb-1 flex items-center justify-between gap-2">
@@ -139,15 +196,15 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
                         {hasMasterSource && currentValue && <span className={`text-[11px] font-bold ${exactMatch ? "text-emerald-600" : "text-amber-600"}`}>{exactMatch ? "Master match" : "Create new allowed"}</span>}
                       </div>
                       {field.field_type === "textarea" ? (
-                        <textarea disabled={locked} placeholder={field.placeholder ?? "Add remarks"} {...form.register(field.field_key, { required: field.required })} />
+                        <textarea disabled={locked} placeholder={field.placeholder ?? "Add remarks"} {...registerProps} />
                       ) : field.field_type === "boolean" ? (
-                        <label className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-bold normal-case tracking-normal text-slate-700"><input disabled={locked} type="checkbox" className="size-5" {...form.register(field.field_key)} /> Yes / completed</label>
+                        <label className="mt-2 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm font-bold normal-case tracking-normal text-slate-700"><input disabled={locked} type="checkbox" className="size-5" {...registerProps} /> Yes / completed</label>
                       ) : field.field_type === "dropdown" || field.field_type === "multi_select" ? (
-                        <select disabled={locked} multiple={field.field_type === "multi_select"} {...form.register(field.field_key, { required: field.required })}><option value="">Select {field.label}</option>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(field.options_source, option)}>{getMasterOptionLabel(field.options_source, option)}</option>)}</select>
+                        <select disabled={locked} multiple={field.field_type === "multi_select"} {...registerProps}><option value="">Select {field.label}</option>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(source, option)}>{getMasterOptionLabel(source, option)}</option>)}</select>
                       ) : (
                         <>
-                          <input disabled={locked} list={hasMasterSource ? datalistId : undefined} type={field.field_type === "date" ? "date" : field.field_type === "number" || field.field_type === "currency" ? "number" : "text"} placeholder={field.placeholder ?? (hasMasterSource ? `Search or create ${field.label}` : field.label)} {...form.register(field.field_key, { required: field.required })} />
-                          {hasMasterSource && <datalist id={datalistId}>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(field.options_source, option)}>{getMasterOptionLabel(field.options_source, option)}</option>)}</datalist>}
+                          <input disabled={locked} list={hasMasterSource ? datalistId : undefined} type={field.field_type === "date" ? "date" : field.field_type === "number" || field.field_type === "currency" ? "number" : "text"} placeholder={field.placeholder ?? (hasMasterSource ? `Search or create ${field.label}` : field.label)} {...registerProps} />
+                          {hasMasterSource && <datalist id={datalistId}>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(source, option)}>{getMasterOptionLabel(source, option)}</option>)}</datalist>}
                         </>
                       )}
                       {field.placeholder && <p className="mt-1 text-xs text-slate-400">{field.placeholder}</p>}

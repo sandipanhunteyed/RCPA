@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, ShieldCheck, Users } from "lucide-react";
+import { ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, Users } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -14,8 +14,8 @@ const nav = [
   { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Field force" },
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Management" },
   { href: "/admin/masters", label: "Masters", icon: Database, group: "Management" },
+  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Management" },
   { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, group: "Configuration" },
-  { href: "/admin/survey-entries", label: "Approvals", icon: ShieldCheck, group: "Management" },
   { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" }
 ];
 

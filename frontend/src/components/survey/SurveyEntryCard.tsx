@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useMemo, useState } from "react";
 import { ChevronDown, MapPin, UserCheck } from "lucide-react";
@@ -10,9 +10,14 @@ function pretty(key: string) {
   return key.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function tone(status: SurveyEntry["status"]) {
+  if (status === "submitted") return "blue" as const;
+  if (status === "archived") return "slate" as const;
+  return "amber" as const;
+}
+
 export function SurveyEntryCard({ entry }: { entry: SurveyEntry }) {
   const [open, setOpen] = useState(false);
-  const tone = entry.status === "approved" ? "green" : entry.status === "rejected" ? "red" : entry.status === "submitted" ? "blue" : "amber";
   const summary = useMemo(() => {
     const find = (keys: string[]) => entry.values.find((value) => keys.some((key) => value.field_key.includes(key)));
     const text = (field?: SurveyEntry["values"][number]) => field?.value_text ?? field?.value_number ?? "-";
@@ -22,7 +27,7 @@ export function SurveyEntryCard({ entry }: { entry: SurveyEntry }) {
     <Card className="overflow-hidden rounded-xl border-slate-200 bg-white shadow-sm transition hover:border-brand-100">
       <button className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left" onClick={() => setOpen(!open)}>
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-black text-brand-900">{summary.retail}</p><Badge tone={tone}>{entry.status}</Badge></div>
+          <div className="flex flex-wrap items-center gap-2"><p className="truncate text-sm font-black text-brand-900">{summary.retail}</p><Badge tone={tone(entry.status)}>{entry.status}</Badge></div>
           <div className="mt-1.5 flex flex-wrap gap-3 text-[11px] font-semibold text-slate-500">
             <span className="inline-flex items-center gap-1"><MapPin size={12} /> {summary.area}</span>
             <span className="inline-flex items-center gap-1"><UserCheck size={12} /> {summary.doctor}</span>

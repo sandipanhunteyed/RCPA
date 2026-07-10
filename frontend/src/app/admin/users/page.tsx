@@ -27,23 +27,24 @@ const tabs: { key: TabKey; label: string }[] = [
 
 const matrixModules = [
   { label: "Dashboard", actions: ["view"] },
-  { label: "Survey", actions: ["view", "create", "edit", "delete", "manage"] },
-  { label: "Survey Approval", actions: ["view", "approve", "manage"] },
+  { label: "Survey", actions: ["view", "create", "edit", "delete", "manage", "import", "export"] },
   { label: "Products", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Retailers", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Doctors", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Hospitals", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Competitors", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Territories", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Specialities", actions: ["view", "create", "edit", "delete", "manage"] },
-  { label: "Degrees", actions: ["view", "create", "edit", "delete", "manage"] },
+  { label: "Specialities", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
+  { label: "Degrees", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
   { label: "Templates", actions: ["view", "create", "edit", "delete", "manage"] },
   { label: "Users", actions: ["view", "create", "edit", "delete", "manage"] },
   { label: "Roles", actions: ["view", "create", "edit", "delete", "manage"] },
   { label: "Imports", actions: ["view", "import", "manage"] },
   { label: "Exports", actions: ["view", "export", "manage"] },
   { label: "Reports", actions: ["view", "export", "manage"] },
+  { label: "Notifications", actions: ["view", "manage"] },
   { label: "Settings", actions: ["view", "edit", "manage"] },
+  { label: "Profile", actions: ["view", "edit"] },
 ] as const;
 
 function permissionCode(module: string, action: string) {

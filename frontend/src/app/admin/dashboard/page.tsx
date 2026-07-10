@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ClipboardCheck, FileText, HeartPulse, MapPinned, Store, UserPlus } from "lucide-react";
+import { Archive, FileText, HeartPulse, MapPinned, Store, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -27,17 +27,17 @@ export default function DashboardPage() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><HeartPulse size={14} /> Business command center</div>
           <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Field Force Performance</h2>
-          <p className="muted-copy">Monitor RCPA activity, approvals, product momentum and competitor price intelligence.</p>
+          <p className="muted-copy">Monitor RCPA activity, product momentum, coverage, and competitor price intelligence.</p>
         </div>
-        <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm">Live data from survey, master and approval APIs</div>
+        <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm">Live data from survey and master APIs</div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
         <StatCard label="Today's Visits" value={s?.total_entries ?? 0} helper="All captured RCPA entries" icon={MapPinned} />
-        <StatCard label="Submitted Surveys" value={s?.submitted ?? 0} helper="Waiting in workflow" icon={FileText} />
-        <StatCard label="Pending Approvals" value={s?.submitted ?? 0} helper="Manager action required" icon={ClipboardCheck} />
-        <StatCard label="Retailers Covered" value={(s?.approved ?? 0) + (s?.submitted ?? 0)} helper="Linked master coverage" icon={Store} />
+        <StatCard label="Submitted Surveys" value={s?.submitted ?? 0} helper="Final records captured by the field team" icon={FileText} />
+        <StatCard label="Draft Surveys" value={s?.draft ?? 0} helper="Still editable by the creator" icon={FileText} />
+        <StatCard label="Retailers Covered" value={(s?.submitted ?? 0) + (s?.archived ?? 0)} helper="Linked master coverage" icon={Store} />
         <StatCard label="Doctors Added" value={s?.total_entries ?? 0} helper="Mapped from survey forms" icon={UserPlus} />
-        <StatCard label="Approved" value={s?.approved ?? 0} helper={`${s?.rejected ?? 0} rejected, ${s?.draft ?? 0} drafts`} icon={ClipboardCheck} />
+        <StatCard label="Archived" value={s?.archived ?? 0} helper={`${s?.draft ?? 0} drafts, ${s?.submitted ?? 0} submitted`} icon={Archive} />
       </div>
       <div className="mt-5 grid gap-5 xl:grid-cols-2">
         <ChartShell title="Product-wise Progress" subtitle="Completion trend by active product templates."><ProductProgressChart data={product.data ?? []} /></ChartShell>

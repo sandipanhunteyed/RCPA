@@ -28,7 +28,7 @@ class SurveyEntryUpdate(BaseModel):
     gps_lat: float | None = None
     gps_lng: float | None = None
     values: list[EntryValueIn] | None = None
-    unlock_approved: bool = False
+    unlock_submitted: bool = False
 
 
 class EntryValueRead(ORMModel):
@@ -54,7 +54,3 @@ class SurveyEntryRead(ORMModel):
     gps_lat: float | None = None
     gps_lng: float | None = None
     values: list[EntryValueRead] = []
-
-
-class RejectRequest(BaseModel):
-    reason: str

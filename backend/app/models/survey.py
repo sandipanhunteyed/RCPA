@@ -37,8 +37,7 @@ class OptionsSource(str, enum.Enum):
 class EntryStatus(str, enum.Enum):
     DRAFT = "draft"
     SUBMITTED = "submitted"
-    APPROVED = "approved"
-    REJECTED = "rejected"
+    ARCHIVED = "archived"
 
 
 class SurveyTemplate(UUIDMixin, TimestampMixin, Base):

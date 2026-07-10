@@ -1,6 +1,4 @@
-import type { TemplateField } from "./template";
-
-export type EntryStatus = "draft" | "submitted" | "approved" | "rejected";
+export type EntryStatus = "draft" | "submitted" | "archived";
 
 export type SurveyValue = { field_key: string; field_id?: string; value: unknown };
 
@@ -14,7 +12,7 @@ export type SurveyEntry = {
 };
 
 export type DynamicFormProps = {
-  fields: TemplateField[];
+  fields: import("./template").TemplateField[];
   initialValues?: Record<string, unknown>;
   locked?: boolean;
   onSave: (values: SurveyValue[], submit?: boolean) => Promise<void>;

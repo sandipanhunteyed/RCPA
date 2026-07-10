@@ -11,7 +11,7 @@ export default function LoginPage() {
           <h1 className="mt-16 max-w-2xl text-5xl font-black leading-tight tracking-tight">Premium RCPA intelligence for pharmaceutical field teams.</h1>
           <p className="mt-5 max-w-xl text-lg leading-8 text-brand-100">Capture retailer, competitor, doctor and hospital data with dynamic templates, approval workflows and Excel-ready exports.</p>
         </div>
-        <div className="grid gap-3 md:grid-cols-3"><div className="rounded-2xl bg-white/10 p-4"><Activity className="mb-4" /><p className="font-black">Live surveys</p><p className="text-sm text-brand-100">Product-wise RCPA capture</p></div><div className="rounded-2xl bg-white/10 p-4"><ClipboardCheck className="mb-4" /><p className="font-black">Approvals</p><p className="text-sm text-brand-100">Manager workflow</p></div><div className="rounded-2xl bg-white/10 p-4"><BarChart3 className="mb-4" /><p className="font-black">Insights</p><p className="text-sm text-brand-100">Coverage and pricing</p></div></div>
+        <div className="grid gap-3 md:grid-cols-3"><div className="rounded-2xl bg-white/10 p-4"><Activity className="mb-4" /><p className="font-black">Live surveys</p><p className="text-sm text-brand-100">Product-wise RCPA capture</p></div><div className="rounded-2xl bg-white/10 p-4"><ClipboardCheck className="mb-4" /><p className="font-black">Submissions</p><p className="text-sm text-brand-100">Final survey workflow</p></div><div className="rounded-2xl bg-white/10 p-4"><BarChart3 className="mb-4" /><p className="font-black">Insights</p><p className="text-sm text-brand-100">Coverage and pricing</p></div></div>
       </section>
       <section className="grid place-items-center">
         <Card className="w-full max-w-md p-7">

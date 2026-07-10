@@ -47,6 +47,19 @@ export function resolveTemplateSection(field: TemplateField) {
   return "Survey";
 }
 
+export function resolveFieldOptionsSource(field: TemplateField): OptionsSource {
+  if (field.options_source !== "static") return field.options_source;
+  const mapping = (field.auto_master_mapping ?? "").toLowerCase();
+  if (mapping.startsWith("retailer.")) return "retailer_master";
+  if (mapping.startsWith("competitor.")) return "competitor_master";
+  if (mapping === "doctor.name") return "doctor_master";
+  if (mapping === "doctor.speciality") return "speciality_master";
+  if (mapping === "doctor.degree") return "degree_master";
+  if (mapping.startsWith("hospital.")) return "hospital_master";
+  if (mapping.startsWith("territory.")) return "territory_master";
+  return field.options_source;
+}
+
 export function sortTemplateFields(fields: TemplateField[]) {
   return [...fields].sort((a, b) => a.sort_order - b.sort_order);
 }
@@ -86,9 +99,10 @@ export function getMasterOptionLabel(source: OptionsSource, option: OptionLike) 
 }
 
 export function getFieldSummary(field: TemplateField) {
+  const source = resolveFieldOptionsSource(field);
   return {
     section: resolveTemplateSection(field),
-    sourceLabel: OPTION_SOURCE_LABELS[field.options_source] ?? "Manual options",
+    sourceLabel: OPTION_SOURCE_LABELS[source] ?? "Manual options",
     mappingLabel: AUTO_MAPPING_LABELS[field.auto_master_mapping ?? ""] ?? field.auto_master_mapping ?? "No automatic master update"
   };
 }

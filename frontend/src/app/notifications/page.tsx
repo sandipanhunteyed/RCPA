@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCheck, CheckCircle2, CircleAlert, Info, Trash2, TriangleAlert } from "lucide-react";
+import { CheckCheck, CheckCircle2, CircleAlert, Info, TriangleAlert } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,7 +40,7 @@ function severityIcon(severity: NotificationItem["severity"]) {
 }
 
 function typeFilter(tab: (typeof tabs)[number]["key"]) {
-  if (tab === "survey") return ["survey_submitted", "survey_approved", "survey_rejected"];
+  if (tab === "survey") return ["survey_submitted"];
   if (tab === "security") return ["user_created", "password_reset", "role_changed", "permission_changed"];
   if (tab === "imports") return ["import_completed", "import_failed"];
   return [];
@@ -83,8 +83,6 @@ export default function NotificationsPage() {
     { key: "email_enabled", label: "Email notifications" },
     { key: "push_enabled", label: "Push notifications" },
     { key: "survey_submitted", label: "Survey submitted" },
-    { key: "survey_approved", label: "Survey approved" },
-    { key: "survey_rejected", label: "Survey rejected" },
     { key: "imports", label: "Import results" },
     { key: "user_security", label: "Security alerts" },
   ] as const, []);
@@ -94,7 +92,7 @@ export default function NotificationsPage() {
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <h2 className="text-2xl font-black tracking-tight text-brand-900">Notifications</h2>
-          <p className="muted-copy">Track survey workflow updates, security alerts, and import results in one place.</p>
+          <p className="muted-copy">Track survey submissions, security alerts, and import results in one place.</p>
         </div>
         <Button variant="secondary" onClick={() => markAll.mutate()}><CheckCheck size={16} /> Mark all read</Button>
       </div>

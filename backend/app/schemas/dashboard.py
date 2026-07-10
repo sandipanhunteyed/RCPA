@@ -5,8 +5,7 @@ class DashboardSummary(BaseModel):
     total_entries: int
     draft: int
     submitted: int
-    approved: int
-    rejected: int
+    archived: int
 
 
 class ChartPoint(BaseModel):

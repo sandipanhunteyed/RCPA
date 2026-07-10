@@ -10,21 +10,89 @@ from app.models.user import Company, Permission, Role, RoleCode, User
 
 PRODUCTS = ["Absolvit LC", "Absoliv", "Doremax", "Quoraheal"]
 
+DEFAULT_PERMISSION_MAP = {
+    RoleCode.SUPER_ADMIN.value: [
+        "dashboard.view",
+        "survey.view", "survey.create", "survey.edit", "survey.delete", "survey.manage", "survey.import", "survey.export",
+        "products.view", "products.create", "products.edit", "products.delete", "products.manage", "products.import", "products.export",
+        "retailers.view", "retailers.create", "retailers.edit", "retailers.delete", "retailers.manage", "retailers.import", "retailers.export",
+        "doctors.view", "doctors.create", "doctors.edit", "doctors.delete", "doctors.manage", "doctors.import", "doctors.export",
+        "hospitals.view", "hospitals.create", "hospitals.edit", "hospitals.delete", "hospitals.manage", "hospitals.import", "hospitals.export",
+        "competitors.view", "competitors.create", "competitors.edit", "competitors.delete", "competitors.manage", "competitors.import", "competitors.export",
+        "territories.view", "territories.create", "territories.edit", "territories.delete", "territories.manage", "territories.import", "territories.export",
+        "specialities.view", "specialities.create", "specialities.edit", "specialities.delete", "specialities.manage", "specialities.import", "specialities.export",
+        "degrees.view", "degrees.create", "degrees.edit", "degrees.delete", "degrees.manage", "degrees.import", "degrees.export",
+        "templates.view", "templates.create", "templates.edit", "templates.delete", "templates.manage",
+        "users.view", "users.create", "users.edit", "users.delete", "users.manage",
+        "roles.view", "roles.create", "roles.edit", "roles.delete", "roles.manage",
+        "imports.view", "imports.import", "imports.manage",
+        "exports.view", "exports.export", "exports.manage",
+        "reports.view", "reports.export", "reports.manage",
+        "notifications.view", "notifications.manage",
+        "settings.view", "settings.edit", "settings.manage",
+        "profile.view", "profile.edit",
+    ],
+    RoleCode.ADMIN.value: [
+        "dashboard.view",
+        "survey.view", "survey.create", "survey.edit", "survey.delete", "survey.manage", "survey.import", "survey.export",
+        "products.view", "products.create", "products.edit", "products.delete", "products.manage", "products.import", "products.export",
+        "retailers.view", "retailers.create", "retailers.edit", "retailers.delete", "retailers.manage", "retailers.import", "retailers.export",
+        "doctors.view", "doctors.create", "doctors.edit", "doctors.delete", "doctors.manage", "doctors.import", "doctors.export",
+        "hospitals.view", "hospitals.create", "hospitals.edit", "hospitals.delete", "hospitals.manage", "hospitals.import", "hospitals.export",
+        "competitors.view", "competitors.create", "competitors.edit", "competitors.delete", "competitors.manage", "competitors.import", "competitors.export",
+        "territories.view", "territories.create", "territories.edit", "territories.delete", "territories.manage", "territories.import", "territories.export",
+        "specialities.view", "specialities.create", "specialities.edit", "specialities.delete", "specialities.manage", "specialities.import", "specialities.export",
+        "degrees.view", "degrees.create", "degrees.edit", "degrees.delete", "degrees.manage", "degrees.import", "degrees.export",
+        "templates.view", "templates.create", "templates.edit", "templates.delete", "templates.manage",
+        "users.view", "users.create", "users.edit", "users.delete", "users.manage",
+        "roles.view", "roles.create", "roles.edit", "roles.manage",
+        "notifications.view", "notifications.manage",
+        "settings.view", "settings.manage",
+    ],
+    RoleCode.MANAGER.value: [
+        "dashboard.view",
+        "survey.view", "survey.create", "survey.edit", "survey.export",
+        "products.view",
+        "retailers.view", "retailers.create", "retailers.edit",
+        "doctors.view", "doctors.create", "doctors.edit",
+        "hospitals.view", "hospitals.create", "hospitals.edit",
+        "competitors.view", "competitors.create", "competitors.edit",
+        "territories.view", "territories.create", "territories.edit",
+        "specialities.view", "specialities.create", "specialities.edit",
+        "degrees.view", "degrees.create", "degrees.edit",
+        "notifications.view",
+    ],
+    RoleCode.FIELD_STAFF.value: [
+        "dashboard.view",
+        "survey.view", "survey.create", "survey.edit",
+        "products.view",
+        "retailers.view", "retailers.create",
+        "doctors.view", "doctors.create",
+        "hospitals.view", "hospitals.create",
+        "competitors.view",
+        "territories.view",
+        "specialities.view",
+        "degrees.view",
+        "notifications.view",
+        "profile.view", "profile.edit",
+    ],
+}
+
 DEFAULT_FIELDS = [
-    ("no", "No", FieldType.NUMBER, None, "Retail Outlet"),
-    ("retail_name", "Retail Name", FieldType.TEXT, "retailer.name", "Retail Outlet"),
-    ("retail_contact_no", "Retail Contact No", FieldType.PHONE, "retailer.phone", "Retail Outlet"),
-    ("area", "Area", FieldType.DROPDOWN, "territory.area", "Retail Outlet"),
-    ("competitor_1", "Competitor 1", FieldType.DROPDOWN, "competitor.1.name", "Competitor Pricing"),
-    ("mrp_1", "MRP", FieldType.CURRENCY, "competitor.1.mrp", "Competitor Pricing"),
-    ("competitor_2", "Competitor 2", FieldType.DROPDOWN, "competitor.2.name", "Competitor Pricing"),
-    ("mrp_2", "MRP", FieldType.CURRENCY, "competitor.2.mrp", "Competitor Pricing"),
-    ("competitor_3", "Competitor 3", FieldType.DROPDOWN, "competitor.3.name", "Competitor Pricing"),
-    ("mrp_3", "MRP", FieldType.CURRENCY, "competitor.3.mrp", "Competitor Pricing"),
-    ("new_dr_name", "New Dr. Name", FieldType.TEXT, "doctor.name", "New Doctor"),
-    ("speciality", "Speciality", FieldType.DROPDOWN, "doctor.speciality", "New Doctor"),
-    ("degree", "Degree", FieldType.DROPDOWN, "doctor.degree", "New Doctor"),
-    ("hospital_clinic_name", "Hospital/Clinic Name", FieldType.TEXT, "hospital.name", "Hospital / Clinic"),
+    ("no", "No", FieldType.NUMBER, None, "Retail Outlet", OptionsSource.STATIC),
+    ("retail_name", "Retail Name", FieldType.TEXT, "retailer.name", "Retail Outlet", OptionsSource.RETAILER_MASTER),
+    ("retail_contact_no", "Retail Contact No", FieldType.PHONE, "retailer.phone", "Retail Outlet", OptionsSource.RETAILER_MASTER),
+    ("area", "Area", FieldType.DROPDOWN, "territory.area", "Retail Outlet", OptionsSource.TERRITORY_MASTER),
+    ("competitor_1", "Competitor 1", FieldType.DROPDOWN, "competitor.1.name", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("mrp_1", "MRP", FieldType.CURRENCY, "competitor.1.mrp", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("competitor_2", "Competitor 2", FieldType.DROPDOWN, "competitor.2.name", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("mrp_2", "MRP", FieldType.CURRENCY, "competitor.2.mrp", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("competitor_3", "Competitor 3", FieldType.DROPDOWN, "competitor.3.name", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("mrp_3", "MRP", FieldType.CURRENCY, "competitor.3.mrp", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
+    ("new_dr_name", "New Dr. Name", FieldType.TEXT, "doctor.name", "New Doctor", OptionsSource.DOCTOR_MASTER),
+    ("speciality", "Speciality", FieldType.DROPDOWN, "doctor.speciality", "New Doctor", OptionsSource.SPECIALITY_MASTER),
+    ("degree", "Degree", FieldType.DROPDOWN, "doctor.degree", "New Doctor", OptionsSource.DEGREE_MASTER),
+    ("hospital_clinic_name", "Hospital/Clinic Name", FieldType.TEXT, "hospital.name", "Hospital / Clinic", OptionsSource.HOSPITAL_MASTER),
 ]
 
 
@@ -36,10 +104,14 @@ async def seed() -> None:
             db.add(company)
             await db.flush()
 
-        for code in ["masters.manage", "templates.manage", "entries.review", "exports.read", "dashboard.read"]:
-            if not await db.scalar(select(Permission).where(Permission.code == code)):
-                db.add(Permission(code=code, description=code.replace(".", " ").title()))
-        await db.flush()
+        permission_rows: dict[str, Permission] = {}
+        for code in sorted({code for codes in DEFAULT_PERMISSION_MAP.values() for code in codes}):
+            permission = await db.scalar(select(Permission).where(Permission.code == code))
+            if not permission:
+                permission = Permission(code=code, description=code.replace(".", " ").replace("_", " ").title())
+                db.add(permission)
+                await db.flush()
+            permission_rows[code] = permission
 
         roles = {}
         for code, name in [
@@ -53,6 +125,10 @@ async def seed() -> None:
                 role = Role(company_id=company.id, code=code, name=name)
                 db.add(role)
                 await db.flush()
+            existing_codes = {permission.code for permission in role.permissions}
+            for permission_code in DEFAULT_PERMISSION_MAP.get(code, []):
+                if permission_code not in existing_codes:
+                    role.permissions.append(permission_rows[permission_code])
             roles[code] = role
 
         if not await db.scalar(select(User).where(User.email == "admin@rcpa.local")):
@@ -66,20 +142,19 @@ async def seed() -> None:
                 await db.flush()
             template = await db.scalar(select(SurveyTemplate).where(SurveyTemplate.company_id == company.id, SurveyTemplate.product_id == product.id, SurveyTemplate.is_deleted.is_(False)))
             if template:
+                for field in template.fields:
+                    for key, label, field_type, mapping, section, source in DEFAULT_FIELDS:
+                        if field.field_key == key:
+                            field.label = label
+                            field.field_type = field_type
+                            field.auto_master_mapping = mapping
+                            field.section = section
+                            field.options_source = source
                 continue
             template = SurveyTemplate(company_id=company.id, product_id=product.id, name=f"{product_name} RCPA Template", target_count=40)
             db.add(template)
             await db.flush()
-            for idx, (key, label, field_type, mapping, section) in enumerate(DEFAULT_FIELDS, start=1):
-                source = OptionsSource.STATIC
-                if key == "area":
-                    source = OptionsSource.TERRITORY_MASTER
-                elif key.startswith("competitor"):
-                    source = OptionsSource.COMPETITOR_MASTER
-                elif key == "speciality":
-                    source = OptionsSource.SPECIALITY_MASTER
-                elif key == "degree":
-                    source = OptionsSource.DEGREE_MASTER
+            for idx, (key, label, field_type, mapping, section, source) in enumerate(DEFAULT_FIELDS, start=1):
                 db.add(SurveyTemplateField(template_id=template.id, field_key=key, label=label, field_type=field_type, required=key in {"retail_name", "area"}, sort_order=idx, options_source=source, auto_master_mapping=mapping, section=section, is_active=True))
 
         await db.commit()

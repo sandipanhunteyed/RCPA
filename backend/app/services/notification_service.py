@@ -2,7 +2,7 @@ import logging
 import uuid
 from collections.abc import Iterable
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import utcnow
@@ -13,7 +13,7 @@ from app.schemas.notification import NotificationCreate, NotificationPreferenceU
 
 logger = logging.getLogger(__name__)
 
-SURVEY_EVENT_TYPES = {"survey_submitted", "survey_approved", "survey_rejected"}
+SURVEY_EVENT_TYPES = {"survey_submitted"}
 SECURITY_EVENT_TYPES = {"user_created", "password_reset", "role_changed", "permission_changed"}
 IMPORT_EVENT_TYPES = {"import_completed", "import_failed"}
 
@@ -148,12 +148,7 @@ class NotificationService:
 
     def _event_enabled(self, preferences, event_type: str) -> bool:
         if event_type in SURVEY_EVENT_TYPES:
-            if event_type == "survey_submitted":
-                return preferences.survey_submitted
-            if event_type == "survey_approved":
-                return preferences.survey_approved
-            if event_type == "survey_rejected":
-                return preferences.survey_rejected
+            return preferences.survey_submitted
         if event_type in SECURITY_EVENT_TYPES:
             return preferences.user_security
         if event_type in IMPORT_EVENT_TYPES:

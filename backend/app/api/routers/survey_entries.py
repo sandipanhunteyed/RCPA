@@ -8,7 +8,7 @@ from app.models.survey import EntryStatus, SurveyEntry
 from app.models.user import RoleCode, User
 from app.repositories.survey import entry_repo
 from app.schemas.common import Page
-from app.schemas.survey_entry import RejectRequest, SurveyEntryCreate, SurveyEntryRead, SurveyEntryUpdate
+from app.schemas.survey_entry import SurveyEntryCreate, SurveyEntryRead, SurveyEntryUpdate
 from app.services.audit_service import audit
 from app.services.survey_entry_service import can_edit, change_status, create_entry, update_entry
 
@@ -55,14 +55,16 @@ async def submit(entry_id: uuid.UUID, db: AsyncSession = Depends(db_session), us
     return await change_status(db, user, entry_id, EntryStatus.SUBMITTED)
 
 
-@router.post("/{entry_id}/approve", response_model=SurveyEntryRead)
+@router.post("/{entry_id}/approve")
 async def approve(entry_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
-    return await change_status(db, user, entry_id, EntryStatus.APPROVED)
+    del entry_id, db, user
+    raise HTTPException(410, "Survey approval workflow has been removed. Submitted entries are now final unless an admin archives or unlocks them.")
 
 
-@router.post("/{entry_id}/reject", response_model=SurveyEntryRead)
-async def reject(entry_id: uuid.UUID, data: RejectRequest, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
-    return await change_status(db, user, entry_id, EntryStatus.REJECTED, data.reason)
+@router.post("/{entry_id}/reject")
+async def reject(entry_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
+    del entry_id, db, user
+    raise HTTPException(410, "Survey rejection workflow has been removed. Existing rejected entries were migrated back to draft status.")
 
 
 @router.delete("/{entry_id}")

@@ -35,6 +35,7 @@ for router in [
     exports.router,
     dashboard.router,
     notifications.router,
+    permissions.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

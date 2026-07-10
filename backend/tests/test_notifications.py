@@ -171,9 +171,9 @@ async def test_create_notification_and_unread_count(db_session):
         recipient_user_id=seed.field_user.id,
         payload=NotificationCreate(
             recipient_user_id=seed.field_user.id,
-            type="survey_approved",
-            title="Survey approved",
-            message="Your survey was approved.",
+            type="survey_submitted",
+            title="Survey submitted",
+            message="Your survey was submitted.",
             severity="success",
             action_url="/survey",
         ),
@@ -196,7 +196,7 @@ async def test_mark_read_and_mark_all_read(db_session):
         db_session,
         company_id=seed.company.id,
         recipient_user_id=seed.field_user.id,
-        payload=NotificationCreate(recipient_user_id=seed.field_user.id, type="survey_rejected", title="Rejected", message="Two", severity="warning", action_url="/survey"),
+        payload=NotificationCreate(recipient_user_id=seed.field_user.id, type="import_failed", title="Rejected", message="Two", severity="warning", action_url="/survey"),
     )
     updated = await notification_service.mark_read(db_session, company_id=seed.company.id, user_id=seed.field_user.id, notification_id=first.id)
     assert updated is not None
@@ -276,69 +276,17 @@ async def test_survey_submitted_event(db_session, monkeypatch):
     seed = await seed_data(db_session)
     captured = {}
 
-    async def fake_notify_managers_for_company(db, *, company_id, subject_user, payload_builder):
-        payload = payload_builder(seed.manager)
-        captured.update({"company_id": company_id, "subject_user": subject_user.id, "payload": payload})
-        return []
+    async def fake_notify_user(db, *, company_id, recipient_user_id, payload):
+        captured.update({"company_id": company_id, "recipient_user_id": recipient_user_id, "payload": payload})
+        return None
 
-    monkeypatch.setattr(survey_entry_service.notification_service, "notify_managers_for_company", fake_notify_managers_for_company)
+    monkeypatch.setattr(survey_entry_service.notification_service, "notify_user", fake_notify_user)
     await survey_entry_service._notify_submission(db_session, actor=seed.field_user, entry=seed.entry)
     assert captured["company_id"] == seed.company.id
-    assert captured["subject_user"] == seed.field_user.id
-    assert captured["payload"].type == "survey_submitted"
-    assert "Absoliv" in captured["payload"].message
-    assert captured["payload"].action_url == "/admin/survey-entries"
-
-
-@pytest.mark.asyncio
-async def test_survey_approved_event(db_session, monkeypatch):
-    seed = await seed_data(db_session)
-    captured = {}
-
-    async def fake_notify_user(db, *, company_id, recipient_user_id, payload):
-        captured.update({"company_id": company_id, "recipient_user_id": recipient_user_id, "payload": payload})
-        return None
-
-    monkeypatch.setattr(survey_entry_service.notification_service, "notify_user", fake_notify_user)
-    await survey_entry_service._notify_creator(
-        db_session,
-        actor=seed.manager,
-        entry=seed.entry,
-        title="Survey approved",
-        message_builder=lambda product_name: f"Your RCPA survey for {product_name} was approved.",
-        notification_type="survey_approved",
-        severity="success",
-    )
-    assert captured["company_id"] == seed.company.id
     assert captured["recipient_user_id"] == seed.field_user.id
-    assert captured["payload"].type == "survey_approved"
-    assert captured["payload"].severity == "success"
+    assert captured["payload"].type == "survey_submitted"
+    assert "submitted successfully" in captured["payload"].message
     assert captured["payload"].action_url == "/survey"
-
-
-@pytest.mark.asyncio
-async def test_survey_rejected_event(db_session, monkeypatch):
-    seed = await seed_data(db_session)
-    captured = {}
-
-    async def fake_notify_user(db, *, company_id, recipient_user_id, payload):
-        captured.update({"company_id": company_id, "recipient_user_id": recipient_user_id, "payload": payload})
-        return None
-
-    monkeypatch.setattr(survey_entry_service.notification_service, "notify_user", fake_notify_user)
-    reason = "Incorrect MRP"
-    await survey_entry_service._notify_creator(
-        db_session,
-        actor=seed.manager,
-        entry=seed.entry,
-        title="Survey rejected",
-        message_builder=lambda product_name: f"Your RCPA survey for {product_name} was rejected. Reason: {reason}.",
-        notification_type="survey_rejected",
-        severity="warning",
-    )
-    assert captured["payload"].type == "survey_rejected"
-    assert captured["payload"].severity == "warning"
-    assert "Incorrect MRP" in captured["payload"].message
 
 
 @pytest.mark.asyncio

@@ -1,10 +1,11 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Bell, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, ShieldCheck, Users } from "lucide-react";
+import { ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, ShieldCheck, Users } from "lucide-react";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
@@ -110,7 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <Search className="absolute left-3 top-2 text-slate-400" size={15} />
             <input className="h-8 pl-9 text-sm" placeholder="Search..." />
           </label>
-          <Button variant="secondary" className="hidden h-8 px-2.5 md:inline-flex"><Bell size={15} /></Button>
+          <div className="hidden md:block"><NotificationBell /></div>
           <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm sm:flex">
             <div className="grid size-8 place-items-center rounded-lg bg-brand-100 text-xs font-black text-brand-800">{user?.name?.slice(0, 1) ?? "A"}</div>
             <div className="leading-tight">

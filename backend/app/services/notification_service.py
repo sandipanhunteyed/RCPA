@@ -1,0 +1,164 @@
+import logging
+import uuid
+from collections.abc import Iterable
+
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import utcnow
+from app.models.notification import DeviceToken, Notification, NotificationOutbox
+from app.models.user import Role, RoleCode, User
+from app.repositories.notifications import notification_repo
+from app.schemas.notification import NotificationCreate, NotificationPreferenceUpdate
+
+logger = logging.getLogger(__name__)
+
+SURVEY_EVENT_TYPES = {"survey_submitted", "survey_approved", "survey_rejected"}
+SECURITY_EVENT_TYPES = {"user_created", "password_reset", "role_changed", "permission_changed"}
+IMPORT_EVENT_TYPES = {"import_completed", "import_failed"}
+
+
+class NotificationService:
+    async def create_notification(self, db: AsyncSession, *, company_id: uuid.UUID, payload: NotificationCreate) -> Notification:
+        data = payload.model_dump()
+        notification = Notification(company_id=company_id, **data)
+        db.add(notification)
+        await db.flush()
+        return notification
+
+    async def enqueue_channels(self, db: AsyncSession, *, company_id: uuid.UUID, notification: Notification, user_id: uuid.UUID) -> list[NotificationOutbox]:
+        preferences = await notification_repo.get_or_create_preference(db, company_id=company_id, user_id=user_id)
+        if not self._event_enabled(preferences, notification.type):
+            return []
+        channels: list[str] = []
+        if preferences.in_app_enabled:
+            channels.append("in_app")
+        if preferences.email_enabled:
+            channels.append("email")
+        if preferences.push_enabled:
+            channels.append("push")
+        rows: list[NotificationOutbox] = []
+        for channel in channels:
+            row = NotificationOutbox(company_id=company_id, notification_id=notification.id, channel=channel, status="pending")
+            db.add(row)
+            rows.append(row)
+        await db.flush()
+        return rows
+
+    async def notify_user(self, db: AsyncSession, *, company_id: uuid.UUID, recipient_user_id: uuid.UUID, payload: NotificationCreate) -> Notification | None:
+        try:
+            notification = await self.create_notification(db, company_id=company_id, payload=payload.model_copy(update={"recipient_user_id": recipient_user_id}))
+            await self.enqueue_channels(db, company_id=company_id, notification=notification, user_id=recipient_user_id)
+            await db.commit()
+            await db.refresh(notification)
+            return notification
+        except Exception:
+            logger.exception("notification.notify_user_failed", extra={"company_id": str(company_id), "recipient_user_id": str(recipient_user_id), "type": payload.type})
+            await db.rollback()
+            return None
+
+    async def notify_role(self, db: AsyncSession, *, company_id: uuid.UUID, role_codes: Iterable[str], payload_builder) -> list[Notification]:
+        rows = list((await db.scalars(select(User).join(Role, User.role_id == Role.id).where(User.company_id == company_id, User.is_deleted.is_(False), User.is_active.is_(True), Role.code.in_(list(role_codes))))).all())
+        sent: list[Notification] = []
+        for user in rows:
+            payload = payload_builder(user)
+            result = await self.notify_user(db, company_id=company_id, recipient_user_id=user.id, payload=payload)
+            if result:
+                sent.append(result)
+        return sent
+
+    async def notify_managers_for_company(self, db: AsyncSession, *, company_id: uuid.UUID, subject_user: User, payload_builder) -> list[Notification]:
+        recipients: list[User] = []
+        if subject_user.manager_id:
+            manager = await db.get(User, subject_user.manager_id)
+            if manager and manager.company_id == company_id and manager.is_active and not manager.is_deleted:
+                recipients = [manager]
+        if not recipients:
+            recipients = list((await db.scalars(select(User).join(Role, User.role_id == Role.id).where(User.company_id == company_id, User.is_active.is_(True), User.is_deleted.is_(False), Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value])))).all())
+        sent: list[Notification] = []
+        for user in recipients:
+            payload = payload_builder(user)
+            result = await self.notify_user(db, company_id=company_id, recipient_user_id=user.id, payload=payload)
+            if result:
+                sent.append(result)
+        return sent
+
+    async def mark_read(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, notification_id: uuid.UUID) -> Notification | None:
+        notification = await notification_repo.get_notification(db, company_id=company_id, user_id=user_id, notification_id=notification_id)
+        if not notification:
+            return None
+        notification.is_read = True
+        notification.read_at = utcnow()
+        await db.commit()
+        await db.refresh(notification)
+        return notification
+
+    async def mark_all_read(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID) -> int:
+        rows, _ = await notification_repo.list_notifications(db, company_id=company_id, user_id=user_id, search=None, page=1, size=500, is_read=False)
+        count = 0
+        for row in rows:
+            row.is_read = True
+            row.read_at = utcnow()
+            count += 1
+        await db.commit()
+        return count
+
+    async def get_unread_count(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID) -> int:
+        return await notification_repo.unread_count(db, company_id=company_id, user_id=user_id)
+
+    async def get_preferences(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID):
+        pref = await notification_repo.get_or_create_preference(db, company_id=company_id, user_id=user_id)
+        await db.commit()
+        await db.refresh(pref)
+        return pref
+
+    async def update_preferences(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, data: NotificationPreferenceUpdate):
+        pref = await notification_repo.get_or_create_preference(db, company_id=company_id, user_id=user_id)
+        for key, value in data.model_dump().items():
+            setattr(pref, key, value)
+        await db.commit()
+        await db.refresh(pref)
+        return pref
+
+    async def upsert_device_token(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, token: str, platform: str, device_name: str | None):
+        device = await db.scalar(select(DeviceToken).where(DeviceToken.token == token))
+        if not device:
+            device = DeviceToken(company_id=company_id, user_id=user_id, token=token, platform=platform, device_name=device_name, is_active=True, last_seen_at=utcnow())
+            db.add(device)
+        else:
+            if device.company_id != company_id or device.user_id != user_id:
+                device.company_id = company_id
+                device.user_id = user_id
+            device.platform = platform
+            device.device_name = device_name
+            device.is_active = True
+            device.last_seen_at = utcnow()
+        await db.commit()
+        await db.refresh(device)
+        return device
+
+    async def delete_device_token(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, token_id: uuid.UUID) -> bool:
+        token = await db.scalar(select(DeviceToken).where(DeviceToken.id == token_id, DeviceToken.company_id == company_id, DeviceToken.user_id == user_id))
+        if not token:
+            return False
+        token.is_active = False
+        token.last_seen_at = utcnow()
+        await db.commit()
+        return True
+
+    def _event_enabled(self, preferences, event_type: str) -> bool:
+        if event_type in SURVEY_EVENT_TYPES:
+            if event_type == "survey_submitted":
+                return preferences.survey_submitted
+            if event_type == "survey_approved":
+                return preferences.survey_approved
+            if event_type == "survey_rejected":
+                return preferences.survey_rejected
+        if event_type in SECURITY_EVENT_TYPES:
+            return preferences.user_security
+        if event_type in IMPORT_EVENT_TYPES:
+            return preferences.imports
+        return True
+
+
+notification_service = NotificationService()

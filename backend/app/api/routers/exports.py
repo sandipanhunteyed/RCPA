@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import date, datetime, time
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
@@ -9,8 +9,10 @@ from app.api.deps import current_user, db_session
 from app.models.master import Product
 from app.models.survey import EntryStatus, SurveyEntry, SurveyTemplate, SurveyTemplateField
 from app.models.user import RoleCode, User
+from app.schemas.notification import NotificationCreate
 from app.schemas.survey_entry import EntryValueIn, SurveyEntryCreate
 from app.services.export_service import csv_table_response, entries_to_table, normalize_sheet_name, parse_rcpa_workbook, product_sheet_name, rcpa_workbook_response
+from app.services.notification_service import notification_service
 from app.services.survey_entry_service import create_entry
 
 router = APIRouter(prefix="/exports", tags=["exports"])
@@ -88,34 +90,81 @@ async def sample_xlsx(db: AsyncSession = Depends(db_session), user: User = Depen
 async def import_xlsx(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict:
     if not file.filename.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(422, "Upload an Excel .xlsx workbook")
-    products, _ = await _products_and_targets(db, user)
-    product_by_sheet = {}
-    for product in products:
-        product_by_sheet[normalize_sheet_name(product.name)] = product
-        product_by_sheet[normalize_sheet_name(product_sheet_name(product.name))] = product
-    templates = list((await db.scalars(select(SurveyTemplate).where(SurveyTemplate.company_id == user.company_id, SurveyTemplate.is_deleted.is_(False), SurveyTemplate.is_active.is_(True)))).all())
-    template_by_product = {template.product_id: template for template in templates}
-    workbook = parse_rcpa_workbook(await file.read())
-    summary = {"products_processed": 0, "rows_imported": 0, "rows_skipped": 0, "errors": []}
-    for sheet_name, rows in workbook.items():
-        product = product_by_sheet.get(normalize_sheet_name(sheet_name))
-        if not product:
-            summary["rows_skipped"] += len(rows)
-            summary["errors"].append({"sheet": sheet_name, "row": None, "error": "Unknown product sheet"})
-            continue
-        template = template_by_product.get(product.id)
-        if not template:
-            summary["rows_skipped"] += len(rows)
-            summary["errors"].append({"sheet": sheet_name, "row": None, "error": "No active survey template for product"})
-            continue
-        summary["products_processed"] += 1
-        for index, row in enumerate(rows, start=1):
-            try:
-                values = [EntryValueIn(field_key=key, value=(row.get(key) if key != "no" else row.get(key) or index)) for key in row.keys()]
-                await create_entry(db, user, SurveyEntryCreate(product_id=product.id, template_id=template.id, status=EntryStatus.DRAFT, values=values))
-                summary["rows_imported"] += 1
-            except Exception as exc:
-                await db.rollback()
-                summary["rows_skipped"] += 1
-                summary["errors"].append({"sheet": sheet_name, "row": index, "error": str(getattr(exc, "detail", exc))})
-    return summary
+    try:
+        products, _ = await _products_and_targets(db, user)
+        product_by_sheet = {}
+        for product in products:
+            product_by_sheet[normalize_sheet_name(product.name)] = product
+            product_by_sheet[normalize_sheet_name(product_sheet_name(product.name))] = product
+        templates = list((await db.scalars(select(SurveyTemplate).where(SurveyTemplate.company_id == user.company_id, SurveyTemplate.is_deleted.is_(False), SurveyTemplate.is_active.is_(True)))).all())
+        template_by_product = {template.product_id: template for template in templates}
+        workbook = parse_rcpa_workbook(await file.read())
+        summary = {"products_processed": 0, "rows_imported": 0, "rows_skipped": 0, "errors": []}
+        for sheet_name, rows in workbook.items():
+            product = product_by_sheet.get(normalize_sheet_name(sheet_name))
+            if not product:
+                summary["rows_skipped"] += len(rows)
+                summary["errors"].append({"sheet": sheet_name, "row": None, "error": "Unknown product sheet"})
+                continue
+            template = template_by_product.get(product.id)
+            if not template:
+                summary["rows_skipped"] += len(rows)
+                summary["errors"].append({"sheet": sheet_name, "row": None, "error": "No active survey template for product"})
+                continue
+            summary["products_processed"] += 1
+            for index, row in enumerate(rows, start=1):
+                try:
+                    values = [EntryValueIn(field_key=key, value=(row.get(key) if key != "no" else row.get(key) or index)) for key in row.keys()]
+                    await create_entry(db, user, SurveyEntryCreate(product_id=product.id, template_id=template.id, status=EntryStatus.DRAFT, values=values))
+                    summary["rows_imported"] += 1
+                except Exception as exc:
+                    await db.rollback()
+                    summary["rows_skipped"] += 1
+                    summary["errors"].append({"sheet": sheet_name, "row": index, "error": str(getattr(exc, "detail", exc))})
+        await notification_service.notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=user.id,
+            payload=NotificationCreate(
+                recipient_user_id=user.id,
+                type="import_completed",
+                title="Survey import completed",
+                message=f"Import finished. Imported {summary['rows_imported']} rows, skipped {summary['rows_skipped']} rows, with {len(summary['errors'])} errors.",
+                severity="success" if not summary["errors"] else "warning",
+                entity_type="import",
+                action_url="/survey",
+            ),
+        )
+        return summary
+    except HTTPException as exc:
+        await notification_service.notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=user.id,
+            payload=NotificationCreate(
+                recipient_user_id=user.id,
+                type="import_failed",
+                title="Survey import failed",
+                message=f"Import could not be completed: {exc.detail}",
+                severity="error",
+                entity_type="import",
+                action_url="/survey",
+            ),
+        )
+        raise
+    except Exception:
+        await notification_service.notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=user.id,
+            payload=NotificationCreate(
+                recipient_user_id=user.id,
+                type="import_failed",
+                title="Survey import failed",
+                message="Import could not be completed because of an unexpected workbook processing error.",
+                severity="error",
+                entity_type="import",
+                action_url="/survey",
+            ),
+        )
+        raise HTTPException(500, "Survey import failed")

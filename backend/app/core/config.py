@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     access_token_minutes: int = 60
     refresh_token_days: int = 14
     backend_cors_origins: list[str] = ["http://localhost:3000"]
+    notification_email_enabled: bool = False
+    notification_push_enabled: bool = False
+    notification_outbox_batch_size: int = 25
+    notification_outbox_max_attempts: int = 5
 
     @field_validator("backend_cors_origins", mode="before")
     @classmethod

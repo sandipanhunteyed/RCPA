@@ -10,7 +10,9 @@ from app.models.user import RoleCode, User
 from app.repositories.masters import user_repo
 from app.schemas.common import Page
 from app.schemas.master import UserCreate, UserRead, UserUpdate
+from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
+from app.services.notification_service import notification_service
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -38,6 +40,21 @@ async def create_user(data: UserCreate, db: AsyncSession = Depends(db_session), 
     await audit(db, user.company_id, user.id, "users", item.id, "create", after=data.model_dump(mode="json", exclude={"password"}))
     await db.commit()
     await db.refresh(item)
+    await notification_service.notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=item.id,
+        payload=NotificationCreate(
+            recipient_user_id=item.id,
+            type="user_created",
+            title="Your account is ready",
+            message=f"Your RCPA account was created with the role {item.role.code if item.role else 'assigned role'}.",
+            severity="success",
+            entity_type="user",
+            entity_id=item.id,
+            action_url="/admin/users",
+        ),
+    )
     return item
 
 
@@ -56,6 +73,7 @@ async def update_user(item_id: uuid.UUID, data: UserUpdate, db: AsyncSession = D
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
+    role_changed = data.role_id is not None and data.role_id != item.role_id
     values = data.model_dump(exclude_unset=True)
     password = values.pop("password", None)
     if password:
@@ -65,6 +83,22 @@ async def update_user(item_id: uuid.UUID, data: UserUpdate, db: AsyncSession = D
     await audit(db, user.company_id, user.id, "users", item.id, "update", after={k: v for k, v in values.items() if k != "hashed_password"})
     await db.commit()
     await db.refresh(item)
+    if role_changed:
+        await notification_service.notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=item.id,
+            payload=NotificationCreate(
+                recipient_user_id=item.id,
+                type="role_changed",
+                title="Your access role changed",
+                message="Your RCPA access role was updated. Please review the screens now available to you.",
+                severity="warning",
+                entity_type="user",
+                entity_id=item.id,
+                action_url="/admin/users",
+            ),
+        )
     return item
 
 
@@ -90,6 +124,21 @@ async def reset_password(item_id: uuid.UUID, data: ResetPasswordRequest, db: Asy
     item.hashed_password = hash_password(data.password)
     await audit(db, user.company_id, user.id, "users", item.id, "reset_password")
     await db.commit()
+    await notification_service.notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=item.id,
+        payload=NotificationCreate(
+            recipient_user_id=item.id,
+            type="password_reset",
+            title="Password reset",
+            message="Your account password was reset. Please sign in again with the new password.",
+            severity="warning",
+            entity_type="user",
+            entity_id=item.id,
+            action_url="/login",
+        ),
+    )
     return {"ok": True}
 
 

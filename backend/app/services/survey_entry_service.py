@@ -6,11 +6,14 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.master import Product
 from app.models.survey import EntryStatus, FieldType, SurveyEntry, SurveyEntryValue, SurveyTemplate, SurveyTemplateField
 from app.models.user import RoleCode, User
+from app.schemas.notification import NotificationCreate
 from app.schemas.survey_entry import SurveyEntryCreate, SurveyEntryUpdate
 from app.services.audit_service import audit
 from app.services.master_upsert_service import upsert_masters_from_values
+from app.services.notification_service import notification_service
 
 REVIEW_ROLES = {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value, RoleCode.MANAGER.value}
 ADMIN_ROLES = {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}
@@ -69,6 +72,8 @@ async def create_entry(db: AsyncSession, user: User, data: SurveyEntryCreate) ->
     await audit(db, user.company_id, user.id, "survey_entry", entry.id, "create", after=data.model_dump(mode="json"))
     await db.commit()
     await db.refresh(entry)
+    if entry.status == EntryStatus.SUBMITTED:
+        await _notify_submission(db, actor=user, entry=entry)
     return entry
 
 
@@ -124,4 +129,60 @@ async def change_status(db: AsyncSession, user: User, entry_id: uuid.UUID, statu
     await audit(db, user.company_id, user.id, "survey_entry", entry.id, status.value, after={"reason": reason})
     await db.commit()
     await db.refresh(entry)
+    if status == EntryStatus.SUBMITTED:
+        await _notify_submission(db, actor=user, entry=entry)
+    elif status == EntryStatus.APPROVED:
+        await _notify_creator(db, actor=user, entry=entry, title="Survey approved", message_builder=lambda product_name: f"Your RCPA survey for {product_name} was approved.", notification_type="survey_approved", severity="success")
+    elif status == EntryStatus.REJECTED:
+        await _notify_creator(db, actor=user, entry=entry, title="Survey rejected", message_builder=lambda product_name: f"Your RCPA survey for {product_name} was rejected. Reason: {reason or 'Needs correction'}.", notification_type="survey_rejected", severity="warning")
     return entry
+
+
+async def _product_name(db: AsyncSession, product_id: uuid.UUID) -> str:
+    product = await db.get(Product, product_id)
+    return product.name if product else "selected product"
+
+
+async def _notify_submission(db: AsyncSession, actor: User, entry: SurveyEntry) -> None:
+    creator = await db.get(User, entry.submitted_by)
+    if not creator:
+        return
+    product_name = await _product_name(db, entry.product_id)
+    await notification_service.notify_managers_for_company(
+        db,
+        company_id=entry.company_id,
+        subject_user=creator,
+        payload_builder=lambda recipient: NotificationCreate(
+            recipient_user_id=recipient.id,
+            type="survey_submitted",
+            title="Survey submitted",
+            message=f"RCPA survey for {product_name} was submitted by {creator.name}.",
+            severity="info",
+            entity_type="survey_entry",
+            entity_id=entry.id,
+            action_url="/admin/survey-entries",
+        ),
+    )
+
+
+async def _notify_creator(db: AsyncSession, actor: User, entry: SurveyEntry, *, title: str, message_builder, notification_type: str, severity: str) -> None:
+    del actor
+    creator = await db.get(User, entry.submitted_by)
+    if not creator:
+        return
+    product_name = await _product_name(db, entry.product_id)
+    await notification_service.notify_user(
+        db,
+        company_id=entry.company_id,
+        recipient_user_id=creator.id,
+        payload=NotificationCreate(
+            recipient_user_id=creator.id,
+            type=notification_type,
+            title=title,
+            message=message_builder(product_name),
+            severity=severity,
+            entity_type="survey_entry",
+            entity_id=entry.id,
+            action_url="/survey",
+        ),
+    )

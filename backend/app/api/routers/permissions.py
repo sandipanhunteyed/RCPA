@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import assert_role, current_user, db_session
 from app.models.user import Permission, Role, RoleCode, User
+from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
+from app.services.notification_service import notification_service
 
 router = APIRouter(tags=["permissions"])
 ADMIN_ROLES = (RoleCode.ADMIN,)
@@ -59,5 +61,21 @@ async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdat
     role.permissions = permissions
     await audit(db, user.company_id, user.id, "roles", role.id, "update_permissions", after={"permission_codes": cleaned_codes})
     await db.commit()
-    await db.refresh(role)
+    affected_users = list((await db.scalars(select(User).where(User.company_id == user.company_id, User.role_id == role.id, User.is_active.is_(True), User.is_deleted.is_(False)))).all())
+    for affected_user in affected_users:
+        await notification_service.notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=affected_user.id,
+            payload=NotificationCreate(
+                recipient_user_id=affected_user.id,
+                type="permission_changed",
+                title="Your permissions changed",
+                message=f"Your access permissions were updated for the role {role.name}.",
+                severity="warning",
+                entity_type="role",
+                entity_id=role.id,
+                action_url="/admin/users",
+            ),
+        )
     return [PermissionRead.model_validate(permission, from_attributes=True) for permission in sorted(role.permissions, key=lambda item: item.code)]

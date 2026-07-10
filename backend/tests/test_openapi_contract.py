@@ -36,6 +36,10 @@ def test_required_api_contract_paths_exist():
         "/api/exports/survey-entries.csv",
         "/api/exports/survey-entries.xlsx",
         "/api/dashboard/summary",
+        "/api/notifications",
+        "/api/notifications/unread-count",
+        "/api/notification-preferences",
+        "/api/mobile/device-tokens",
     ]
     for path in required:
         assert path in paths

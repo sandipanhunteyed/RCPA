@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Competitor, Degree, Doctor, Hospital, Retailer, Speciality, Territory
 from app.models.survey import SurveyTemplateField
+from app.services.master_csv_service import next_doctor_code, normalize_indian_phone
 
 
 def normalize_name(value: str | None) -> str:
@@ -85,7 +86,13 @@ async def upsert_masters_from_values(
 
     doctor = None
     doctor_name = _string(mapped.get("doctor.name"))
-    if doctor_name:
+    doctor_code = _string(mapped.get("doctor.code"))
+    doctor_phone = _string(mapped.get("doctor.phone"))
+    doctor_phone = normalize_indian_phone(doctor_phone) if doctor_phone else None
+    if doctor_code:
+        doctor_code = doctor_code.upper()
+        doctor = await db.scalar(select(Doctor).where(Doctor.company_id == company_id, Doctor.doctor_code == doctor_code, Doctor.is_deleted.is_(False)))
+    if not doctor and doctor_name:
         doctor_norm = normalize_name(doctor_name)
         stmt = select(Doctor).where(Doctor.company_id == company_id, Doctor.normalized_name == doctor_norm, Doctor.is_deleted.is_(False))
         if degree:
@@ -93,17 +100,34 @@ async def upsert_masters_from_values(
         if hospital:
             stmt = stmt.where(Doctor.hospital_id == hospital.id)
         doctor = await db.scalar(stmt)
+    if doctor_name:
         if not doctor:
             doctor = Doctor(
                 company_id=company_id,
+                doctor_code=doctor_code or await next_doctor_code(db, company_id),
                 name=doctor_name,
-                normalized_name=doctor_norm,
+                normalized_name=normalize_name(doctor_name),
                 speciality_id=getattr(speciality, "id", None),
                 degree_id=getattr(degree, "id", None),
                 hospital_id=getattr(hospital, "id", None),
+                territory_id=getattr(territory, "id", None),
+                phone=doctor_phone,
             )
             db.add(doctor)
             await db.flush()
+        else:
+            if doctor_code and not doctor.doctor_code:
+                doctor.doctor_code = doctor_code
+            if doctor_phone and not doctor.phone:
+                doctor.phone = doctor_phone
+            if territory and not doctor.territory_id:
+                doctor.territory_id = territory.id
+            if speciality and not doctor.speciality_id:
+                doctor.speciality_id = speciality.id
+            if degree and not doctor.degree_id:
+                doctor.degree_id = degree.id
+            if hospital and not doctor.hospital_id:
+                doctor.hospital_id = hospital.id
 
     for key, value in mapped.items():
         if key.startswith("competitor.") and key.endswith(".name") and _string(value):

@@ -28,6 +28,8 @@ export const AUTO_MAPPING_LABELS: Record<string, string> = {
   "competitor.3.name": "Uses Competitor 3 Master",
   "competitor.3.mrp": "Auto fills Competitor 3 MRP",
   "doctor.name": "Auto updates Doctor Name",
+  "doctor.code": "Auto fills Doctor Code",
+  "doctor.phone": "Auto fills Doctor Phone",
   "doctor.speciality": "Uses Speciality Master",
   "doctor.degree": "Uses Degree Master",
   "hospital.name": "Uses Hospital / Clinic Master"

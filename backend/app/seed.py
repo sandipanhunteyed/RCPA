@@ -90,6 +90,8 @@ DEFAULT_FIELDS = [
     ("competitor_3", "Competitor 3", FieldType.DROPDOWN, "competitor.3.name", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
     ("mrp_3", "MRP", FieldType.CURRENCY, "competitor.3.mrp", "Competitor Pricing", OptionsSource.COMPETITOR_MASTER),
     ("new_dr_name", "New Dr. Name", FieldType.TEXT, "doctor.name", "New Doctor", OptionsSource.DOCTOR_MASTER),
+    ("doctor_code", "Doctor Code", FieldType.TEXT, "doctor.code", "New Doctor", OptionsSource.STATIC),
+    ("doctor_phone", "Doctor Phone", FieldType.PHONE, "doctor.phone", "New Doctor", OptionsSource.STATIC),
     ("speciality", "Speciality", FieldType.DROPDOWN, "doctor.speciality", "New Doctor", OptionsSource.SPECIALITY_MASTER),
     ("degree", "Degree", FieldType.DROPDOWN, "doctor.degree", "New Doctor", OptionsSource.DEGREE_MASTER),
     ("hospital_clinic_name", "Hospital/Clinic Name", FieldType.TEXT, "hospital.name", "Hospital / Clinic", OptionsSource.HOSPITAL_MASTER),
@@ -141,21 +143,25 @@ async def seed() -> None:
                 db.add(product)
                 await db.flush()
             template = await db.scalar(select(SurveyTemplate).where(SurveyTemplate.company_id == company.id, SurveyTemplate.product_id == product.id, SurveyTemplate.is_deleted.is_(False)))
-            if template:
-                for field in template.fields:
-                    for key, label, field_type, mapping, section, source in DEFAULT_FIELDS:
-                        if field.field_key == key:
-                            field.label = label
-                            field.field_type = field_type
-                            field.auto_master_mapping = mapping
-                            field.section = section
-                            field.options_source = source
-                continue
-            template = SurveyTemplate(company_id=company.id, product_id=product.id, name=f"{product_name} RCPA Template", target_count=40)
-            db.add(template)
-            await db.flush()
+            if not template:
+                template = SurveyTemplate(company_id=company.id, product_id=product.id, name=f"{product_name} RCPA Template", target_count=40)
+                db.add(template)
+                await db.flush()
+
+            existing_fields = {field.field_key: field for field in template.fields}
             for idx, (key, label, field_type, mapping, section, source) in enumerate(DEFAULT_FIELDS, start=1):
-                db.add(SurveyTemplateField(template_id=template.id, field_key=key, label=label, field_type=field_type, required=key in {"retail_name", "area"}, sort_order=idx, options_source=source, auto_master_mapping=mapping, section=section, is_active=True))
+                field = existing_fields.get(key)
+                if field:
+                    field.label = label
+                    field.field_type = field_type
+                    field.auto_master_mapping = mapping
+                    field.section = section
+                    field.options_source = source
+                    field.sort_order = idx
+                    field.required = key in {"retail_name", "area"}
+                    field.is_active = True
+                else:
+                    db.add(SurveyTemplateField(template_id=template.id, field_key=key, label=label, field_type=field_type, required=key in {"retail_name", "area"}, sort_order=idx, options_source=source, auto_master_mapping=mapping, section=section, is_active=True))
 
         await db.commit()
         print("Seed complete. Login: admin@rcpa.local / admin123")

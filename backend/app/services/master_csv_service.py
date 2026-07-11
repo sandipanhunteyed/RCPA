@@ -1,6 +1,7 @@
-import csv
+﻿import csv
 import re
 import uuid
+from copy import deepcopy
 from io import StringIO
 from typing import Any
 
@@ -10,57 +11,231 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Doctor
 
-MASTER_SAMPLE_SPECS: dict[str, dict[str, Any]] = {
+MASTER_IMPORT_METADATA: dict[str, dict[str, Any]] = {
     "products": {
-        "filename": "product_master_sample.csv",
-        "headers": ["name", "sku", "brand", "category", "pack", "strength", "description", "is_active"],
-        "row": ["Absolvit LC", "ABSOLVIT-LC", "Example Brand", "Liver Care", "10x10", "500 mg", "Sample product", "true"],
+        "master_key": "products",
+        "display_name": "Product",
+        "sample_filename": "product_master_sample.csv",
+        "accepted_headers": ["name", "sku", "brand", "category", "pack", "strength", "description", "is_active"],
+        "required_headers": ["name", "sku"],
+        "optional_headers": ["brand", "category", "pack", "strength", "description", "is_active"],
+        "unique_fields": ["sku"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Name and SKU are required for each product row.",
+            "SKU must be unique within the company.",
+            "is_active must be true or false when supplied.",
+        ],
+        "import_behavior": [
+            "Existing products are matched by SKU first, then exact name.",
+            "Re-importing the same SKU updates the existing product instead of creating a duplicate.",
+            "Unknown headers are rejected during preview.",
+        ],
+        "example_notes": ["Keep SKU stable for idempotent re-imports."],
+        "example_row": ["Absolvit LC", "ABSOLVIT-LC", "Example Brand", "Liver Care", "10x10", "500 mg", "Sample product", "true"],
     },
     "retailers": {
-        "filename": "retailer_master_sample.csv",
-        "headers": ["retailer_code", "name", "contact_person", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
-        "row": ["RET-0001", "Sample Retailer", "Rahul Kumar", "9876543210", "retailer@example.com", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
+        "master_key": "retailers",
+        "display_name": "Retailer",
+        "sample_filename": "retailer_master_sample.csv",
+        "accepted_headers": ["retailer_code", "name", "contact_person", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["retailer_code", "contact_person", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "unique_fields": ["retailer_code"],
+        "relation_fields": ["area"],
+        "validation_rules": [
+            "Phone must contain 10 digits or a valid +91 number when supplied.",
+            "Pincode must contain exactly 6 digits when supplied.",
+            "Email must be valid when supplied.",
+        ],
+        "import_behavior": [
+            "Existing retailers are matched by retailer_code first, then exact name.",
+            "Area values should match an existing territory code or exact normalized area name.",
+            "Re-importing the same retailer_code updates the existing retailer record.",
+        ],
+        "example_notes": ["Area is recommended so survey dropdowns can auto-fill location context."],
+        "example_row": ["RET-0001", "Sample Retailer", "Rahul Kumar", "9876543210", "retailer@example.com", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
     },
     "competitors": {
-        "filename": "competitor_master_sample.csv",
-        "headers": ["competitor_code", "name", "company", "product", "pack", "strength", "mrp", "ptr", "pts", "is_active"],
-        "row": ["COMP-0001", "Competitor A", "Sample Pharma", "Absolvit LC", "10x10", "500 mg", "250.00", "210.00", "195.00", "true"],
+        "master_key": "competitors",
+        "display_name": "Competitor",
+        "sample_filename": "competitor_master_sample.csv",
+        "accepted_headers": ["competitor_code", "name", "company", "product", "pack", "strength", "mrp", "ptr", "pts", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["competitor_code", "company", "product", "pack", "strength", "mrp", "ptr", "pts", "is_active"],
+        "unique_fields": ["competitor_code"],
+        "relation_fields": ["product"],
+        "validation_rules": [
+            "MRP, PTR, and PTS must be numeric when supplied.",
+            "Product must resolve to an existing product by SKU or exact normalized name.",
+            "is_active must be true or false when supplied.",
+        ],
+        "import_behavior": [
+            "Existing competitors are matched by competitor_code first, then exact name.",
+            "Ambiguous product matches must raise a row-level error.",
+            "Re-importing the same competitor_code updates the existing competitor record.",
+        ],
+        "example_notes": ["Use product names that already exist in Product Master for reliable relation mapping."],
+        "example_row": ["COMP-0001", "Competitor A", "Sample Pharma", "Absolvit LC", "10x10", "500 mg", "250.00", "210.00", "195.00", "true"],
     },
     "doctors": {
-        "filename": "doctor_master_sample.csv",
-        "headers": ["doctor_code", "name", "phone", "alternate_phone", "email", "registration_number", "degree", "speciality", "hospital", "clinic", "address", "area", "city", "district", "state", "pincode", "is_active"],
-        "row": ["DOC-0001", "Dr Sample Kumar", "9876543210", "9123456789", "doctor@example.com", "MCI-123456", "MD", "Cardiology", "Sample Hospital", "Sample Clinic", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
+        "master_key": "doctors",
+        "display_name": "Doctor",
+        "sample_filename": "doctor_master_sample.csv",
+        "accepted_headers": ["doctor_code", "name", "phone", "alternate_phone", "email", "registration_number", "degree", "speciality", "hospital", "clinic", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["doctor_code", "phone", "alternate_phone", "email", "registration_number", "degree", "speciality", "hospital", "clinic", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "unique_fields": ["doctor_code", "registration_number"],
+        "relation_fields": ["degree", "speciality", "hospital", "area"],
+        "validation_rules": [
+            "Phone must contain 10 digits or a valid +91 number.",
+            "Pincode must contain exactly 6 digits.",
+            "Email must be valid when provided.",
+            "Doctor code must be unique within the company.",
+        ],
+        "import_behavior": [
+            "Existing records are matched by doctor_code first.",
+            "If doctor_code is empty, the system may generate one during commit.",
+            "Related masters are resolved by code first, then normalized exact name.",
+            "Ambiguous relations must produce a row-level error.",
+        ],
+        "example_notes": ["Provide doctor_code for the safest re-import experience.", "Use exact master names if code values are unavailable."],
+        "example_row": ["DOC-0001", "Dr Sample Kumar", "9876543210", "9123456789", "doctor@example.com", "MCI-123456", "MD", "Cardiology", "Sample Hospital", "Sample Clinic", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
     },
     "hospitals": {
-        "filename": "hospital_master_sample.csv",
-        "headers": ["hospital_code", "name", "type", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
-        "row": ["HOSP-0001", "Sample Hospital", "Hospital", "9876543210", "hospital@example.com", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
+        "master_key": "hospitals",
+        "display_name": "Hospital / Clinic",
+        "sample_filename": "hospital_master_sample.csv",
+        "accepted_headers": ["hospital_code", "name", "type", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["hospital_code", "type", "phone", "email", "address", "area", "city", "district", "state", "pincode", "is_active"],
+        "unique_fields": ["hospital_code"],
+        "relation_fields": ["area"],
+        "validation_rules": [
+            "Phone must contain 10 digits or a valid +91 number when supplied.",
+            "Pincode must contain exactly 6 digits when supplied.",
+            "Type should be a meaningful business label such as Hospital or Clinic.",
+        ],
+        "import_behavior": [
+            "Existing hospitals are matched by hospital_code first, then exact name.",
+            "Area values should resolve to an existing territory.",
+            "Re-importing the same hospital_code updates the existing hospital record.",
+        ],
+        "example_notes": ["Area is recommended for survey auto-fill and doctor linkage."],
+        "example_row": ["HOSP-0001", "Sample Hospital", "Hospital", "9876543210", "hospital@example.com", "Main Road", "Kankarbagh", "Patna", "Patna", "Bihar", "800020", "true"],
     },
     "territories": {
-        "filename": "territory_master_sample.csv",
-        "headers": ["pincode", "area", "city", "district", "state", "region", "zone", "territory", "beat", "is_active"],
-        "row": ["800020", "Kankarbagh", "Patna", "Patna", "Bihar", "East Region", "East Zone", "Patna Central", "Beat 1", "true"],
+        "master_key": "territories",
+        "display_name": "Area / Territory",
+        "sample_filename": "territory_master_sample.csv",
+        "accepted_headers": ["pincode", "area", "city", "district", "state", "region", "zone", "territory", "beat", "is_active"],
+        "required_headers": ["area"],
+        "optional_headers": ["pincode", "city", "district", "state", "region", "zone", "territory", "beat", "is_active"],
+        "unique_fields": ["area", "pincode"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Pincode must contain exactly 6 digits when supplied.",
+            "Alphabetic characters are not allowed in pincode.",
+            "is_active must be true or false when supplied.",
+        ],
+        "import_behavior": [
+            "Existing territories are matched by exact normalized area name and pincode where available.",
+            "Duplicate area and pincode combinations are updated, not duplicated.",
+            "Rows with conflicting duplicate keys are surfaced during preview.",
+        ],
+        "example_notes": ["Use the same area spelling that field staff expect in survey dropdowns."],
+        "example_row": ["800020", "Kankarbagh", "Patna", "Patna", "Bihar", "East Region", "East Zone", "Patna Central", "Beat 1", "true"],
     },
     "specialities": {
-        "filename": "speciality_master_sample.csv",
-        "headers": ["code", "name", "description", "is_active"],
-        "row": ["SPEC-CARD", "Cardiology", "Heart and cardiovascular speciality", "true"],
+        "master_key": "specialities",
+        "display_name": "Speciality",
+        "sample_filename": "speciality_master_sample.csv",
+        "accepted_headers": ["code", "name", "description", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["code", "description", "is_active"],
+        "unique_fields": ["code"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Code must be unique when supplied.",
+            "Name should remain stable for doctor auto-fill and import matching.",
+        ],
+        "import_behavior": [
+            "Existing specialities are matched by code first, then exact name.",
+            "Normalized duplicate names update the existing row instead of creating another speciality.",
+        ],
+        "example_notes": ["Keep speciality names human-readable because they appear in survey forms."],
+        "example_row": ["SPEC-CARD", "Cardiology", "Heart and cardiovascular speciality", "true"],
     },
     "degrees": {
-        "filename": "degree_master_sample.csv",
-        "headers": ["code", "name", "short_name", "description", "is_active"],
-        "row": ["DEG-MD", "Doctor of Medicine", "MD", "Postgraduate medical degree", "true"],
+        "master_key": "degrees",
+        "display_name": "Degree",
+        "sample_filename": "degree_master_sample.csv",
+        "accepted_headers": ["code", "name", "short_name", "description", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["code", "short_name", "description", "is_active"],
+        "unique_fields": ["code"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Code must be unique when supplied.",
+            "short_name is optional but recommended for concise doctor display.",
+        ],
+        "import_behavior": [
+            "Existing degrees are matched by code first, then exact name.",
+            "Re-importing the same code updates the existing degree.",
+        ],
+        "example_notes": ["Use short_name for labels like MBBS or MD."],
+        "example_row": ["DEG-MD", "Doctor of Medicine", "MD", "Postgraduate medical degree", "true"],
     },
     "companies": {
-        "filename": "company_master_sample.csv",
-        "headers": ["code", "name", "phone", "email", "address", "gst", "pan", "website", "is_active"],
-        "row": ["COMP001", "Sample Pharma Pvt Ltd", "9876543210", "info@example.com", "Patna Bihar", "10ABCDE1234F1Z5", "ABCDE1234F", "https://example.com", "true"],
+        "master_key": "companies",
+        "display_name": "Company",
+        "sample_filename": "company_master_sample.csv",
+        "accepted_headers": ["code", "name", "phone", "email", "address", "gst", "pan", "website", "is_active"],
+        "required_headers": ["name"],
+        "optional_headers": ["code", "phone", "email", "address", "gst", "pan", "website", "is_active"],
+        "unique_fields": ["code"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Company code must be unique when supplied.",
+            "Email must be valid when provided.",
+            "GST and PAN should follow business registration formats when provided.",
+        ],
+        "import_behavior": [
+            "Existing companies are matched by code first, then exact name.",
+            "Re-importing the same company code updates the existing company.",
+        ],
+        "example_notes": ["Only admins should import company records."],
+        "example_row": ["COMP001", "Sample Pharma Pvt Ltd", "9876543210", "info@example.com", "Patna Bihar", "10ABCDE1234F1Z5", "ABCDE1234F", "https://example.com", "true"],
     },
     "roles": {
-        "filename": "role_master_sample.csv",
-        "headers": ["name", "code", "description", "is_active"],
-        "row": ["Field Staff/MR", "field_staff", "Default field force role", "true"],
+        "master_key": "roles",
+        "display_name": "Role",
+        "sample_filename": "role_master_sample.csv",
+        "accepted_headers": ["name", "code", "description", "is_active"],
+        "required_headers": ["name", "code"],
+        "optional_headers": ["description", "is_active"],
+        "unique_fields": ["code"],
+        "relation_fields": [],
+        "validation_rules": [
+            "Role code must be unique.",
+            "Changing role names does not automatically change permissions.",
+        ],
+        "import_behavior": [
+            "Existing roles are matched by code first, then exact name.",
+            "Role imports should be used carefully because permission mapping is managed separately.",
+        ],
+        "example_notes": ["Use role imports mainly for initial setup, not day-to-day edits."],
+        "example_row": ["Field Staff/MR", "field_staff", "Default field force role", "true"],
     },
+}
+
+MASTER_SAMPLE_SPECS: dict[str, dict[str, Any]] = {
+    key: {
+        "filename": value["sample_filename"],
+        "headers": value["accepted_headers"],
+        "row": value["example_row"],
+    }
+    for key, value in MASTER_IMPORT_METADATA.items()
 }
 
 _PHONE_RE = re.compile(r"\D+")
@@ -81,6 +256,15 @@ def sample_csv_response(master_key: str) -> Response:
     spec = MASTER_SAMPLE_SPECS[master_key]
     row = dict(zip(spec["headers"], spec["row"], strict=True))
     return csv_response_with_headers(spec["filename"], spec["headers"], [row], include_bom=True)
+
+
+def import_metadata_payload(master_key: str) -> dict[str, Any]:
+    metadata = MASTER_IMPORT_METADATA.get(master_key)
+    if not metadata:
+        raise KeyError(master_key)
+    payload = deepcopy(metadata)
+    payload["sample_headers"] = payload["accepted_headers"]
+    return payload
 
 
 def normalize_indian_phone(value: str | None) -> str | None:

@@ -1,4 +1,4 @@
-export type Page<T> = { items: T[]; total: number; page: number; size: number };
+﻿export type Page<T> = { items: T[]; total: number; page: number; size: number };
 
 export type MasterRecord = {
   id: string;
@@ -33,3 +33,28 @@ export type MasterRecord = {
 };
 
 export type Product = MasterRecord & { sku?: string; description?: string };
+
+export type MasterImportMetadata = {
+  master_key: string;
+  display_name: string;
+  sample_filename: string;
+  accepted_headers: string[];
+  required_headers: string[];
+  optional_headers: string[];
+  unique_fields: string[];
+  relation_fields: string[];
+  validation_rules: string[];
+  import_behavior: string[];
+  example_notes: string[];
+  sample_headers: string[];
+};
+
+export type MasterImportResult = {
+  created?: number;
+  updated?: number;
+  skipped?: number;
+  failed?: number;
+  total_rows?: number;
+  valid_rows?: number;
+  errors?: Array<{ row: number; field: string; message: string }>;
+};

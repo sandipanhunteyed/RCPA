@@ -1,4 +1,4 @@
-import type { Page } from "@/types/master";
+﻿import type { MasterImportMetadata, Page } from "@/types/master";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 
@@ -54,14 +54,18 @@ export function pageUrl(path: string, params: Record<string, string | number | b
   return `${path}${query.size ? `?${query}` : ""}`;
 }
 
-async function downloadBinary(path: string, filename: string) {
+async function downloadBinary(path: string, filename?: string) {
   const token = getToken();
   const response = await fetch(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  if (!response.ok) throw new ApiError(response.status, response.statusText || "Download failed");
   const blob = await response.blob();
+  const header = response.headers.get("content-disposition") ?? "";
+  const matched = /filename=([^;]+)/i.exec(header);
+  const resolvedName = filename ?? matched?.[1]?.replace(/^"|"$/g, "") ?? "download.bin";
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename;
+  link.download = resolvedName;
   link.click();
   URL.revokeObjectURL(url);
 }
@@ -74,6 +78,15 @@ export async function downloadExport(format: "csv" | "xlsx", filters: Record<str
 export async function downloadSurveyEntriesAdminExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
   const query = new URLSearchParams(filters as Record<string, string>);
   return downloadBinary(`/exports/survey-entries-admin.${format}?${query}`, `survey-entries-admin.${format}`);
+}
+
+export async function downloadMasterFile(master: string, kind: "sample" | "export") {
+  const suffix = kind === "sample" ? "sample.csv" : "export.csv";
+  return downloadBinary(`/${master}/${suffix}`);
+}
+
+export async function fetchMasterImportMetadata(master: string) {
+  return api<MasterImportMetadata>(`/${master}/import-metadata`);
 }
 
 export type { Page };

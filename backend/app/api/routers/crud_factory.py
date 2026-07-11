@@ -1,4 +1,4 @@
-import csv
+﻿import csv
 import uuid
 from io import StringIO
 from typing import Any
@@ -16,7 +16,7 @@ from app.models.user import RoleCode, User
 from app.repositories.base import Repository
 from app.schemas.common import Page
 from app.services.audit_service import audit
-from app.services.master_csv_service import MASTER_SAMPLE_SPECS, next_doctor_code, normalize_indian_phone, normalize_pincode, sample_csv_response
+from app.services.master_csv_service import MASTER_SAMPLE_SPECS, import_metadata_payload, next_doctor_code, normalize_indian_phone, normalize_pincode, sample_csv_response
 from app.services.master_upsert_service import normalize_name
 
 ADMIN_ROLES = (RoleCode.ADMIN,)
@@ -174,6 +174,13 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
             raise HTTPException(404, "Sample CSV not configured")
         return sample_csv_response(tag)
 
+    @router.get("/import-metadata")
+    async def import_metadata(user: User = Depends(current_user)) -> dict[str, Any]:
+        assert_role(user, *ADMIN_ROLES)
+        if tag not in MASTER_SAMPLE_SPECS:
+            raise HTTPException(404, "Import metadata not configured")
+        return import_metadata_payload(tag)
+
     @router.post("/bulk-import")
     async def bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, int]:
         assert_role(user, *ADMIN_ROLES)
@@ -303,3 +310,4 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         return {"ok": True}
 
     return router
+

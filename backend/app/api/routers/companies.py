@@ -1,4 +1,4 @@
-import csv
+﻿import csv
 import uuid
 from io import StringIO
 
@@ -14,7 +14,7 @@ from app.models.user import Company, RoleCode, User
 from app.repositories.base import Repository
 from app.schemas.common import BaseRead, Page
 from app.services.audit_service import audit
-from app.services.master_csv_service import sample_csv_response
+from app.services.master_csv_service import import_metadata_payload, sample_csv_response
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 repo = Repository(Company)
@@ -68,6 +68,12 @@ async def export_companies(params: ListParams = Depends(), db: AsyncSession = De
 async def sample_companies(user: User = Depends(current_user)) -> Response:
     assert_role(user, RoleCode.ADMIN)
     return sample_csv_response("companies")
+
+
+@router.get("/import-metadata")
+async def company_import_metadata(user: User = Depends(current_user)) -> dict[str, str | list[str]]:
+    assert_role(user, RoleCode.ADMIN)
+    return import_metadata_payload("companies")
 
 
 @router.post("/bulk-import")
@@ -187,3 +193,4 @@ async def merge_company(source_id: uuid.UUID, target_id: uuid.UUID, db: AsyncSes
     await audit(db, source.id, user.id, "companies", source.id, "merge_duplicate", after={"target_id": str(target.id)})
     await db.commit()
     return {"ok": True}
+

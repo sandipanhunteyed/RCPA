@@ -2,12 +2,13 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Download, Eye, Phone, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
+import { Archive, Download, Eye, RotateCcw, Search, SlidersHorizontal } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
+import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api, downloadSurveyEntriesAdminExport, pageUrl } from "@/lib/api";
 import type { MasterRecord, Page } from "@/types/master";
 import type { EntryStatus, SurveyEntry } from "@/types/survey";
@@ -34,36 +35,19 @@ function formatDateTime(value?: string | null) {
   }).format(date).replace(",", "");
 }
 
-function normalizePhone(value?: string | null) {
-  const digits = String(value ?? "").replace(/\D+/g, "");
-  if (digits.startsWith("91") && digits.length === 12) return digits.slice(2);
-  return digits.length === 10 ? digits : "";
-}
-
-function callHref(value?: string | null) {
-  const digits = normalizePhone(value);
-  return digits ? `tel:+91${digits}` : undefined;
-}
-
 function valueOf(entry: SurveyEntry, keys: string[]) {
+  const values = entry.values ?? [];
   for (const key of keys) {
-    const field = entry.values.find((item) => item.field_key === key);
-    const value = field?.value_text ?? field?.value_number ?? field?.value_json;
-    if (value !== undefined && value !== null && value !== "") return String(value);
+    const match = values.find((item) => item.field_key === key);
+    if (!match) continue;
+    if (typeof match.value_text === "string" && match.value_text.trim()) return match.value_text;
+    if (match.value_number !== null && match.value_number !== undefined) return String(match.value_number);
+    if (match.value_json !== null && match.value_json !== undefined) {
+      if (typeof match.value_json === "string") return match.value_json;
+      return JSON.stringify(match.value_json);
+    }
   }
   return "-";
-}
-
-function PhoneActions({ label, phone }: { label: string; phone?: string | null }) {
-  const href = callHref(phone);
-  const digits = normalizePhone(phone);
-  if (!href && !digits) return null;
-  return (
-    <div className="mt-2 flex flex-wrap gap-2">
-      {href && <a href={href} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm" title={`Call ${label}`}><Phone size={12} /> Call</a>}
-      {digits && <button type="button" onClick={async () => { await navigator.clipboard.writeText(digits); toast({ title: "Phone copied", description: digits, tone: "success" }); }} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm" title="Copy Phone"><Copy size={12} /> Copy</button>}
-    </div>
-  );
 }
 
 function SurveyEntryDetailDrawer({ entry, onClose }: { entry?: SurveyEntry; onClose: () => void }) {
@@ -97,7 +81,7 @@ function SurveyEntryDetailDrawer({ entry, onClose }: { entry?: SurveyEntry; onCl
             <h3 className="text-sm font-black text-brand-900">Retailer</h3>
             <dl className="mt-3 grid gap-3 md:grid-cols-2">
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Retailer</dt><dd className="mt-1 font-semibold text-slate-700">{entry.retailer_name ?? "-"}</dd></div>
-              <div><dt className="text-[11px] font-bold uppercase text-slate-400">Phone</dt><dd className="mt-1 font-semibold text-slate-700">{entry.retailer_phone ?? "-"}<PhoneActions label="Retailer" phone={entry.retailer_phone} /></dd></div>
+              <div><dt className="text-[11px] font-bold uppercase text-slate-400">Phone</dt><dd className="mt-1 font-semibold text-slate-700">{entry.retailer_phone ?? "-"}<PhoneActions phone={entry.retailer_phone} entityType="Retailer" entityName={entry.retailer_name ?? undefined} compact /></dd></div>
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Area</dt><dd className="mt-1 font-semibold text-slate-700">{entry.area_name ?? "-"}</dd></div>
             </dl>
           </Card>
@@ -116,7 +100,7 @@ function SurveyEntryDetailDrawer({ entry, onClose }: { entry?: SurveyEntry; onCl
             <dl className="mt-3 grid gap-3 md:grid-cols-2">
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Doctor</dt><dd className="mt-1 font-semibold text-slate-700">{entry.doctor_name ?? valueOf(entry, ["new_dr_name"])}</dd></div>
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Doctor Code</dt><dd className="mt-1 font-semibold text-slate-700">{entry.doctor_code ?? valueOf(entry, ["doctor_code"])}</dd></div>
-              <div><dt className="text-[11px] font-bold uppercase text-slate-400">Phone</dt><dd className="mt-1 font-semibold text-slate-700">{entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])}<PhoneActions label="Doctor" phone={entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])} /></dd></div>
+              <div><dt className="text-[11px] font-bold uppercase text-slate-400">Phone</dt><dd className="mt-1 font-semibold text-slate-700">{entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])}<PhoneActions phone={entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])} entityType="Doctor" entityName={entry.doctor_name ?? undefined} compact /></dd></div>
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Speciality</dt><dd className="mt-1 font-semibold text-slate-700">{valueOf(entry, ["speciality"])}</dd></div>
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Degree</dt><dd className="mt-1 font-semibold text-slate-700">{valueOf(entry, ["degree"])}</dd></div>
             </dl>
@@ -126,6 +110,7 @@ function SurveyEntryDetailDrawer({ entry, onClose }: { entry?: SurveyEntry; onCl
             <h3 className="text-sm font-black text-brand-900">Hospital / Clinic</h3>
             <dl className="mt-3 grid gap-3 md:grid-cols-2">
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Hospital / Clinic</dt><dd className="mt-1 font-semibold text-slate-700">{entry.hospital_name ?? valueOf(entry, ["hospital_clinic_name"])}</dd></div>
+              <div><dt className="text-[11px] font-bold uppercase text-slate-400">Phone</dt><dd className="mt-1 font-semibold text-slate-700">{valueOf(entry, ["hospital_phone"])}{valueOf(entry, ["hospital_phone"]) !== "-" && <PhoneActions phone={valueOf(entry, ["hospital_phone"])} entityType="Hospital" entityName={entry.hospital_name ?? undefined} compact />}</dd></div>
               <div><dt className="text-[11px] font-bold uppercase text-slate-400">Area / City</dt><dd className="mt-1 font-semibold text-slate-700">{[entry.area_name, entry.city].filter(Boolean).join(", ") || "-"}</dd></div>
             </dl>
           </Card>
@@ -252,9 +237,9 @@ export default function SurveyEntriesPage() {
                 <tr key={entry.id} className="border-t border-slate-100 hover:bg-brand-50/40">
                   <td className="p-4"><p className="font-black text-slate-900">{entry.display_reference ?? entry.reference_code ?? entry.id}</p><p className="text-xs text-slate-500">{entry.template_name ?? "Survey template"}</p></td>
                   <td className="p-4 font-semibold text-slate-700">{entry.product_name ?? "-"}</td>
-                  <td className="p-4"><p className="font-semibold text-slate-800">{entry.retailer_name ?? "-"}</p><p className="text-xs text-slate-500 lg:hidden">{entry.area_name ?? "-"}</p></td>
+                  <td className="p-4"><p className="font-semibold text-slate-800">{entry.retailer_name ?? "-"}</p>{entry.retailer_phone && <PhoneActions phone={entry.retailer_phone} entityType="Retailer" entityName={entry.retailer_name ?? undefined} compact />}<p className="text-xs text-slate-500 lg:hidden">{entry.area_name ?? "-"}</p></td>
                   <td className="hidden p-4 lg:table-cell text-slate-600">{entry.retailer_phone ?? "-"}</td>
-                  <td className="p-4"><p className="font-semibold text-slate-800">{entry.doctor_name ?? "-"}</p><p className="text-xs text-slate-500 xl:hidden">{entry.doctor_code ?? entry.doctor_phone ?? "-"}</p></td>
+                  <td className="p-4"><p className="font-semibold text-slate-800">{entry.doctor_name ?? "-"}</p>{(entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])) !== "-" && <PhoneActions phone={entry.doctor_phone ?? valueOf(entry, ["doctor_phone"])} entityType="Doctor" entityName={entry.doctor_name ?? undefined} compact />}<p className="text-xs text-slate-500 xl:hidden">{entry.doctor_code ?? entry.doctor_phone ?? "-"}</p></td>
                   <td className="hidden p-4 xl:table-cell text-slate-600">{entry.doctor_code ?? "-"}</td>
                   <td className="hidden p-4 xl:table-cell text-slate-600">{entry.doctor_phone ?? "-"}</td>
                   <td className="hidden p-4 lg:table-cell text-slate-600">{entry.area_name ?? "-"}</td>
@@ -280,3 +265,4 @@ export default function SurveyEntriesPage() {
     </AppShell>
   );
 }
+

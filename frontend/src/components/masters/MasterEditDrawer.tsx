@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { LoaderCircle, MapPin, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api } from "@/lib/api";
 import type { MasterRecord, Page } from "@/types/master";
 
@@ -261,6 +262,7 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
                           required={field.required}
                         />
                       )}
+                      {(field.name === "phone" || field.name === "alternate_phone") && values[field.name] && <PhoneActions phone={field.name === "phone" ? values[field.name] : values.phone} alternatePhone={field.name === "alternate_phone" ? values[field.name] : values.alternate_phone} entityType={labels[master] ?? "Record"} entityName={values.name} compact />}
                     </div>
                   );
                 })}
@@ -293,3 +295,4 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
     </div>
   );
 }
+

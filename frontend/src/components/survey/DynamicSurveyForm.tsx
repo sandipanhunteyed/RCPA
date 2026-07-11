@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQueries } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Cloud, CloudOff, Copy, Phone, Plus, RotateCcw, Save, Send, Sparkles } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Cloud, CloudOff, Plus, RotateCcw, Save, Send, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { toast } from "@/components/ui/toast";
+import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api } from "@/lib/api";
 import { getMasterOptionLabel, getMasterOptionValue, groupTemplateFields, resolveFieldOptionsSource } from "@/lib/templatePresentation";
 import type { Page, MasterRecord } from "@/types/master";
@@ -27,18 +27,6 @@ function fieldValueToString(value: unknown) {
   if (value === undefined || value === null) return "";
   if (typeof value === "string") return value;
   return String(value);
-}
-
-function normalizePhoneDigits(value: unknown) {
-  const text = fieldValueToString(value).replace(/\D+/g, "");
-  if (text.startsWith("91") && text.length === 12) return text.slice(2);
-  return text;
-}
-
-function callHref(value: unknown) {
-  const digits = normalizePhoneDigits(value);
-  if (digits.length !== 10) return undefined;
-  return `tel:+91${digits}`;
 }
 
 export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: DynamicFormProps) {
@@ -163,13 +151,6 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
     return value.length > 2 && options.some((option) => getMasterOptionValue(source, option).toLowerCase() === value);
   });
 
-  async function copyPhone(value: unknown) {
-    const digits = normalizePhoneDigits(value);
-    if (digits.length !== 10) return;
-    await navigator.clipboard.writeText(digits);
-    toast({ title: "Phone copied", description: digits, tone: "success" });
-  }
-
   return (
     <form className="space-y-4" onSubmit={(event) => event.preventDefault()}>
       <div className="rounded-2xl border border-brand-100 bg-gradient-to-r from-brand-50 to-white p-4 shadow-sm">
@@ -216,13 +197,13 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
                   const hasMasterSource = Boolean(sourceEndpoint[source]);
                   const currentValue = fieldValueToString(values[field.field_key]);
                   const exactMatch = hasMasterSource && options.some((option) => getMasterOptionValue(source, option).toLowerCase() === currentValue.toLowerCase());
+                  const matchedOption = hasMasterSource ? options.find((option) => getMasterOptionValue(source, option).toLowerCase() === currentValue.toLowerCase()) : undefined;
                   const selectedExistingDoctor = Boolean(selectedDoctor && (field.field_key === "doctor_code" || field.field_key === "doctor_phone"));
                   const registerProps = form.register(field.field_key, {
                     required: field.required,
                     onChange: (event) => applyMasterAutofill(field.field_key, event?.target?.value),
                   });
-                  const phoneField = field.field_key === "doctor_phone";
-                  const phoneHref = phoneField ? callHref(values[field.field_key]) : undefined;
+                  const showPhoneActions = field.field_key === "doctor_phone" || field.field_key === "retail_contact_no";
                   return (
                     <div key={field.id} className={field.field_type === "textarea" ? "md:col-span-2" : ""}>
                       <div className="mb-1 flex items-center justify-between gap-2">
@@ -239,11 +220,21 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
                         <div className="space-y-2">
                           <input disabled={locked} readOnly={selectedExistingDoctor} list={hasMasterSource ? datalistId : undefined} type={field.field_type === "date" ? "date" : field.field_type === "number" || field.field_type === "currency" ? "number" : "text"} placeholder={field.placeholder ?? (hasMasterSource ? `Search or create ${field.label}` : field.label)} {...registerProps} />
                           {hasMasterSource && <datalist id={datalistId}>{options.map((option) => <option key={String(option.id)} value={getMasterOptionValue(source, option)}>{getMasterOptionLabel(source, option)}</option>)}</datalist>}
-                          {phoneField && currentValue && (
-                            <div className="flex flex-wrap gap-2">
-                              {phoneHref && <a href={phoneHref} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm" title="Call Doctor"><Phone size={12} /> Call Doctor</a>}
-                              {normalizePhoneDigits(currentValue).length === 10 && <button type="button" onClick={() => copyPhone(currentValue)} className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm" title="Copy Phone"><Copy size={12} /> Copy Phone</button>}
-                            </div>
+                          {showPhoneActions && currentValue && (
+                            <PhoneActions
+                              phone={currentValue}
+                              entityType={field.field_key === "doctor_phone" ? "Doctor" : "Retailer"}
+                              entityName={field.field_key === "doctor_phone" ? fieldValueToString(values.new_dr_name) : fieldValueToString(values.retail_name)}
+                              compact
+                            />
+                          )}
+                          {field.field_key === "hospital_clinic_name" && matchedOption && (
+                            <PhoneActions
+                              phone={String((matchedOption as MasterRecord).phone ?? "")}
+                              entityType="Hospital"
+                              entityName={getMasterOptionLabel(source, matchedOption)}
+                              compact
+                            />
                           )}
                         </div>
                       )}
@@ -269,3 +260,4 @@ export function DynamicSurveyForm({ fields, initialValues, locked, onSave }: Dyn
     </form>
   );
 }
+

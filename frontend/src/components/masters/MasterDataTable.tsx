@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { Edit2, Filter, MoreHorizontal, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PhoneActions } from "@/components/ui/PhoneActions";
 import { Badge } from "@/components/ui/badge";
 import type { MasterRecord } from "@/types/master";
 
@@ -84,7 +85,7 @@ export function MasterDataTable({
               <tr key={row.id} className="border-t border-slate-100 transition hover:bg-brand-50/40">
                 <td className="p-4"><input type="checkbox" className="size-4" checked={selectedIds.includes(row.id)} onChange={() => onToggleRow(row.id)} /></td>
                 <td className="p-4"><p className="font-black text-slate-900">{row.name}</p><p className="text-xs font-semibold text-slate-400">{secondaryValue(row)}</p></td>
-                <td className="p-4 text-slate-600"><div className="max-w-sm truncate">{value(row, ["doctor_code", "phone", "alternate_phone", "email", "code", "sku", "description", "category", "area", "city"])}</div></td>
+                <td className="p-4 text-slate-600"><div className="max-w-sm truncate">{value(row, ["doctor_code", "phone", "alternate_phone", "email", "code", "sku", "description", "category", "area", "city"])}</div><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></td>
                 <td className="p-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>
                 <td className="p-4 text-slate-500">{row.updated_at ? new Date(row.updated_at).toLocaleDateString() : "-"}</td>
                 <td className="p-4"><div className="flex justify-end gap-1"><Button variant="ghost" onClick={() => onEdit(row)}><Edit2 size={15} /></Button><Button variant="ghost" onClick={() => onDelete(row)}><Trash2 size={15} /></Button><Button variant="ghost"><MoreHorizontal size={15} /></Button></div></td>
@@ -98,3 +99,4 @@ export function MasterDataTable({
     </section>
   );
 }
+

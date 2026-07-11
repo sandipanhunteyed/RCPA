@@ -1,8 +1,9 @@
 import enum
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, Enum, Float, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -79,8 +80,10 @@ class SurveyTemplateField(UUIDMixin, TimestampMixin, Base):
 class SurveyEntry(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "survey_entries"
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    reference_code: Mapped[str | None] = mapped_column(String(40), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True)
     template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("survey_templates.id", ondelete="RESTRICT"), index=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     submitted_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     status: Mapped[EntryStatus] = mapped_column(Enum(EntryStatus), default=EntryStatus.DRAFT, index=True)
     retailer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("retailers.id", ondelete="SET NULL"), index=True)
@@ -89,11 +92,17 @@ class SurveyEntry(UUIDMixin, TimestampMixin, Base):
     territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
     gps_lat: Mapped[float | None] = mapped_column(Float)
     gps_lng: Mapped[float | None] = mapped_column(Float)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     rejection_reason: Mapped[str | None] = mapped_column(Text)
     values: Mapped[list["SurveyEntryValue"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
     __table_args__ = (
+        UniqueConstraint("company_id", "reference_code", name="uq_survey_entries_company_reference"),
         Index("ix_entries_company_product_status_created", "company_id", "product_id", "status", "created_at"),
+        Index("ix_entries_company_status_submitted", "company_id", "status", "submitted_at"),
+        Index("ix_entries_company_product_submitted", "company_id", "product_id", "submitted_at"),
+        Index("ix_entries_submitted_by_submitted", "submitted_by", "submitted_at"),
         Index("ix_entries_company_user_status", "company_id", "submitted_by", "status"),
         Index("ix_entries_company_territory_status", "company_id", "territory_id", "status"),
     )

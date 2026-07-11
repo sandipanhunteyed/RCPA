@@ -1,6 +1,8 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -14,8 +16,10 @@ from app.schemas.survey_entry import SurveyEntryCreate, SurveyEntryUpdate
 from app.services.audit_service import audit
 from app.services.master_upsert_service import upsert_masters_from_values
 from app.services.notification_service import notification_service
+from app.services.survey_entry_summary_service import next_entry_reference_code
 
 ADMIN_ROLES = {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}
+UTC = ZoneInfo("UTC")
 
 
 def _value_columns(field: SurveyTemplateField, value: Any) -> dict[str, Any]:
@@ -61,7 +65,20 @@ async def create_entry(db: AsyncSession, user: User, data: SurveyEntryCreate) ->
     value_map = {item.field_key: item.value for item in data.values}
     _assert_required(fields, value_map)
     links = await upsert_masters_from_values(db, user.company_id, data.product_id, fields, value_map)
-    entry = SurveyEntry(company_id=user.company_id, product_id=data.product_id, template_id=data.template_id, submitted_by=user.id, status=data.status, gps_lat=data.gps_lat, gps_lng=data.gps_lng, **links)
+    now = datetime.now(tz=UTC)
+    entry = SurveyEntry(
+        company_id=user.company_id,
+        reference_code=await next_entry_reference_code(db, user.company_id, now),
+        product_id=data.product_id,
+        template_id=data.template_id,
+        created_by=user.id,
+        submitted_by=user.id,
+        status=data.status,
+        gps_lat=data.gps_lat,
+        gps_lng=data.gps_lng,
+        submitted_at=now if data.status == EntryStatus.SUBMITTED else None,
+        **links,
+    )
     db.add(entry)
     await db.flush()
     for item in data.values:
@@ -120,8 +137,14 @@ async def update_entry(db: AsyncSession, user: User, entry_id: uuid.UUID, data: 
         setattr(entry, key, value)
 
     if next_status == EntryStatus.DRAFT:
+        entry.archived_at = None
         entry.rejection_reason = None
+    elif next_status == EntryStatus.SUBMITTED:
+        entry.submitted_by = user.id
+        entry.submitted_at = datetime.now(tz=UTC)
+        entry.archived_at = None
     elif next_status == EntryStatus.ARCHIVED:
+        entry.archived_at = datetime.now(tz=UTC)
         entry.rejection_reason = entry.rejection_reason or "Archived by administrator"
 
     await audit(db, user.company_id, user.id, "survey_entry", entry.id, "update", after=payload)
@@ -143,6 +166,14 @@ async def change_status(db: AsyncSession, user: User, entry_id: uuid.UUID, statu
     if status == EntryStatus.DRAFT and user.role.code not in ADMIN_ROLES:
         raise HTTPException(403, "Only admins can unlock submitted entries")
     entry.status = status
+    if status == EntryStatus.SUBMITTED:
+        entry.submitted_by = user.id
+        entry.submitted_at = datetime.now(tz=UTC)
+        entry.archived_at = None
+    elif status == EntryStatus.ARCHIVED:
+        entry.archived_at = datetime.now(tz=UTC)
+    elif status == EntryStatus.DRAFT:
+        entry.archived_at = None
     entry.rejection_reason = reason if status == EntryStatus.ARCHIVED else None
     await audit(db, user.company_id, user.id, "survey_entry", entry.id, status.value, after={"reason": reason})
     await db.commit()
@@ -159,7 +190,7 @@ async def _product_name(db: AsyncSession, product_id: uuid.UUID) -> str:
 
 async def _notify_submission(db: AsyncSession, actor: User, entry: SurveyEntry) -> None:
     del actor
-    creator = await db.get(User, entry.submitted_by)
+    creator = await db.get(User, entry.created_by or entry.submitted_by)
     if not creator:
         return
     product_name = await _product_name(db, entry.product_id)

@@ -4,6 +4,7 @@ from datetime import date, datetime, time
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.api.deps import current_user, db_session
 from app.models.master import Product
@@ -11,9 +12,10 @@ from app.models.survey import EntryStatus, SurveyEntry, SurveyTemplate, SurveyTe
 from app.models.user import RoleCode, User
 from app.schemas.notification import NotificationCreate
 from app.schemas.survey_entry import EntryValueIn, SurveyEntryCreate
-from app.services.export_service import csv_table_response, entries_to_table, normalize_sheet_name, parse_rcpa_workbook, product_sheet_name, rcpa_workbook_response
+from app.services.export_service import csv_table_response, entries_to_table, normalize_sheet_name, parse_rcpa_workbook, product_sheet_name, rcpa_workbook_response, xlsx_table_response
 from app.services.notification_service import notification_service
 from app.services.survey_entry_service import create_entry
+from app.services.survey_entry_summary_service import serialize_entries
 
 router = APIRouter(prefix="/exports", tags=["exports"])
 
@@ -28,7 +30,7 @@ async def _entries(
     date_from: date | None,
     date_to: date | None,
 ) -> list[SurveyEntry]:
-    stmt = select(SurveyEntry).where(SurveyEntry.company_id == user.company_id, SurveyEntry.is_deleted.is_(False))
+    stmt = select(SurveyEntry).options(selectinload(SurveyEntry.values)).where(SurveyEntry.company_id == user.company_id, SurveyEntry.is_deleted.is_(False))
     if user.role.code == RoleCode.FIELD_STAFF.value:
         stmt = stmt.where(SurveyEntry.submitted_by == user.id)
     for col, value in ((SurveyEntry.product_id, product_id), (SurveyEntry.submitted_by, user_id), (SurveyEntry.territory_id, territory_id), (SurveyEntry.status, status)):
@@ -64,6 +66,40 @@ async def _products_and_targets(db: AsyncSession, user: User) -> tuple[list[Prod
     return products, target_rows
 
 
+async def _admin_export_table(
+    db: AsyncSession,
+    user: User,
+    product_id: uuid.UUID | None,
+    user_id: uuid.UUID | None,
+    territory_id: uuid.UUID | None,
+    status: EntryStatus | None,
+    date_from: date | None,
+    date_to: date | None,
+) -> tuple[list[str], list[list]]:
+    entries = await _entries(db, user, product_id, user_id, territory_id, status, date_from, date_to)
+    payloads = await serialize_entries(db, entries)
+    headers = ["Reference", "Product", "Retailer", "Retailer Phone", "Doctor", "Doctor Code", "Doctor Phone", "Hospital", "Area", "Submitted By", "Submitted At", "Status", "Captured Fields"]
+    rows = [
+        [
+            item.get("display_reference"),
+            item.get("product_name"),
+            item.get("retailer_name"),
+            item.get("retailer_phone"),
+            item.get("doctor_name"),
+            item.get("doctor_code"),
+            item.get("doctor_phone"),
+            item.get("hospital_name"),
+            item.get("area_name"),
+            item.get("submitted_by_name"),
+            item.get("submitted_at").isoformat() if item.get("submitted_at") else None,
+            item.get("status"),
+            f"{item.get('captured_fields_count') or 0} / {item.get('total_fields_count') or 0}",
+        ]
+        for item in payloads
+    ]
+    return headers, rows
+
+
 @router.get("/survey-entries.csv")
 async def export_csv(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
     headers, rows = await _table(db, user, product_id, user_id, territory_id, status, date_from, date_to)
@@ -78,6 +114,18 @@ async def export_xlsx(product_id: uuid.UUID | None = None, user_id: uuid.UUID | 
     for entry in entries:
         entries_by_product.setdefault(entry.product_id, []).append(entry)
     return rcpa_workbook_response(products, entries_by_product, target_rows)
+
+
+@router.get("/survey-entries-admin.csv")
+async def export_admin_csv(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
+    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to)
+    return csv_table_response(headers, rows)
+
+
+@router.get("/survey-entries-admin.xlsx")
+async def export_admin_xlsx(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
+    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to)
+    return xlsx_table_response(headers, rows)
 
 
 @router.get("/survey-entries.sample.xlsx")

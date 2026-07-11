@@ -54,17 +54,26 @@ export function pageUrl(path: string, params: Record<string, string | number | b
   return `${path}${query.size ? `?${query}` : ""}`;
 }
 
-export async function downloadExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
+async function downloadBinary(path: string, filename: string) {
   const token = getToken();
-  const query = new URLSearchParams(filters as Record<string, string>);
-  const response = await fetch(`${API_URL}/exports/survey-entries.${format}?${query}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const response = await fetch(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `survey-entries.${format}`;
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+export async function downloadExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams(filters as Record<string, string>);
+  return downloadBinary(`/exports/survey-entries.${format}?${query}`, `survey-entries.${format}`);
+}
+
+export async function downloadSurveyEntriesAdminExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams(filters as Record<string, string>);
+  return downloadBinary(`/exports/survey-entries-admin.${format}?${query}`, `survey-entries-admin.${format}`);
 }
 
 export type { Page };

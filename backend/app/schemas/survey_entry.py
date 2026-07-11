@@ -43,14 +43,35 @@ class EntryValueRead(ORMModel):
 class SurveyEntryRead(ORMModel):
     id: uuid.UUID
     company_id: uuid.UUID
+    reference_code: str | None = None
+    display_reference: str | None = None
     product_id: uuid.UUID
+    product_name: str | None = None
     template_id: uuid.UUID
+    template_name: str | None = None
+    created_by: uuid.UUID | None = None
     submitted_by: uuid.UUID
+    submitted_by_name: str | None = None
+    submitted_by_email: str | None = None
     status: EntryStatus
     retailer_id: uuid.UUID | None = None
+    retailer_name: str | None = None
+    retailer_phone: str | None = None
     doctor_id: uuid.UUID | None = None
+    doctor_name: str | None = None
+    doctor_code: str | None = None
+    doctor_phone: str | None = None
     hospital_id: uuid.UUID | None = None
+    hospital_name: str | None = None
     territory_id: uuid.UUID | None = None
+    area_name: str | None = None
+    city: str | None = None
     gps_lat: float | None = None
     gps_lng: float | None = None
+    created_at: Any | None = None
+    updated_at: Any | None = None
+    submitted_at: Any | None = None
+    archived_at: Any | None = None
+    captured_fields_count: int | None = None
+    total_fields_count: int | None = None
     values: list[EntryValueRead] = []

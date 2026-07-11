@@ -1,10 +1,11 @@
 ﻿import csv
 import uuid
 from io import StringIO
+from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,6 +16,7 @@ from app.repositories.base import Repository
 from app.schemas.common import BaseRead, Page
 from app.services.audit_service import audit
 from app.services.master_csv_service import import_metadata_payload, sample_csv_response
+from app.services.master_import_service import load_csv_rows, make_summary, normalize_headers, validate_headers
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 repo = Repository(Company)
@@ -50,6 +52,73 @@ def _csv_response(filename: str, rows: list[dict]) -> Response:
     return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f"attachment; filename={filename}"})
 
 
+async def _run_company_import(content: str, db: AsyncSession, user: User, persist: bool) -> dict[str, Any]:
+    headers, rows = load_csv_rows(content)
+    header_errors = validate_headers("companies", headers)
+    if header_errors:
+        return make_summary(len(rows), 0, 0, 0, 0, len(header_errors), header_errors)
+
+    created = 0
+    updated = 0
+    skipped = 0
+    failed = 0
+    valid_rows = 0
+    errors: list[dict[str, Any]] = []
+
+    for index, source_row in enumerate(rows, start=2):
+        row = normalize_headers(source_row)
+        if not any(value for value in row.values()):
+            skipped += 1
+            continue
+        payload = {
+            "name": (row.get("name") or "").strip(),
+            "code": (row.get("code") or "").strip() or None,
+            "is_active": str(row.get("is_active", "true")).lower() not in {"false", "0", "no", "inactive"},
+        }
+        try:
+            validated = CompanyCreate.model_validate(payload).model_dump(mode="json")
+        except ValidationError as exc:
+            failed += 1
+            errors.append({"row": index, "field": "row", "message": str(exc)})
+            continue
+        existing = None
+        if validated.get("code"):
+            existing = await db.scalar(select(Company).where(Company.code == validated["code"], Company.is_deleted.is_(False)))
+        if existing is None:
+            existing = await db.scalar(select(Company).where(Company.name.ilike(validated["name"]), Company.is_deleted.is_(False)))
+
+        valid_rows += 1
+        if existing:
+            updated += 1
+        else:
+            created += 1
+
+        if not persist:
+            continue
+
+        savepoint = await db.begin_nested()
+        try:
+            if existing:
+                existing.name = validated["name"]
+                existing.code = validated.get("code") or existing.code
+                existing.is_active = validated["is_active"]
+            else:
+                db.add(Company(**validated))
+            await db.flush()
+            await savepoint.commit()
+        except Exception as exc:  # pragma: no cover - defensive database safeguard
+            await savepoint.rollback()
+            failed += 1
+            valid_rows -= 1
+            if existing:
+                updated -= 1
+            else:
+                created -= 1
+            errors.append({"row": index, "field": "row", "message": str(exc)})
+
+    return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors)
+
+
 @router.get("", response_model=Page)
 async def list_companies(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
     assert_role(user, RoleCode.ADMIN)
@@ -71,40 +140,31 @@ async def sample_companies(user: User = Depends(current_user)) -> Response:
 
 
 @router.get("/import-metadata")
-async def company_import_metadata(user: User = Depends(current_user)) -> dict[str, str | list[str]]:
+async def company_import_metadata(user: User = Depends(current_user)) -> dict[str, Any]:
     assert_role(user, RoleCode.ADMIN)
     return import_metadata_payload("companies")
 
 
-@router.post("/bulk-import")
-async def bulk_import_companies(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, int]:
+@router.post("/bulk-import/preview")
+async def preview_company_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
     assert_role(user, RoleCode.ADMIN)
     content = (await file.read()).decode("utf-8-sig")
-    reader = csv.DictReader(StringIO(content))
-    created = 0
-    updated = 0
-    for row in reader:
-        name = (row.get("name") or row.get("Name") or "").strip()
-        if not name:
-            continue
-        code = (row.get("code") or row.get("Code") or "").strip() or None
-        existing = None
-        if code:
-            existing = await db.scalar(select(Company).where(Company.code == code, Company.is_deleted.is_(False)))
-        if existing is None:
-            existing = await db.scalar(select(Company).where(Company.name.ilike(name), Company.is_deleted.is_(False)))
-        is_active = str(row.get("is_active", "true")).lower() not in {"false", "0", "no", "inactive"}
-        if existing:
-            existing.name = name
-            existing.code = code or existing.code
-            existing.is_active = is_active
-            updated += 1
-            continue
-        db.add(Company(name=name, code=code, is_active=is_active))
-        created += 1
-    await audit(db, user.company_id, user.id, "companies", None, "bulk_import", after={"created": created, "updated": updated, "filename": file.filename})
+    return await _run_company_import(content, db, user, persist=False)
+
+
+@router.post("/bulk-import/commit")
+async def commit_company_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    assert_role(user, RoleCode.ADMIN)
+    content = (await file.read()).decode("utf-8-sig")
+    result = await _run_company_import(content, db, user, persist=True)
+    await audit(db, user.company_id, user.id, "companies", None, "bulk_import", after={**result, "filename": file.filename})
     await db.commit()
-    return {"created": created, "updated": updated}
+    return result
+
+
+@router.post("/bulk-import")
+async def bulk_import_companies(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    return await commit_company_import(file=file, db=db, user=user)
 
 
 @router.post("", response_model=CompanyRead)
@@ -193,4 +253,3 @@ async def merge_company(source_id: uuid.UUID, target_id: uuid.UUID, db: AsyncSes
     await audit(db, source.id, user.id, "companies", source.id, "merge_duplicate", after={"target_id": str(target.id)})
     await db.commit()
     return {"ok": True}
-

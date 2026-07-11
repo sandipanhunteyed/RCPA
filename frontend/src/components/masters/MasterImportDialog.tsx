@@ -1,12 +1,12 @@
 ﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Upload, X } from "lucide-react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { Download, FileSpreadsheet, SearchCheck, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
-import { downloadMasterFile, fetchMasterImportMetadata } from "@/lib/api";
+import { downloadMasterFile, fetchMasterImportMetadata, uploadMasterImport } from "@/lib/api";
 import type { MasterImportMetadata, MasterImportResult } from "@/types/master";
 
 export function MasterImportDialog({
@@ -14,16 +14,16 @@ export function MasterImportDialog({
   open,
   mode,
   onClose,
-  onImport,
+  onImportSuccess,
 }: {
   master: string;
   open: boolean;
   mode: "sample" | "import";
   onClose: () => void;
-  onImport: (file: File) => Promise<MasterImportResult | void> | MasterImportResult | void;
+  onImportSuccess?: (result: MasterImportResult) => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [preview, setPreview] = useState<MasterImportResult | null>(null);
 
   const metadata = useQuery({
     queryKey: ["master-import-metadata", master],
@@ -31,10 +31,31 @@ export function MasterImportDialog({
     enabled: open,
   });
 
+  const previewMutation = useMutation({
+    mutationFn: (selected: File) => uploadMasterImport(master, "preview", selected),
+    onSuccess: (result) => {
+      setPreview(result);
+      toast({ title: "Preview ready", description: `${result.valid_rows ?? 0} valid rows analysed`, tone: "success" });
+    },
+    onError: (error) => toast({ title: "Preview failed", description: error instanceof Error ? error.message : "Please review the CSV file.", tone: "error" }),
+  });
+
+  const commitMutation = useMutation({
+    mutationFn: (selected: File) => uploadMasterImport(master, "commit", selected),
+    onSuccess: (result) => {
+      onImportSuccess?.(result);
+      toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
+      onClose();
+    },
+    onError: (error) => toast({ title: "Import failed", description: error instanceof Error ? error.message : "Please review the CSV and try again.", tone: "error" }),
+  });
+
   useEffect(() => {
     if (!open) {
       setFile(null);
-      setIsSubmitting(false);
+      setPreview(null);
+      previewMutation.reset();
+      commitMutation.reset();
     }
   }, [open]);
 
@@ -55,23 +76,11 @@ export function MasterImportDialog({
 
   const displayName = metadata.data?.display_name ?? master.replace(/s$/, "");
   const title = `Import ${displayName}${displayName.endsWith("s") ? "" : "s"} from CSV`;
-
-  const submit = async () => {
-    if (!file) return;
-    try {
-      setIsSubmitting(true);
-      await onImport(file);
-      onClose();
-    } catch (error) {
-      toast({ title: "Import failed", description: error instanceof Error ? error.message : "Please try again.", tone: "error" });
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const canCommit = Boolean(file && preview && (preview.failed ?? 0) === 0 && (preview.errors?.length ?? 0) === 0);
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
+      <div className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
           <div>
             <h2 className="text-xl font-black text-brand-900">{title}</h2>
@@ -84,7 +93,7 @@ export function MasterImportDialog({
           </button>
         </div>
 
-        <div className="grid gap-5 overflow-y-auto p-6 lg:grid-cols-[1.15fr_0.85fr]">
+        <div className="grid gap-5 overflow-y-auto p-6 lg:grid-cols-[1.1fr_0.9fr]">
           <div className="space-y-4">
             <Card className="rounded-2xl border-brand-100 bg-brand-50/60 p-5 shadow-sm">
               <div className="flex items-center gap-2 text-brand-900">
@@ -143,6 +152,7 @@ export function MasterImportDialog({
                   onChange={(event) => {
                     const nextFile = event.target.files?.[0] ?? null;
                     setFile(nextFile);
+                    setPreview(null);
                     event.target.value = "";
                   }}
                 />
@@ -152,7 +162,7 @@ export function MasterImportDialog({
                   <div className="space-y-1">
                     <p className="font-bold text-slate-800">{file.name}</p>
                     <p>{(file.size / 1024).toFixed(1)} KB</p>
-                    <button type="button" onClick={() => setFile(null)} className="text-sm font-bold text-brand-700 hover:text-brand-900">Clear selection</button>
+                    <button type="button" onClick={() => { setFile(null); setPreview(null); }} className="text-sm font-bold text-brand-700 hover:text-brand-900">Clear selection</button>
                   </div>
                 ) : (
                   <p>No CSV file selected yet.</p>
@@ -161,20 +171,56 @@ export function MasterImportDialog({
             </Card>
 
             <Card className="rounded-2xl p-5 shadow-sm">
-              <h3 className="text-base font-black text-brand-900">Import readiness</h3>
-              <ul className="mt-3 space-y-2 text-sm text-slate-600">
-                <li>• Template download remains available for every master.</li>
-                <li>• Import and export endpoints remain unchanged.</li>
-                <li>• Detailed preview and row-level validation will appear here after file review.</li>
-              </ul>
+              <div className="flex items-center gap-2 text-brand-900">
+                <SearchCheck size={18} />
+                <h3 className="text-base font-black">Preview Import</h3>
+              </div>
+              {preview ? (
+                <div className="mt-4 space-y-4">
+                  <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                    {[
+                      ["Total rows", preview.total_rows ?? 0],
+                      ["Valid rows", preview.valid_rows ?? 0],
+                      ["Create", preview.created ?? 0],
+                      ["Update", preview.updated ?? 0],
+                      ["Skipped", preview.skipped ?? 0],
+                      ["Failed", preview.failed ?? 0],
+                    ].map(([label, value]) => (
+                      <div key={String(label)} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+                        <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{label}</p>
+                        <p className="mt-1 text-lg font-black text-brand-900">{value}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
+                    <p className="text-sm font-black text-brand-900">Row-level errors</p>
+                    {preview.errors?.length ? (
+                      <ul className="mt-2 space-y-2 text-sm text-slate-600">
+                        {preview.errors.map((error, index) => (
+                          <li key={`${error.row}-${error.field}-${index}`} className="rounded-lg border border-rose-100 bg-rose-50 px-3 py-2">
+                            Row {error.row} • {error.field}: {error.message}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-2 text-sm text-emerald-700">No blocking errors found in this preview.</p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-slate-500">Run preview to validate headers, required fields, and row-level issues before importing.</p>
+              )}
             </Card>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={submit} disabled={!file || isSubmitting || metadata.isLoading}>
-            <Upload size={16} /> {isSubmitting ? "Importing..." : file ? `Import ${displayName}` : "Choose a file to import"}
+          <Button variant="secondary" onClick={() => file && previewMutation.mutate(file)} disabled={!file || previewMutation.isPending || commitMutation.isPending || metadata.isLoading}>
+            <SearchCheck size={16} /> {previewMutation.isPending ? "Previewing..." : "Preview Import"}
+          </Button>
+          <Button variant="primary" onClick={() => file && commitMutation.mutate(file)} disabled={!canCommit || commitMutation.isPending}>
+            <Upload size={16} /> {commitMutation.isPending ? "Importing..." : `Import ${preview?.valid_rows ?? 0} Records`}
           </Button>
         </div>
       </div>

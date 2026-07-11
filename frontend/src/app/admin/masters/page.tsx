@@ -11,10 +11,9 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { api, downloadMasterFile, getToken, pageUrl } from "@/lib/api";
+import { api, downloadMasterFile, pageUrl } from "@/lib/api";
 import type { MasterImportResult, MasterRecord, Page } from "@/types/master";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
 const masters = ["products", "retailers", "competitors", "doctors", "hospitals", "territories", "specialities", "degrees", "companies", "roles"];
 const labels: Record<string, string> = { products: "Product", retailers: "Retailer", competitors: "Competitor", doctors: "Doctor", hospitals: "Hospital / Clinic", territories: "Area / Territory", specialities: "Speciality", degrees: "Degree", companies: "Company", roles: "Role" };
 
@@ -42,7 +41,6 @@ export default function MastersPage() {
 
   const save = useMutation({ mutationFn: (values: Partial<MasterRecord>) => editing ? api(`/${master}/${editing.id}`, { method: "PATCH", body: JSON.stringify(values) }) : api(`/${master}`, { method: "POST", body: JSON.stringify(values) }), onSuccess: () => { setDrawer(false); setEditing(undefined); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Master saved", tone: "success" }); }, onError: (error) => toast({ title: "Could not save master", description: error instanceof Error ? error.message : "Please review the form.", tone: "error" }) });
   const remove = useMutation({ mutationFn: (row: MasterRecord) => api(`/${master}/${row.id}`, { method: "DELETE" }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Record deleted", tone: "success" }); } });
-  const importCsv = useMutation({ mutationFn: async (file: File) => { const fd = new FormData(); fd.append("file", file); const token = getToken(); const response = await fetch(`${API_URL}/${master}/bulk-import`, { method: "POST", headers: token ? { Authorization: `Bearer ${token}` } : {}, body: fd }); if (!response.ok) throw new Error("Import failed"); return response.json() as Promise<MasterImportResult>; }, onSuccess: (result) => { qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" }); }, onError: (error) => toast({ title: "Import failed", description: error instanceof Error ? error.message : "Please review the CSV and try again.", tone: "error" }) });
   const bulkStatus = useMutation({ mutationFn: async ({ ids, isActive }: { ids: string[]; isActive: boolean }) => { await Promise.all(ids.map((id) => api(`/${master}/${id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) }))); }, onSuccess: () => { setSelectedIds([]); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Bulk update complete", tone: "success" }); } });
   const bulkDeleteMutation = useMutation({ mutationFn: async (ids: string[]) => { await Promise.all(ids.map((id) => api(`/${master}/${id}`, { method: "DELETE" }))); }, onSuccess: () => { setSelectedIds([]); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Selected records deleted", tone: "success" }); } });
 
@@ -84,7 +82,10 @@ export default function MastersPage() {
         open={importDialog.open}
         mode={importDialog.mode}
         onClose={() => setImportDialog((current) => ({ ...current, open: false }))}
-        onImport={(file) => importCsv.mutateAsync(file)}
+        onImportSuccess={(result: MasterImportResult) => {
+          qc.invalidateQueries({ queryKey: ["master"] });
+          toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
+        }}
       />
       <ConfirmDialog open={Boolean(deleteRow)} title="Soft delete record?" description="The record can be restored from the API and historical survey data remains intact." confirmLabel="Delete" tone="danger" onCancel={() => setDeleteRow(undefined)} onConfirm={() => { if (deleteRow) remove.mutate(deleteRow); setDeleteRow(undefined); setSelectedIds((current) => current.filter((id) => id !== deleteRow?.id)); }} />
       <ConfirmDialog open={bulkDelete} title="Delete selected records?" description={`The selected ${selectedIds.length} visible records will be soft deleted.`} confirmLabel="Delete selected" tone="danger" onCancel={() => setBulkDelete(false)} onConfirm={() => { setBulkDelete(false); bulkDeleteMutation.mutate(selectedIds.filter((id) => rowMap[id])); }} />

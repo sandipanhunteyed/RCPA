@@ -1,4 +1,4 @@
-from collections.abc import AsyncGenerator
+﻿from collections.abc import AsyncGenerator
 from typing import Any
 
 from sqlalchemy import create_engine
@@ -6,6 +6,17 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
+
+
+class AsyncLikeTransaction:
+    def __init__(self, transaction: Any) -> None:
+        self._transaction = transaction
+
+    async def commit(self) -> None:
+        self._transaction.commit()
+
+    async def rollback(self) -> None:
+        self._transaction.rollback()
 
 
 class AsyncLikeSession:
@@ -44,6 +55,9 @@ class AsyncLikeSession:
 
     async def close(self) -> None:
         self._session.close()
+
+    async def begin_nested(self) -> AsyncLikeTransaction:
+        return AsyncLikeTransaction(self._session.begin_nested())
 
 
 if "+pg8000" in settings.database_url:

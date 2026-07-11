@@ -5,6 +5,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +18,7 @@ from app.repositories.base import Repository
 from app.schemas.common import Page
 from app.services.audit_service import audit
 from app.services.master_csv_service import MASTER_SAMPLE_SPECS, import_metadata_payload, next_doctor_code, normalize_indian_phone, normalize_pincode, sample_csv_response
+from app.services.master_import_service import load_csv_rows, make_summary, normalize_headers, resolve_import_relations, validate_headers
 from app.services.master_upsert_service import normalize_name
 
 ADMIN_ROLES = (RoleCode.ADMIN,)
@@ -63,15 +65,6 @@ def _prepare_values(model: type, payload: dict[str, Any], user: User, partial: b
     return values
 
 
-def _normalize_headers(row: dict[str, Any]) -> dict[str, str]:
-    normalized: dict[str, str] = {}
-    for key, value in row.items():
-        if key is None:
-            continue
-        normalized[key.strip().lower()] = "" if value is None else str(value).strip()
-    return normalized
-
-
 def _extract_row_data(create_schema: type, row: dict[str, str]) -> dict[str, Any]:
     payload: dict[str, Any] = {}
     aliases = {
@@ -93,6 +86,8 @@ def _extract_row_data(create_schema: type, row: dict[str, str]) -> dict[str, Any
             payload[field_name] = raw.lower() not in {"false", "0", "no", "inactive"}
         else:
             payload[field_name] = raw
+    if "name" not in payload and "area" in row and row.get("area") and hasattr(create_schema, "model_fields") and "name" in create_schema.model_fields:
+        payload["name"] = row.get("area")
     return payload
 
 
@@ -157,6 +152,79 @@ async def _prepare_doctor_payload(db: AsyncSession, user: User, payload: dict[st
 def crud_router(path: str, tag: str, model: type, repo: Repository, create_schema: type, update_schema: type, read_schema: type) -> APIRouter:
     router = APIRouter(prefix=path, tags=[tag])
 
+    async def _run_bulk_import(content: str, db: AsyncSession, user: User, persist: bool) -> dict[str, Any]:
+        headers, rows = load_csv_rows(content)
+        header_errors = validate_headers(tag, headers)
+        if header_errors:
+            return make_summary(len(rows), 0, 0, 0, 0, len(header_errors), header_errors)
+
+        created = 0
+        updated = 0
+        skipped = 0
+        failed = 0
+        valid_rows = 0
+        errors: list[dict[str, Any]] = []
+
+        for index, source_row in enumerate(rows, start=2):
+            row = normalize_headers(source_row)
+            if not any(value for value in row.values()):
+                skipped += 1
+                continue
+            payload = _extract_row_data(create_schema, row)
+            if model is User:
+                payload.setdefault("password", row.get("password") or "Temp@12345")
+
+            relation_payload, relation_errors = await resolve_import_relations(db, user, model, payload, row)
+            payload = relation_payload
+            if relation_errors:
+                failed += 1
+                errors.extend({"row": index, **error} for error in relation_errors)
+                continue
+
+            try:
+                existing = await _find_existing(model, db, user, payload)
+                if model is Doctor:
+                    payload = await _prepare_doctor_payload(db, user, payload, existing.id if existing else None)
+                schema_cls = update_schema if existing else create_schema
+                validated = schema_cls.model_validate(payload).model_dump(exclude_unset=bool(existing), mode="json")
+                values = _prepare_values(model, validated, user, partial=bool(existing))
+            except (ValidationError, HTTPException, ValueError) as exc:
+                failed += 1
+                message = exc.detail if isinstance(exc, HTTPException) else str(exc)
+                errors.append({"row": index, "field": "row", "message": message})
+                continue
+
+            valid_rows += 1
+            if existing:
+                updated += 1
+            else:
+                created += 1
+
+            if not persist:
+                continue
+
+            savepoint = await db.begin_nested()
+            try:
+                if existing:
+                    for key, value in values.items():
+                        setattr(existing, key, value)
+                else:
+                    item = model(**values)
+                    db.add(item)
+                await db.flush()
+                await savepoint.commit()
+            except Exception as exc:  # pragma: no cover - defensive database safeguard
+                await savepoint.rollback()
+                failed += 1
+                valid_rows -= 1
+                if existing:
+                    updated -= 1
+                else:
+                    created -= 1
+                errors.append({"row": index, "field": "row", "message": str(exc)})
+
+        return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors)
+
     @router.get("", response_model=Page)
     async def list_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
         items, total = await repo.list(db, user.company_id if hasattr(model, "company_id") else None, params.search, params.page, params.size, params.sort, {"is_active": params.is_active})
@@ -181,42 +249,24 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
             raise HTTPException(404, "Import metadata not configured")
         return import_metadata_payload(tag)
 
-    @router.post("/bulk-import")
-    async def bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, int]:
+    @router.post("/bulk-import/preview")
+    async def preview_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
         content = (await file.read()).decode("utf-8-sig")
-        reader = csv.DictReader(StringIO(content))
-        created = 0
-        updated = 0
-        for source_row in reader:
-            row = _normalize_headers(source_row)
-            payload = _extract_row_data(create_schema, row)
-            if model is User:
-                payload.setdefault("password", row.get("password") or "Temp@12345")
-            name = str(payload.get("name") or "").strip()
-            if hasattr(model, "name") and not name:
-                continue
-            if model is User and not str(payload.get("email") or "").strip():
-                continue
+        return await _run_bulk_import(content, db, user, persist=False)
 
-            existing = await _find_existing(model, db, user, payload)
-            if model is Doctor:
-                payload = await _prepare_doctor_payload(db, user, payload, existing.id if existing else None)
-
-            if existing:
-                values = _prepare_values(model, update_schema.model_validate(payload).model_dump(exclude_unset=True, mode="json"), user, partial=True)
-                for key, value in values.items():
-                    setattr(existing, key, value)
-                updated += 1
-                continue
-
-            values = _prepare_values(model, create_schema.model_validate(payload).model_dump(mode="json"), user)
-            item = model(**values)
-            db.add(item)
-            created += 1
-        await audit(db, user.company_id, user.id, tag, None, "bulk_import", after={"created": created, "updated": updated, "filename": file.filename})
+    @router.post("/bulk-import/commit")
+    async def commit_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
+        assert_role(user, *ADMIN_ROLES)
+        content = (await file.read()).decode("utf-8-sig")
+        result = await _run_bulk_import(content, db, user, persist=True)
+        await audit(db, user.company_id, user.id, tag, None, "bulk_import", after={**result, "filename": file.filename})
         await db.commit()
-        return {"created": created, "updated": updated}
+        return result
+
+    @router.post("/bulk-import")
+    async def bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
+        return await commit_bulk_import(file=file, db=db, user=user)
 
     @router.post("", response_model=read_schema)
     async def create_item(data: create_schema, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Any:
@@ -310,4 +360,3 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         return {"ok": True}
 
     return router
-

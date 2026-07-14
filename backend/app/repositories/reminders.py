@@ -1,10 +1,11 @@
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.reminder import Reminder, ReminderAssignment, ReminderAssignmentType
+from app.models.reminder import Reminder, ReminderAssignment, ReminderDeliveryLog, ReminderRecipient, ReminderAssignmentType
 
 
 class ReminderRepository:
@@ -81,6 +82,41 @@ class ReminderRepository:
         if not reminder_ids:
             return []
         return list((await db.scalars(select(ReminderAssignment).where(ReminderAssignment.reminder_id.in_(list(reminder_ids))))).all())
+
+    async def recipients_for_reminders(self, db: AsyncSession, reminder_ids: Sequence[uuid.UUID]) -> list[ReminderRecipient]:
+        if not reminder_ids:
+            return []
+        return list((await db.scalars(select(ReminderRecipient).where(ReminderRecipient.reminder_id.in_(list(reminder_ids))))).all())
+
+    async def get_recipient(self, db: AsyncSession, *, reminder_id: uuid.UUID, user_id: uuid.UUID) -> ReminderRecipient | None:
+        return await db.scalar(select(ReminderRecipient).where(ReminderRecipient.reminder_id == reminder_id, ReminderRecipient.user_id == user_id))
+
+    async def delivery_logs_for_occurrence(self, db: AsyncSession, *, reminder_id: uuid.UUID, scheduled_for: datetime) -> list[ReminderDeliveryLog]:
+        return list((await db.scalars(select(ReminderDeliveryLog).where(ReminderDeliveryLog.reminder_id == reminder_id, ReminderDeliveryLog.scheduled_for == scheduled_for))).all())
+
+    async def get_delivery_log(self, db: AsyncSession, *, reminder_id: uuid.UUID, recipient_user_id: uuid.UUID, scheduled_for: datetime) -> ReminderDeliveryLog | None:
+        return await db.scalar(
+            select(ReminderDeliveryLog).where(
+                ReminderDeliveryLog.reminder_id == reminder_id,
+                ReminderDeliveryLog.recipient_user_id == recipient_user_id,
+                ReminderDeliveryLog.scheduled_for == scheduled_for,
+            )
+        )
+
+    async def list_due_for_delivery(self, db: AsyncSession, *, now: datetime, batch_size: int) -> list[Reminder]:
+        stmt = (
+            select(Reminder)
+            .where(
+                Reminder.is_deleted.is_(False),
+                Reminder.status.in_(["scheduled", "active"]),
+                Reminder.due_at <= now,
+                or_(Reminder.start_at.is_(None), Reminder.start_at <= now),
+            )
+            .order_by(Reminder.due_at.asc(), Reminder.created_at.asc())
+            .limit(batch_size)
+            .with_for_update(skip_locked=True)
+        )
+        return list((await db.scalars(stmt)).all())
 
 
 reminder_repo = ReminderRepository()

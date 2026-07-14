@@ -40,6 +40,7 @@ class NotificationPreferenceRead(ORMModel):
     survey_submitted: bool = True
     survey_approved: bool = True
     survey_rejected: bool = True
+    reminders: bool = True
     user_security: bool = True
     imports: bool = True
     created_at: datetime
@@ -53,6 +54,7 @@ class NotificationPreferenceUpdate(BaseModel):
     survey_submitted: bool = True
     survey_approved: bool = True
     survey_rejected: bool = True
+    reminders: bool = True
     user_security: bool = True
     imports: bool = True
 

@@ -2,7 +2,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -113,6 +113,7 @@ class ReminderRecipient(UUIDMixin, TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_reminder_recipients_user_status", "user_id", "delivery_status"),
+        UniqueConstraint("reminder_id", "user_id", name="uq_reminder_recipients_reminder_user"),
     )
 
 
@@ -130,4 +131,5 @@ class ReminderDeliveryLog(UUIDMixin, TimestampMixin, Base):
 
     __table_args__ = (
         Index("ix_reminder_delivery_logs_status_scheduled", "status", "scheduled_for"),
+        UniqueConstraint("reminder_id", "recipient_user_id", "scheduled_for", name="uq_reminder_delivery_logs_occurrence"),
     )

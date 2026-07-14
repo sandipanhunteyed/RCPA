@@ -4,18 +4,28 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from app.core.security import hash_password, utcnow
 from app.models.base import Base
-from app.models.notification import Notification
+from app.models.notification import Notification, NotificationOutbox, NotificationPreference
 from app.models.master import Territory
-from app.models.reminder import Reminder, ReminderAssignment, ReminderDeliveryLog, ReminderRecipient, ReminderStatus
+from app.models.reminder import Reminder, ReminderAssignment, ReminderDeliveryLog, ReminderRecipient
 from app.models.user import Company, Permission, Role, RoleCode, User, role_permissions
+from app.schemas.notification import NotificationPreferenceUpdate
 from app.schemas.reminder import ReminderAssignmentIn, ReminderCreate, ReminderUpdate
 from app.services import reminder_service
-from app.services.reminder_service import create_reminder, delete_reminder, list_reminders_for_user, update_reminder
+from app.services.notification_service import notification_service
+from app.services.reminder_service import (
+    acknowledge_reminder,
+    complete_reminder,
+    create_reminder,
+    list_reminders_for_user,
+    process_due_reminders,
+    update_reminder,
+)
 
 
 @dataclass
@@ -30,14 +40,13 @@ class ReminderSeed:
     field_role: Role
 
 
-
-
 @pytest.fixture(autouse=True)
 def stub_audit(monkeypatch):
     async def _noop(*args, **kwargs):
         return None
 
-    monkeypatch.setattr(reminder_service, "audit", _noop)
+    monkeypatch.setattr(reminder_service, 'audit', _noop)
+
 
 @pytest.fixture
 async def db_session():
@@ -55,6 +64,8 @@ async def db_session():
         role_permissions,
         User.__table__,
         Notification.__table__,
+        NotificationPreference.__table__,
+        NotificationOutbox.__table__,
         Reminder.__table__,
         ReminderAssignment.__table__,
         ReminderRecipient.__table__,
@@ -74,12 +85,12 @@ async def seed_data(db_session) -> ReminderSeed:
     await db_session.flush()
 
     permission_codes = sorted({
-        'reminders.view', 'reminders.create', 'reminders.edit', 'reminders.delete', 'reminders.assign', 'reminders.manage'
+        'reminders.view', 'reminders.create', 'reminders.edit', 'reminders.delete', 'reminders.assign',
+        'reminders.manage', 'reminders.acknowledge', 'reminders.complete'
     })
     permissions = []
     for code in permission_codes:
-        permission = Permission(code=code, description=code)
-        permissions.append(permission)
+        permissions.append(Permission(code=code, description=code))
     db_session.add_all(permissions)
     await db_session.flush()
 
@@ -88,8 +99,8 @@ async def seed_data(db_session) -> ReminderSeed:
     manager_role = Role(company_id=company.id, name='Manager', code=RoleCode.MANAGER.value)
     field_role = Role(company_id=company.id, name='Field Staff', code=RoleCode.FIELD_STAFF.value)
     admin_role.permissions.extend(permissions)
-    manager_role.permissions.extend([p for p in permissions if p.code in {'reminders.view', 'reminders.create', 'reminders.edit', 'reminders.assign'}])
-    field_role.permissions.extend([p for p in permissions if p.code == 'reminders.view'])
+    manager_role.permissions.extend([p for p in permissions if p.code in {'reminders.view', 'reminders.create', 'reminders.edit', 'reminders.assign', 'reminders.acknowledge', 'reminders.complete'}])
+    field_role.permissions.extend([p for p in permissions if p.code in {'reminders.view', 'reminders.acknowledge', 'reminders.complete'}])
     db_session.add_all([territory, admin_role, manager_role, field_role])
     await db_session.flush()
 
@@ -102,7 +113,7 @@ async def seed_data(db_session) -> ReminderSeed:
 
 
 @pytest.mark.asyncio
-async def test_create_and_list_reminder_visibility(db_session):
+async def test_create_and_list_reminder_visibility_with_recipient_expansion(db_session):
     seed = await seed_data(db_session)
     reminder = await create_reminder(
         db_session,
@@ -112,37 +123,131 @@ async def test_create_and_list_reminder_visibility(db_session):
             description='Upload the final signed copy.',
             due_at=utcnow() + timedelta(days=1),
             status='scheduled',
-            assignments=[ReminderAssignmentIn(assignment_type='user', user_id=seed.field_user.id)],
+            assignments=[ReminderAssignmentIn(assignment_type='territory', territory_id=seed.territory.id)],
         ),
     )
     assert reminder.title == 'Submit monthly expense'
 
-    admin_items, _ = await list_reminders_for_user(db_session, user=seed.admin, search=None, page=1, size=20)
+    recipients = list((await db_session.scalars(select(ReminderRecipient).where(ReminderRecipient.reminder_id == reminder.id))).all())
+    assert len(recipients) == 3
+
     field_items, _ = await list_reminders_for_user(db_session, user=seed.field_user, search=None, page=1, size=20)
-    assert len(admin_items) == 1
     assert len(field_items) == 1
-    assert field_items[0].audience_summary.label == 'Field One'
+    assert field_items[0].audience_summary.label == 'Kankarbagh Territory'
+    assert field_items[0].recipient_progress.total == 3
+    assert field_items[0].recipient_progress.pending == 3
 
 
 @pytest.mark.asyncio
-async def test_update_and_soft_delete_reminder(db_session):
+async def test_process_due_reminder_creates_notifications_and_progress(db_session):
     seed = await seed_data(db_session)
     reminder = await create_reminder(
         db_session,
         seed.admin,
         ReminderCreate(
             title='Doctor follow-up',
-            due_at=utcnow() + timedelta(days=2),
-            assignments=[ReminderAssignmentIn(assignment_type='territory', territory_id=seed.territory.id)],
+            due_at=utcnow() - timedelta(minutes=5),
+            status='scheduled',
+            assignments=[ReminderAssignmentIn(assignment_type='user', user_id=seed.field_user.id)],
         ),
     )
-    updated = await update_reminder(db_session, seed.admin, reminder.id, ReminderUpdate(title='Doctor follow-up updated'))
-    assert updated.title == 'Doctor follow-up updated'
 
-    await delete_reminder(db_session, seed.admin, reminder.id)
-    rows, total = await list_reminders_for_user(db_session, user=seed.admin, search=None, page=1, size=20)
-    assert total == 0
-    assert rows == []
+    result = await process_due_reminders(db_session, batch_size=10)
+    assert result['processed'] == 1
+    assert result['delivered'] == 1
+
+    notifications = list((await db_session.scalars(select(Notification).where(Notification.recipient_user_id == seed.field_user.id))).all())
+    assert len(notifications) == 1
+    assert notifications[0].type == 'reminder_overdue'
+
+    items, _ = await list_reminders_for_user(db_session, user=seed.field_user, search=None, page=1, size=20)
+    assert items[0].status == 'active'
+    assert items[0].recipient_progress.delivered == 1
+    assert items[0].recipient_progress.pending == 0
+    assert items[0].my_delivery_status == 'delivered'
+
+
+@pytest.mark.asyncio
+async def test_acknowledge_and_complete_reminder(db_session):
+    seed = await seed_data(db_session)
+    reminder = await create_reminder(
+        db_session,
+        seed.admin,
+        ReminderCreate(
+            title='Acknowledgement required',
+            due_at=utcnow() - timedelta(minutes=1),
+            status='scheduled',
+            requires_acknowledgement=True,
+            assignments=[ReminderAssignmentIn(assignment_type='user', user_id=seed.field_user.id)],
+        ),
+    )
+    await process_due_reminders(db_session, batch_size=10)
+
+    acknowledged = await acknowledge_reminder(db_session, seed.field_user, reminder.id)
+    assert acknowledged.status == 'active'
+
+    completed = await complete_reminder(db_session, seed.field_user, reminder.id)
+    assert completed.status == 'completed'
+    assert completed.completed_at is not None
+
+    items, _ = await list_reminders_for_user(db_session, user=seed.field_user, search=None, page=1, size=20)
+    assert items[0].recipient_progress.acknowledged == 1
+    assert items[0].recipient_progress.completed == 1
+    assert items[0].my_completed_at is not None
+
+
+@pytest.mark.asyncio
+async def test_recurring_reminder_rolls_forward_after_completion(db_session):
+    seed = await seed_data(db_session)
+    original_due = utcnow() - timedelta(minutes=1)
+    reminder = await create_reminder(
+        db_session,
+        seed.admin,
+        ReminderCreate(
+            title='Daily beat plan',
+            due_at=original_due,
+            status='scheduled',
+            recurrence_rule='FREQ=DAILY;INTERVAL=1',
+            assignments=[ReminderAssignmentIn(assignment_type='user', user_id=seed.field_user.id)],
+        ),
+    )
+    await process_due_reminders(db_session, batch_size=10)
+    rolled = await complete_reminder(db_session, seed.field_user, reminder.id)
+
+    assert rolled.status == 'scheduled'
+    assert rolled.due_at.date() > original_due.date()
+
+    items, _ = await list_reminders_for_user(db_session, user=seed.field_user, search=None, page=1, size=20)
+    assert items[0].recipient_progress.pending == 1
+    assert items[0].recipient_progress.completed == 0
+    assert items[0].my_delivery_status == 'pending'
+
+
+@pytest.mark.asyncio
+async def test_reminder_preferences_can_disable_delivery(db_session):
+    seed = await seed_data(db_session)
+    await notification_service.update_preferences(
+        db_session,
+        company_id=seed.company.id,
+        user_id=seed.field_user.id,
+        data=NotificationPreferenceUpdate(reminders=False),
+    )
+    await create_reminder(
+        db_session,
+        seed.admin,
+        ReminderCreate(
+            title='Do not notify',
+            due_at=utcnow() - timedelta(minutes=2),
+            status='scheduled',
+            assignments=[ReminderAssignmentIn(assignment_type='user', user_id=seed.field_user.id)],
+        ),
+    )
+
+    result = await process_due_reminders(db_session, batch_size=10)
+    assert result['failed'] == 1
+
+    notifications = list((await db_session.scalars(select(Notification).where(Notification.recipient_user_id == seed.field_user.id))).all())
+    assert notifications == []
 
 
 @pytest.mark.asyncio
@@ -159,4 +264,3 @@ async def test_creator_scope_blocks_field_user_edit(db_session):
     )
     with pytest.raises(Exception):
         await update_reminder(db_session, seed.field_user, reminder.id, ReminderUpdate(title='Should fail'))
-

@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 SURVEY_EVENT_TYPES = {"survey_submitted"}
 SECURITY_EVENT_TYPES = {"user_created", "password_reset", "role_changed", "permission_changed"}
 IMPORT_EVENT_TYPES = {"import_completed", "import_failed"}
+REMINDER_EVENT_TYPES = {"reminder_due", "reminder_overdue", "reminder_assigned"}
 
 
 class NotificationService:
@@ -26,9 +27,9 @@ class NotificationService:
         await db.flush()
         return notification
 
-    async def enqueue_channels(self, db: AsyncSession, *, company_id: uuid.UUID, notification: Notification, user_id: uuid.UUID) -> list[NotificationOutbox]:
+    async def channels_for_event(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, event_type: str) -> list[str]:
         preferences = await notification_repo.get_or_create_preference(db, company_id=company_id, user_id=user_id)
-        if not self._event_enabled(preferences, notification.type):
+        if not self._event_enabled(preferences, event_type):
             return []
         channels: list[str] = []
         if preferences.in_app_enabled:
@@ -37,6 +38,10 @@ class NotificationService:
             channels.append("email")
         if preferences.push_enabled:
             channels.append("push")
+        return channels
+
+    async def enqueue_channels(self, db: AsyncSession, *, company_id: uuid.UUID, notification: Notification, user_id: uuid.UUID) -> list[NotificationOutbox]:
+        channels = await self.channels_for_event(db, company_id=company_id, user_id=user_id, event_type=notification.type)
         rows: list[NotificationOutbox] = []
         for channel in channels:
             row = NotificationOutbox(company_id=company_id, notification_id=notification.id, channel=channel, status="pending")
@@ -153,6 +158,8 @@ class NotificationService:
             return preferences.user_security
         if event_type in IMPORT_EVENT_TYPES:
             return preferences.imports
+        if event_type in REMINDER_EVENT_TYPES:
+            return preferences.reminders
         return True
 
 

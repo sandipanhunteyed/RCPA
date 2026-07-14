@@ -86,6 +86,7 @@ class ReminderRecipientProgress(BaseModel):
     acknowledged: int = 0
     completed: int = 0
     failed: int = 0
+    pending: int = 0
 
 
 class ReminderAudienceSummary(BaseModel):
@@ -121,6 +122,9 @@ class ReminderRead(ORMModel):
     audience_summary: ReminderAudienceSummary
     recipient_progress: ReminderRecipientProgress
     assignments: list[ReminderAssignmentRead] = Field(default_factory=list)
+    my_delivery_status: str | None = None
+    my_acknowledged_at: datetime | None = None
+    my_completed_at: datetime | None = None
 
 
 class ReminderSummary(BaseModel):

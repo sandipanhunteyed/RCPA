@@ -36,6 +36,7 @@ class NotificationPreference(UUIDMixin, TimestampMixin, Base):
     survey_submitted: Mapped[bool] = mapped_column(Boolean, default=True)
     survey_approved: Mapped[bool] = mapped_column(Boolean, default=True)
     survey_rejected: Mapped[bool] = mapped_column(Boolean, default=True)
+    reminders: Mapped[bool] = mapped_column(Boolean, default=True)
     user_security: Mapped[bool] = mapped_column(Boolean, default=True)
     imports: Mapped[bool] = mapped_column(Boolean, default=True)
     __table_args__ = (

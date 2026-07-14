@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     notification_push_enabled: bool = False
     notification_outbox_batch_size: int = 25
     notification_outbox_max_attempts: int = 5
+    reminder_scheduler_batch_size: int = 25
 
     @field_validator("backend_cors_origins", mode="before")
     @classmethod

@@ -27,6 +27,7 @@ DEFAULT_PERMISSION_MAP = {
         "roles.view", "roles.create", "roles.edit", "roles.delete", "roles.manage",
         "imports.view", "imports.import", "imports.manage",
         "exports.view", "exports.export", "exports.manage",
+        "reminders.view", "reminders.create", "reminders.edit", "reminders.delete", "reminders.assign", "reminders.acknowledge", "reminders.complete", "reminders.manage", "reminders.export",
         "reports.view", "reports.export", "reports.manage",
         "notifications.view", "notifications.manage",
         "settings.view", "settings.edit", "settings.manage",
@@ -47,6 +48,7 @@ DEFAULT_PERMISSION_MAP = {
         "users.view", "users.create", "users.edit", "users.delete", "users.manage",
         "roles.view", "roles.create", "roles.edit", "roles.manage",
         "notifications.view", "notifications.manage",
+        "reminders.view", "reminders.create", "reminders.edit", "reminders.delete", "reminders.assign", "reminders.acknowledge", "reminders.complete", "reminders.manage", "reminders.export",
         "settings.view", "settings.manage",
     ],
     RoleCode.MANAGER.value: [
@@ -61,6 +63,7 @@ DEFAULT_PERMISSION_MAP = {
         "specialities.view", "specialities.create", "specialities.edit",
         "degrees.view", "degrees.create", "degrees.edit",
         "notifications.view",
+        "reminders.view", "reminders.create", "reminders.edit", "reminders.assign", "reminders.acknowledge", "reminders.complete",
     ],
     RoleCode.FIELD_STAFF.value: [
         "dashboard.view",
@@ -74,6 +77,7 @@ DEFAULT_PERMISSION_MAP = {
         "specialities.view",
         "degrees.view",
         "notifications.view",
+        "reminders.view", "reminders.acknowledge", "reminders.complete",
         "profile.view", "profile.edit",
     ],
 }

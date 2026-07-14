@@ -1,0 +1,86 @@
+import uuid
+from collections.abc import Sequence
+
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.reminder import Reminder, ReminderAssignment, ReminderAssignmentType
+
+
+class ReminderRepository:
+    async def get(self, db: AsyncSession, reminder_id: uuid.UUID, company_id: uuid.UUID) -> Reminder | None:
+        return await db.scalar(
+            select(Reminder).where(
+                Reminder.id == reminder_id,
+                Reminder.company_id == company_id,
+                Reminder.is_deleted.is_(False),
+            )
+        )
+
+    async def list_visible(
+        self,
+        db: AsyncSession,
+        *,
+        company_id: uuid.UUID,
+        user_id: uuid.UUID,
+        role_id: uuid.UUID,
+        territory_id: uuid.UUID | None,
+        search: str | None,
+        page: int,
+        size: int,
+        filters: dict[str, object] | None = None,
+        manageable: bool = False,
+    ) -> tuple[list[Reminder], int]:
+        stmt: Select = select(Reminder)
+        count_stmt: Select = select(func.count()).select_from(Reminder)
+
+        conditions = [Reminder.company_id == company_id, Reminder.is_deleted.is_(False)]
+        if search:
+            search_like = f"%{search}%"
+            conditions.append(or_(Reminder.title.ilike(search_like), Reminder.description.ilike(search_like)))
+
+        for key, value in (filters or {}).items():
+            if value is None or value == "":
+                continue
+            if key == "assigned_to_me" and value:
+                manageable = False
+                continue
+            if key == "created_by_me" and value:
+                conditions.append(Reminder.created_by_user_id == user_id)
+                continue
+            if key == "overdue" and value:
+                conditions.append(Reminder.due_at < func.now())
+                continue
+            if hasattr(Reminder, key):
+                conditions.append(getattr(Reminder, key) == value)
+
+        if not manageable:
+            visible_ids = (
+                select(ReminderAssignment.reminder_id)
+                .where(
+                    or_(
+                        (ReminderAssignment.assignment_type == ReminderAssignmentType.ALL_COMPANY_USERS.value),
+                        (ReminderAssignment.assignment_type == ReminderAssignmentType.USER.value) & (ReminderAssignment.user_id == user_id),
+                        (ReminderAssignment.assignment_type == ReminderAssignmentType.ROLE.value) & (ReminderAssignment.role_id == role_id),
+                        (ReminderAssignment.assignment_type == ReminderAssignmentType.TERRITORY.value) & (ReminderAssignment.territory_id == territory_id),
+                    )
+                )
+            )
+            conditions.append(or_(Reminder.created_by_user_id == user_id, Reminder.id.in_(visible_ids)))
+
+        for condition in conditions:
+            stmt = stmt.where(condition)
+            count_stmt = count_stmt.where(condition)
+
+        stmt = stmt.order_by(Reminder.due_at.asc(), Reminder.created_at.desc()).offset((page - 1) * size).limit(size)
+        rows = list((await db.scalars(stmt)).all())
+        total = await db.scalar(count_stmt) or 0
+        return rows, total
+
+    async def assignments_for_reminders(self, db: AsyncSession, reminder_ids: Sequence[uuid.UUID]) -> list[ReminderAssignment]:
+        if not reminder_ids:
+            return []
+        return list((await db.scalars(select(ReminderAssignment).where(ReminderAssignment.reminder_id.in_(list(reminder_ids))))).all())
+
+
+reminder_repo = ReminderRepository()

@@ -4,9 +4,10 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, Users } from "lucide-react";
+import { BellRing, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, Users } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -15,6 +16,7 @@ const nav = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Management" },
   { href: "/admin/masters", label: "Masters", icon: Database, group: "Management" },
   { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Management" },
+  { href: "/reminders", label: "Reminders", icon: BellRing, group: "Management", permission: "reminders.view" },
   { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, group: "Configuration" },
   { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" }
 ];
@@ -39,10 +41,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const user = auth.data;
   const isSurveyPage = path === "/survey";
   const [desktopCollapsed, setDesktopCollapsed] = useState(isSurveyPage);
+  const visibleNav = useMemo(() => nav.filter((item) => !item.permission || hasPermission(user, item.permission)), [user]);
   const breadcrumb = useMemo(() => {
-    const current = nav.find((item) => item.href === path);
+    const current = visibleNav.find((item) => item.href === path) ?? nav.find((item) => item.href === path);
     return current ? [current.group, current.label] : ["Workspace"];
-  }, [path]);
+  }, [path, visibleNav]);
 
   useEffect(() => {
     if (auth.data) setUser(auth.data);
@@ -77,7 +80,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <div key={group}>
               {!desktopCollapsed && <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>}
               <div className="space-y-1">
-                {nav.filter((item) => item.group === group).map((item) => {
+                {visibleNav.filter((item) => item.group === group).map((item) => {
                   const Icon = item.icon;
                   const active = path === item.href;
                   return (
@@ -122,7 +125,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Button variant="ghost" className="h-8 px-2.5" onClick={logout} title="Logout"><LogOut size={15} /><span className="hidden md:inline">Logout</span></Button>
         </div>
         <nav className="flex gap-2 overflow-x-auto px-4 pb-2 lg:hidden">
-          {nav.map((item) => {
+          {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = path === item.href;
             return <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600"}`}><Icon size={16} /> {item.label}</Link>;

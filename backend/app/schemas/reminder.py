@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -87,6 +88,7 @@ class ReminderRecipientProgress(BaseModel):
     completed: int = 0
     failed: int = 0
     pending: int = 0
+    overdue: int = 0
 
 
 class ReminderAudienceSummary(BaseModel):
@@ -95,6 +97,59 @@ class ReminderAudienceSummary(BaseModel):
     roles: int = 0
     territories: int = 0
     includes_all_company_users: bool = False
+
+
+class ReminderRecipientRead(ORMModel):
+    id: uuid.UUID
+    reminder_id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    user_email: str | None = None
+    user_phone: str | None = None
+    role_name: str | None = None
+    territory_name: str | None = None
+    delivery_status: str
+    delivered_at: datetime | None = None
+    acknowledged_at: datetime | None = None
+    completed_at: datetime | None = None
+    last_notification_id: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReminderDeliveryLogRead(ORMModel):
+    id: uuid.UUID
+    reminder_id: uuid.UUID
+    recipient_user_id: uuid.UUID
+    recipient_name: str
+    recipient_email: str | None = None
+    scheduled_for: datetime
+    notification_id: uuid.UUID | None = None
+    status: str
+    attempts: int
+    last_error: str | None = None
+    sent_at: datetime | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ReminderAuditRead(BaseModel):
+    id: str
+    action: str
+    actor_id: str | None = None
+    actor_name: str | None = None
+    before: dict[str, Any] | None = None
+    after: dict[str, Any] | None = None
+    created_at: str
+
+
+class ReminderBulkActionRequest(BaseModel):
+    ids: list[uuid.UUID] = Field(default_factory=list, min_length=1)
+
+
+class ReminderBulkActionResult(BaseModel):
+    processed: int = 0
+    skipped: int = 0
 
 
 class ReminderRead(ORMModel):

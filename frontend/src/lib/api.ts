@@ -96,3 +96,8 @@ export async function uploadMasterImport(master: string, stage: "preview" | "com
 }
 
 export type { Page };
+
+export async function downloadReminderExport(filters: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams(filters as Record<string, string>);
+  return downloadBinary(`/reminders/export.csv?${query}`, "reminders.csv");
+}

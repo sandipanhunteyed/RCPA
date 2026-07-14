@@ -42,6 +42,52 @@ export type ReminderRecipientProgress = {
   acknowledged: number;
   completed: number;
   failed: number;
+  pending: number;
+  overdue: number;
+};
+
+export type ReminderRecipient = {
+  id: string;
+  reminder_id: string;
+  user_id: string;
+  user_name: string;
+  user_email?: string | null;
+  user_phone?: string | null;
+  role_name?: string | null;
+  territory_name?: string | null;
+  delivery_status: string;
+  delivered_at?: string | null;
+  acknowledged_at?: string | null;
+  completed_at?: string | null;
+  last_notification_id?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ReminderDeliveryLog = {
+  id: string;
+  reminder_id: string;
+  recipient_user_id: string;
+  recipient_name: string;
+  recipient_email?: string | null;
+  scheduled_for: string;
+  notification_id?: string | null;
+  status: string;
+  attempts: number;
+  last_error?: string | null;
+  sent_at?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type ReminderAudit = {
+  id: string;
+  action: string;
+  actor_id?: string | null;
+  actor_name?: string | null;
+  before?: Record<string, unknown> | null;
+  after?: Record<string, unknown> | null;
+  created_at: string;
 };
 
 export type ReminderRecord = {
@@ -69,6 +115,9 @@ export type ReminderRecord = {
   audience_summary: ReminderAudienceSummary;
   recipient_progress: ReminderRecipientProgress;
   assignments: ReminderAssignment[];
+  my_delivery_status?: string | null;
+  my_acknowledged_at?: string | null;
+  my_completed_at?: string | null;
 };
 
 export type ReminderSummary = {

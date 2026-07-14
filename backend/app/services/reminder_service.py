@@ -4,6 +4,8 @@ from collections import defaultdict
 from datetime import timedelta, timezone
 from zoneinfo import ZoneInfo
 
+from app.models.audit import AuditLog
+
 from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -209,14 +211,17 @@ def _audience_summary(
     return ReminderAudienceSummary(label=label, users=len(users), roles=len(roles), territories=len(territories), includes_all_company_users=False)
 
 
-def _recipient_progress(recipients: list[ReminderRecipient]) -> ReminderRecipientProgress:
+def _recipient_progress(reminder: Reminder, recipients: list[ReminderRecipient]) -> ReminderRecipientProgress:
     total = len(recipients)
     pending = sum(1 for item in recipients if item.delivery_status == ReminderDeliveryStatus.PENDING.value)
     failed = sum(1 for item in recipients if item.delivery_status == ReminderDeliveryStatus.FAILED.value)
     completed = sum(1 for item in recipients if item.delivery_status == ReminderDeliveryStatus.COMPLETED.value)
     acknowledged = sum(1 for item in recipients if item.delivery_status in {ReminderDeliveryStatus.ACKNOWLEDGED.value, ReminderDeliveryStatus.COMPLETED.value})
     delivered = sum(1 for item in recipients if item.delivery_status in {ReminderDeliveryStatus.DELIVERED.value, ReminderDeliveryStatus.ACKNOWLEDGED.value, ReminderDeliveryStatus.COMPLETED.value})
-    return ReminderRecipientProgress(total=total, delivered=delivered, acknowledged=acknowledged, completed=completed, failed=failed, pending=pending)
+    overdue = 0
+    if _as_utc(reminder.due_at) < _as_utc(utcnow()):
+        overdue = sum(1 for item in recipients if item.delivery_status != ReminderDeliveryStatus.COMPLETED.value)
+    return ReminderRecipientProgress(total=total, delivered=delivered, acknowledged=acknowledged, completed=completed, failed=failed, pending=pending, overdue=overdue)
 
 
 async def serialize_reminders(db: AsyncSession, reminders: list[Reminder], *, viewer_user_id: uuid.UUID | None = None) -> list[ReminderRead]:
@@ -259,14 +264,14 @@ async def serialize_reminders(db: AsyncSession, reminders: list[Reminder], *, vi
                 recurrence_end_at=reminder.recurrence_end_at,
                 status=reminder.status,
                 requires_acknowledgement=reminder.requires_acknowledgement,
-                action_url=reminder.action_url,
+                action_url=reminder.action_url or f'/reminders/{reminder.id}',
                 delivery_channels=list(reminder.delivery_channels or []),
                 cancelled_at=reminder.cancelled_at,
                 completed_at=reminder.completed_at,
                 created_at=reminder.created_at,
                 updated_at=reminder.updated_at,
                 audience_summary=_audience_summary(assignments, user_names=user_names, role_names=role_names, territory_names=territory_names),
-                recipient_progress=_recipient_progress(reminder_recipients),
+                recipient_progress=_recipient_progress(reminder, reminder_recipients),
                 assignments=assignments,
                 my_delivery_status=viewer_recipient.delivery_status if viewer_recipient else None,
                 my_acknowledged_at=viewer_recipient.acknowledged_at if viewer_recipient else None,
@@ -300,7 +305,7 @@ async def _notify_delivery(db: AsyncSession, reminder: Reminder, recipient: Remi
         severity="warning" if overdue else "info",
         entity_type="reminder",
         entity_id=reminder.id,
-        action_url=reminder.action_url or "/reminders",
+        action_url=reminder.action_url or f'/reminders/{reminder.id}',
     )
     channels = await notification_service.channels_for_event(db, company_id=reminder.company_id, user_id=recipient.user_id, event_type=payload.type)
     if not channels:
@@ -332,7 +337,7 @@ def _parse_recurrence_rule(rule: str | None) -> tuple[str, int] | None:
         key, value = segment.split('=', 1)
         parts[key.strip().upper()] = value.strip().upper()
     freq = parts.get('FREQ')
-    if freq not in {'DAILY', 'WEEKLY', 'MONTHLY'}:
+    if freq not in {'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'}:
         return None
     interval_raw = parts.get('INTERVAL', '1')
     try:
@@ -359,8 +364,10 @@ def _compute_next_due_at(reminder: Reminder):
         candidate = due_at + timedelta(days=interval)
     elif freq == 'WEEKLY':
         candidate = due_at + timedelta(weeks=interval)
-    else:
+    elif freq == 'MONTHLY':
         candidate = _add_months(due_at, interval)
+    else:
+        candidate = due_at.replace(year=due_at.year + interval)
     if reminder.recurrence_end_at and candidate > reminder.recurrence_end_at:
         return None
     return candidate

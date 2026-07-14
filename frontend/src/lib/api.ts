@@ -54,9 +54,10 @@ export function pageUrl(path: string, params: Record<string, string | number | b
   return `${path}${query.size ? `?${query}` : ""}`;
 }
 
-async function downloadBinary(path: string, filename?: string) {
+export async function downloadBinary(path: string, filename?: string, filters?: Record<string, string | undefined>) {
   const token = getToken();
-  const response = await fetch(`${API_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  const query = filters ? new URLSearchParams(filters as Record<string, string>) : null;
+  const response = await fetch(`${API_URL}${path}${query && query.size ? `?${query}` : ""}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (!response.ok) throw new ApiError(response.status, response.statusText || "Download failed");
   const blob = await response.blob();
   const header = response.headers.get("content-disposition") ?? "";

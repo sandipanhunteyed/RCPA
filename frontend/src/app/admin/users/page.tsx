@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Edit2, KeyRound, Laptop, LogOut, Plus, Power, RefreshCw, Search, Shield, Trash2, UserRound, Users2 } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { AuditLogsWorkspace } from "@/components/users/AuditLogsWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -11,6 +13,9 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api, pageUrl } from "@/lib/api";
+import { me } from "@/lib/auth";
+import { hasPermission } from "@/lib/permissions";
+import { useAuthStore } from "@/stores/authStore";
 import type { MasterRecord, Page } from "@/types/master";
 
 type UserRecord = MasterRecord & { email: string; phone?: string; role_id: string; territory_id?: string; manager_id?: string };
@@ -18,13 +23,14 @@ type RoleRecord = MasterRecord & { code: string; description?: string };
 type PermissionRecord = { id: string; code: string; description?: string };
 type SessionRecord = { id: string; user_id: string; user_name: string; user_email: string; role_name?: string; ip_address?: string; user_agent?: string; created_at: string; expires_at: string; revoked_at?: string | null; is_active: boolean };
 
-type TabKey = "users" | "roles" | "matrix" | "sessions";
+type TabKey = "users" | "roles" | "matrix" | "sessions" | "audit-logs";
 
-const tabs: { key: TabKey; label: string }[] = [
+const tabs: { key: TabKey; label: string; permission?: string }[] = [
   { key: "users", label: "Users" },
   { key: "roles", label: "Roles" },
   { key: "matrix", label: "Permissions Matrix" },
   { key: "sessions", label: "Sessions / Security" },
+  { key: "audit-logs", label: "Audit Logs", permission: "audit_logs.view" },
 ];
 
 const formatDateTime = (value?: string | null) => {
@@ -119,9 +125,18 @@ function PasswordDialog({ user, onClose, onSave }: { user?: UserRecord; onClose:
   return <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm"><form className="w-full max-w-md rounded-2xl border border-white/70 bg-white p-5 shadow-soft" onSubmit={(event) => { event.preventDefault(); const fd = new FormData(event.currentTarget); onSave(String(fd.get("password"))); }}><h2 className="text-lg font-black text-brand-900">Reset Password</h2><p className="muted-copy mt-1">Set a new temporary password for {user.name}.</p><div className="mt-4"><label>New Password</label><input name="password" type="password" minLength={6} defaultValue="Temp@12345" required /></div><div className="mt-5 flex justify-end gap-2"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button>Reset Password</Button></div></form></div>;
 }
 
-export default function UsersPage() {
+function UsersPageContent() {
   const qc = useQueryClient();
-  const [tab, setTab] = useState<TabKey>("users");
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const authUser = useAuthStore((state) => state.user);
+  const currentUser = useQuery({ queryKey: ["me"], queryFn: me, enabled: !authUser, staleTime: 60_000 });
+  const effectiveUser = authUser ?? currentUser.data;
+  const canViewAudit = hasPermission(effectiveUser, "audit_logs.view");
+  const canExportAudit = hasPermission(effectiveUser, "audit_logs.export");
+  const initialTab = (searchParams.get("tab") as TabKey | null) ?? "users";
+  const [tab, setTab] = useState<TabKey>(initialTab === "audit-logs" ? "audit-logs" : initialTab);
   const [search, setSearch] = useState("");
   const [roleSearch, setRoleSearch] = useState("");
   const [editingUser, setEditingUser] = useState<UserRecord>();
@@ -132,6 +147,20 @@ export default function UsersPage() {
   const [deleteRole, setDeleteRole] = useState<RoleRecord>();
   const [resetUser, setResetUser] = useState<UserRecord>();
   const [selectedRoleId, setSelectedRoleId] = useState<string>();
+  const [auditActorUserId, setAuditActorUserId] = useState(searchParams.get("actor_user_id") ?? "");
+
+  useEffect(() => {
+    const nextTab = (searchParams.get("tab") as TabKey | null) ?? "users";
+    if (nextTab === "audit-logs" && canViewAudit) setTab("audit-logs");
+    else if (nextTab && nextTab !== "audit-logs") setTab(nextTab);
+    setAuditActorUserId(searchParams.get("actor_user_id") ?? "");
+  }, [searchParams, canViewAudit]);
+
+  useEffect(() => {
+    if (!canViewAudit && tab === "audit-logs") {
+      setTab("users");
+    }
+  }, [canViewAudit, tab]);
 
   const users = useQuery({ queryKey: ["users", search], queryFn: () => api<Page<UserRecord>>(pageUrl("/users", { search, size: 100 })) });
   const roles = useQuery({ queryKey: ["roles", roleSearch], queryFn: () => api<Page<RoleRecord>>(pageUrl("/roles", { search: roleSearch, size: 100 })) });
@@ -149,6 +178,17 @@ export default function UsersPage() {
   const roleUserCounts = useMemo(() => userItems.reduce<Record<string, number>>((acc, user) => ({ ...acc, [user.role_id]: (acc[user.role_id] ?? 0) + 1 }), {}), [userItems]);
   const sessionItems = sessions.data ?? [];
   const selectedPermissionCodes = new Set((rolePermissions.data ?? []).map((permission) => permission.code));
+  const visibleTabs = tabs.filter((item) => !item.permission || hasPermission(effectiveUser, item.permission));
+
+  const openUserActivity = (userId: string) => {
+    if (!canViewAudit) return;
+    setAuditActorUserId(userId);
+    setTab("audit-logs");
+    const query = new URLSearchParams(searchParams.toString());
+    query.set("tab", "audit-logs");
+    query.set("actor_user_id", userId);
+    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+  };
   const lastLoginByUser = useMemo(() => sessionItems.reduce<Record<string, string>>((acc, session) => {
     if (!session.created_at) return acc;
     if (!acc[session.user_id] || new Date(session.created_at).getTime() > new Date(acc[session.user_id]).getTime()) acc[session.user_id] = session.created_at;
@@ -185,10 +225,10 @@ export default function UsersPage() {
 
       <div className="mb-4 grid gap-3 md:grid-cols-3"><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Users</p><p className="mt-1 text-2xl font-black text-brand-900">{users.data?.total ?? 0}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Roles</p><p className="mt-1 text-2xl font-black text-brand-900">{roles.data?.total ?? 0}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Permissions</p><p className="mt-1 text-2xl font-black text-brand-900">{permissions.data?.length ?? 0}</p></Card></div>
 
-      <Card className="mb-5 p-3"><div className="flex flex-wrap gap-2">{tabs.map((item) => <button key={item.key} onClick={() => setTab(item.key)} className={`rounded-xl px-4 py-3 text-sm font-black transition ${tab === item.key ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}>{item.label}</button>)}</div></Card>
+      <Card className="mb-5 p-3"><div className="flex flex-wrap gap-2">{visibleTabs.map((item) => <button key={item.key} onClick={() => setTab(item.key)} className={`rounded-xl px-4 py-3 text-sm font-black transition ${tab === item.key ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}>{item.label}</button>)}</div></Card>
 
       {tab === "users" && (
-        <Card className="overflow-hidden"><div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between"><h2 className="section-title">Users</h2><label className="relative max-w-sm normal-case tracking-normal"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input className="pl-9" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} /></label></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm"><tr><th className="p-4">Name</th><th className="p-4">Role</th><th className="p-4">Territory</th><th className="p-4">Manager</th><th className="p-4">Contact</th><th className="p-4">Last Login</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr></thead><tbody>{userItems.map((user) => <tr key={user.id} className="border-t border-slate-100 hover:bg-brand-50/40"><td className="p-4"><div className="flex items-center gap-3"><div className="grid size-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><UserRound size={19} /></div><div><p className="font-black text-slate-900">{user.name}</p><p className="text-xs text-slate-500">{user.email}</p></div></div></td><td className="p-4 font-bold text-slate-700">{roleById[user.role_id]?.name ?? "Unassigned"}</td><td className="p-4">{String(territoryById[user.territory_id ?? ""]?.area ?? territoryById[user.territory_id ?? ""]?.name ?? "Not assigned")}</td><td className="p-4">{user.manager_id ? userById[user.manager_id]?.name ?? "Unknown manager" : "Not assigned"}</td><td className="p-4"><p>{user.phone || "No phone"}</p><PhoneActions phone={user.phone} entityType="User" entityName={user.name} compact /></td><td className="p-4 text-slate-500">{formatDateTime(lastLoginByUser[user.id])}</td><td className="p-4"><Badge tone={user.is_active ? "green" : "slate"}>{user.is_active ? "Active" : "Inactive"}</Badge></td><td className="p-4"><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setEditingUser(user); setUserDrawer(true); }}><Edit2 size={15} /> Edit</Button><Button variant="secondary" onClick={() => setResetUser(user)}><KeyRound size={15} /> Reset Password</Button><Button variant="secondary" onClick={() => toggleUserStatus.mutate(user)}><Power size={15} /> {user.is_active ? "Deactivate" : "Activate"}</Button><Button variant="danger" onClick={() => setDeleteUser(user)}><Trash2 size={15} /> Delete</Button></div></td></tr>)}</tbody></table></div></Card>
+        <Card className="overflow-hidden"><div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between"><h2 className="section-title">Users</h2><label className="relative max-w-sm normal-case tracking-normal"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input className="pl-9" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} /></label></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm"><tr><th className="p-4">Name</th><th className="p-4">Role</th><th className="p-4">Territory</th><th className="p-4">Manager</th><th className="p-4">Contact</th><th className="p-4">Last Login</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr></thead><tbody>{userItems.map((user) => <tr key={user.id} className="border-t border-slate-100 hover:bg-brand-50/40"><td className="p-4"><div className="flex items-center gap-3"><div className="grid size-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><UserRound size={19} /></div><div><button type="button" className="text-left" onClick={() => openUserActivity(user.id)}><p className="font-black text-slate-900 hover:text-brand-700">{user.name}</p></button><p className="text-xs text-slate-500">{user.email}</p></div></div></td><td className="p-4 font-bold text-slate-700">{roleById[user.role_id]?.name ?? "Unassigned"}</td><td className="p-4">{String(territoryById[user.territory_id ?? ""]?.area ?? territoryById[user.territory_id ?? ""]?.name ?? "Not assigned")}</td><td className="p-4">{user.manager_id ? userById[user.manager_id]?.name ?? "Unknown manager" : "Not assigned"}</td><td className="p-4"><p>{user.phone || "No phone"}</p><PhoneActions phone={user.phone} entityType="User" entityName={user.name} compact /></td><td className="p-4 text-slate-500">{formatDateTime(lastLoginByUser[user.id])}</td><td className="p-4"><Badge tone={user.is_active ? "green" : "slate"}>{user.is_active ? "Active" : "Inactive"}</Badge></td><td className="p-4"><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => openUserActivity(user.id)}><Activity size={15} /> View Activity</Button><Button variant="secondary" onClick={() => { setEditingUser(user); setUserDrawer(true); }}><Edit2 size={15} /> Edit</Button><Button variant="secondary" onClick={() => setResetUser(user)}><KeyRound size={15} /> Reset Password</Button><Button variant="secondary" onClick={() => toggleUserStatus.mutate(user)}><Power size={15} /> {user.is_active ? "Deactivate" : "Activate"}</Button><Button variant="danger" onClick={() => setDeleteUser(user)}><Trash2 size={15} /> Delete</Button></div></td></tr>)}</tbody></table></div></Card>
       )}
 
       {tab === "roles" && (
@@ -200,6 +240,15 @@ export default function UsersPage() {
           <Card className="p-4"><h2 className="section-title">Role Selector</h2><p className="muted-copy mt-1">Choose a role to review and save module permissions.</p><div className="mt-4 space-y-2">{roleItems.map((role) => <button key={role.id} onClick={() => setSelectedRoleId(role.id)} className={`w-full rounded-2xl border px-4 py-3 text-left transition ${selectedRoleId === role.id ? "border-brand-200 bg-brand-50" : "border-slate-100 bg-white hover:bg-slate-50"}`}><p className="font-black text-brand-900">{role.name}</p><p className="text-xs text-slate-500">{role.description || humanPermission(role.code)}</p></button>)}</div></Card>
           <Card className="overflow-hidden"><div className="border-b border-slate-100 p-4"><h2 className="section-title">Permissions Matrix</h2><p className="muted-copy mt-1">Rows are business modules. Columns are allowed actions for the selected role.</p></div>{!selectedRoleId ? <div className="p-6 text-sm text-slate-500">Select a role to load its permissions.</div> : <div className="overflow-x-auto"><table className="w-full min-w-[960px] text-sm"><thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400"><tr><th className="p-4">Module</th>{Array.from(new Set(matrixModules.flatMap((module) => module.actions))).map((action) => <th key={action} className="p-4 text-center">{action}</th>)}</tr></thead><tbody>{matrixModules.map((module) => <tr key={module.label} className="border-t border-slate-100"><td className="p-4 font-bold text-slate-900">{module.label}</td>{Array.from(new Set(matrixModules.flatMap((item) => item.actions))).map((action) => { const code = permissionCode(module.label, action); const checked = selectedPermissionCodes.has(code); const disabled = !module.actions.includes(action as never); return <td key={code} className="p-4 text-center"><input type="checkbox" className="size-5" disabled={disabled} checked={disabled ? false : checked} onChange={(event) => { const next = new Set(selectedPermissionCodes); if (event.target.checked) next.add(code); else next.delete(code); saveRolePermissions.reset(); qc.setQueryData(["role-permissions", selectedRoleId], Array.from(next).map((item) => ({ id: item, code: item, description: humanPermission(item) }))); }} /></td>; })}</tr>)}</tbody></table></div>}<div className="border-t border-slate-100 p-4"><div className="flex items-center justify-between gap-3"><p className="text-sm text-slate-500">Available permission codes: {availablePermissionCodes.length}</p><Button disabled={!selectedRoleId} onClick={() => saveRolePermissions.mutate(Array.from(((qc.getQueryData(["role-permissions", selectedRoleId]) as PermissionRecord[] | undefined) ?? rolePermissions.data ?? []).map((permission) => permission.code)))}>Save Permissions</Button></div></div></Card>
         </div>
+      )}
+
+      {tab === "audit-logs" && canViewAudit && (
+        <AuditLogsWorkspace
+          canExport={canExportAudit}
+          actorUserId={auditActorUserId}
+          users={userItems}
+          onUserActivity={openUserActivity}
+        />
       )}
 
       {tab === "sessions" && (
@@ -265,3 +314,6 @@ export default function UsersPage() {
   );
 }
 
+export default function UsersPage() {
+  return <Suspense fallback={<AppShell><Card className="p-6 text-sm text-slate-500">Loading users workspace...</Card></AppShell>}><UsersPageContent /></Suspense>;
+}

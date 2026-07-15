@@ -1,5 +1,5 @@
 import uuid
-from collections import defaultdict, deque
+from collections import defaultdict
 from datetime import datetime
 
 from fastapi import HTTPException, Request
@@ -8,75 +8,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import utcnow
 from app.models.master import Territory
-from app.models.user import RoleCode, User
+from app.models.user import User
 from app.models.workforce import EmployeeManagerAssignment, EmployeeTerritoryAssignment
-from app.schemas.workforce import EmployeeAssignmentsRead, ManagerAssignmentRead, TerritoryAssignmentRead
+from app.schemas.workforce import (
+    EmployeeAssignmentsRead,
+    EmployeeManagerHistoryRead,
+    EmployeeTerritoryHistoryRead,
+    ManagerAssignmentRead,
+    TerritoryAssignmentRead,
+)
 from app.services.audit_service import audit
-
-
-async def _company_users(db: AsyncSession, company_id: uuid.UUID) -> list[tuple[uuid.UUID, uuid.UUID | None]]:
-    rows = await db.execute(
-        select(User.id, User.manager_id).where(
-            User.company_id == company_id,
-            User.is_deleted.is_(False),
-        )
-    )
-    return list(rows.all())
-
-
-async def scoped_user_ids(db: AsyncSession, actor: User) -> set[uuid.UUID] | None:
-    if actor.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}:
-        return None
-    users = await _company_users(db, actor.company_id)
-    children: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
-    for user_id, manager_id in users:
-        if manager_id:
-            children[manager_id].append(user_id)
-    visible: set[uuid.UUID] = {actor.id}
-    queue: deque[uuid.UUID] = deque([actor.id])
-    while queue:
-        current = queue.popleft()
-        for child_id in children.get(current, []):
-            if child_id not in visible:
-                visible.add(child_id)
-                queue.append(child_id)
-    return visible
-
-
-async def ensure_user_in_scope(db: AsyncSession, actor: User, target_user: User) -> None:
-    if target_user.company_id != actor.company_id:
-        raise HTTPException(404, "User not found")
-    visible = await scoped_user_ids(db, actor)
-    if visible is not None and target_user.id not in visible:
-        raise HTTPException(403, "Insufficient permissions")
-
-
-async def _ensure_manager_valid(db: AsyncSession, actor: User, target_user: User, manager_id: uuid.UUID | None) -> User | None:
-    if manager_id is None:
-        return None
-    if manager_id == target_user.id:
-        raise HTTPException(422, "A user cannot be their own manager")
-    manager = await db.get(User, manager_id)
-    if not manager or manager.company_id != actor.company_id or manager.is_deleted:
-        raise HTTPException(404, "Manager not found")
-    if not manager.is_active:
-        raise HTTPException(422, "Cannot assign an inactive manager")
-    await _ensure_no_circular_manager(db, target_user_id=target_user.id, manager=manager)
-    return manager
-
-
-async def _ensure_no_circular_manager(db: AsyncSession, *, target_user_id: uuid.UUID, manager: User) -> None:
-    users = await _company_users(db, manager.company_id)
-    lookup = {user_id: manager_id for user_id, manager_id in users}
-    seen: set[uuid.UUID] = set()
-    current = manager.id
-    while current:
-        if current == target_user_id:
-            raise HTTPException(422, "Circular manager hierarchy is not allowed")
-        if current in seen:
-            break
-        seen.add(current)
-        current = lookup.get(current)
+from app.services.organization_service import ensure_user_visible, validate_manager_assignment
 
 
 async def _ensure_territory_valid(db: AsyncSession, actor: User, territory_id: uuid.UUID | None) -> Territory | None:
@@ -138,8 +80,8 @@ async def set_primary_manager_assignment(
     request: Request | None = None,
     audit_prefix: str = "employee",
 ) -> EmployeeManagerAssignment | None:
-    await ensure_user_in_scope(db, actor, target_user)
-    manager = await _ensure_manager_valid(db, actor, target_user, manager_id)
+    await ensure_user_visible(db, actor, target_user)
+    manager = await validate_manager_assignment(db, actor=actor, target_user=target_user, manager_id=manager_id)
     starts_at = effective_from or utcnow()
     current = await db.scalar(
         select(EmployeeManagerAssignment).where(
@@ -213,7 +155,7 @@ async def set_primary_territory_assignment(
     request: Request | None = None,
     audit_prefix: str = "employee",
 ) -> EmployeeTerritoryAssignment | None:
-    await ensure_user_in_scope(db, actor, target_user)
+    await ensure_user_visible(db, actor, target_user)
     territory = await _ensure_territory_valid(db, actor, territory_id)
     starts_at = effective_from or utcnow()
     current = await db.scalar(
@@ -278,9 +220,25 @@ async def set_primary_territory_assignment(
     return row
 
 
-async def list_assignments(db: AsyncSession, *, actor: User, target_user: User) -> EmployeeAssignmentsRead:
-    await ensure_user_in_scope(db, actor, target_user)
-    manager_rows = list(
+async def _manager_maps(db: AsyncSession, rows: list[EmployeeManagerAssignment]):
+    manager_ids = {row.manager_id for row in rows if row.manager_id}
+    assigned_by_ids = {row.assigned_by for row in rows if row.assigned_by}
+    ids = manager_ids | assigned_by_ids
+    users = {item.id: item for item in (await db.scalars(select(User).where(User.id.in_(ids)))).all()} if ids else {}
+    return users
+
+
+async def _territory_maps(db: AsyncSession, rows: list[EmployeeTerritoryAssignment]):
+    territory_ids = {row.territory_id for row in rows if row.territory_id}
+    assigned_by_ids = {row.assigned_by for row in rows if row.assigned_by}
+    territories = {item.id: item for item in (await db.scalars(select(Territory).where(Territory.id.in_(territory_ids)))).all()} if territory_ids else {}
+    users = {item.id: item for item in (await db.scalars(select(User).where(User.id.in_(assigned_by_ids)))).all()} if assigned_by_ids else {}
+    return territories, users
+
+
+async def get_manager_history(db: AsyncSession, *, actor: User, target_user: User) -> list[EmployeeManagerHistoryRead]:
+    await ensure_user_visible(db, actor, target_user)
+    rows = list(
         (
             await db.scalars(
                 select(EmployeeManagerAssignment)
@@ -288,11 +246,33 @@ async def list_assignments(db: AsyncSession, *, actor: User, target_user: User) 
                     EmployeeManagerAssignment.company_id == actor.company_id,
                     EmployeeManagerAssignment.user_id == target_user.id,
                 )
-                .order_by(EmployeeManagerAssignment.effective_from.desc())
+                .order_by(EmployeeManagerAssignment.effective_from.desc(), EmployeeManagerAssignment.created_at.desc())
             )
         ).all()
     )
-    territory_rows = list(
+    users = await _manager_maps(db, rows)
+    return [
+        EmployeeManagerHistoryRead(
+            assignment_id=row.id,
+            manager_id=row.manager_id,
+            manager_name=users[row.manager_id].name if row.manager_id in users else None,
+            manager_employee_code=users[row.manager_id].employee_code if row.manager_id in users else None,
+            effective_from=row.effective_from,
+            effective_to=row.effective_to,
+            is_primary=row.is_primary,
+            is_active=row.is_active,
+            assigned_by_id=row.assigned_by,
+            assigned_by_name=users[row.assigned_by].name if row.assigned_by in users else None,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+        for row in rows
+    ]
+
+
+async def get_territory_history(db: AsyncSession, *, actor: User, target_user: User) -> list[EmployeeTerritoryHistoryRead]:
+    await ensure_user_visible(db, actor, target_user)
+    rows = list(
         (
             await db.scalars(
                 select(EmployeeTerritoryAssignment)
@@ -300,52 +280,71 @@ async def list_assignments(db: AsyncSession, *, actor: User, target_user: User) 
                     EmployeeTerritoryAssignment.company_id == actor.company_id,
                     EmployeeTerritoryAssignment.user_id == target_user.id,
                 )
-                .order_by(EmployeeTerritoryAssignment.effective_from.desc())
+                .order_by(EmployeeTerritoryAssignment.effective_from.desc(), EmployeeTerritoryAssignment.created_at.desc())
             )
         ).all()
     )
+    territories, users = await _territory_maps(db, rows)
+    return [
+        EmployeeTerritoryHistoryRead(
+            assignment_id=row.id,
+            territory_id=row.territory_id,
+            territory_name=territories[row.territory_id].name if row.territory_id in territories else None,
+            area=territories[row.territory_id].area if row.territory_id in territories else None,
+            zone=territories[row.territory_id].zone if row.territory_id in territories else None,
+            region=territories[row.territory_id].region if row.territory_id in territories else None,
+            effective_from=row.effective_from,
+            effective_to=row.effective_to,
+            is_primary=row.is_primary,
+            is_active=row.is_active,
+            assigned_by_id=row.assigned_by,
+            assigned_by_name=users[row.assigned_by].name if row.assigned_by in users else None,
+            created_at=row.created_at,
+            updated_at=row.updated_at,
+        )
+        for row in rows
+    ]
 
-    manager_ids = {row.manager_id for row in manager_rows if row.manager_id}
-    territory_ids = {row.territory_id for row in territory_rows if row.territory_id}
-    managers = {item.id: item for item in (await db.scalars(select(User).where(User.id.in_(manager_ids)))).all()} if manager_ids else {}
-    territories = {item.id: item for item in (await db.scalars(select(Territory).where(Territory.id.in_(territory_ids)))).all()} if territory_ids else {}
 
+async def list_assignments(db: AsyncSession, *, actor: User, target_user: User) -> EmployeeAssignmentsRead:
+    manager_history = await get_manager_history(db, actor=actor, target_user=target_user)
+    territory_history = await get_territory_history(db, actor=actor, target_user=target_user)
     return EmployeeAssignmentsRead(
         manager_assignments=[
             ManagerAssignmentRead(
-                id=row.id,
-                company_id=row.company_id,
-                user_id=row.user_id,
+                id=row.assignment_id,
+                company_id=actor.company_id,
+                user_id=target_user.id,
                 manager_id=row.manager_id,
-                manager_name=managers[row.manager_id].name if row.manager_id in managers else None,
+                manager_name=row.manager_name,
                 effective_from=row.effective_from,
                 effective_to=row.effective_to,
                 is_primary=row.is_primary,
                 is_active=row.is_active,
-                assigned_by=row.assigned_by,
+                assigned_by=row.assigned_by_id,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
-            for row in manager_rows
+            for row in manager_history
         ],
         territory_assignments=[
             TerritoryAssignmentRead(
-                id=row.id,
-                company_id=row.company_id,
-                user_id=row.user_id,
+                id=row.assignment_id,
+                company_id=actor.company_id,
+                user_id=target_user.id,
                 territory_id=row.territory_id,
-                territory_name=territories[row.territory_id].name if row.territory_id in territories else None,
-                zone_name=territories[row.territory_id].zone if row.territory_id in territories else None,
-                region_name=territories[row.territory_id].region if row.territory_id in territories else None,
+                territory_name=row.territory_name,
+                zone_name=row.zone,
+                region_name=row.region,
                 effective_from=row.effective_from,
                 effective_to=row.effective_to,
                 is_primary=row.is_primary,
                 is_active=row.is_active,
-                assigned_by=row.assigned_by,
+                assigned_by=row.assigned_by_id,
                 created_at=row.created_at,
                 updated_at=row.updated_at,
             )
-            for row in territory_rows
+            for row in territory_history
         ],
     )
 
@@ -364,7 +363,9 @@ async def update_manager_assignment(
     target_user = await db.get(User, assignment.user_id)
     if not target_user:
         raise HTTPException(404, "User not found")
-    await ensure_user_in_scope(db, actor, target_user)
+    await ensure_user_visible(db, actor, target_user)
+    if effective_from and effective_to and effective_to < effective_from:
+        raise HTTPException(422, "effective_to cannot be before effective_from")
     if manager_id is not None and manager_id != assignment.manager_id:
         return await set_primary_manager_assignment(
             db,
@@ -425,7 +426,9 @@ async def update_territory_assignment(
     target_user = await db.get(User, assignment.user_id)
     if not target_user:
         raise HTTPException(404, "User not found")
-    await ensure_user_in_scope(db, actor, target_user)
+    await ensure_user_visible(db, actor, target_user)
+    if effective_from and effective_to and effective_to < effective_from:
+        raise HTTPException(422, "effective_to cannot be before effective_from")
     if territory_id is not None and territory_id != assignment.territory_id:
         return await set_primary_territory_assignment(
             db,

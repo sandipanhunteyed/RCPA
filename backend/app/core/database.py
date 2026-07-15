@@ -26,6 +26,9 @@ class AsyncLikeSession:
     def add(self, instance: Any) -> None:
         self._session.add(instance)
 
+    def add_all(self, instances: list[Any]) -> None:
+        self._session.add_all(instances)
+
     async def delete(self, instance: Any) -> None:
         self._session.delete(instance)
 

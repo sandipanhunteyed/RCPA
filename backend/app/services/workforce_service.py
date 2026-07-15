@@ -1,4 +1,4 @@
-﻿import uuid
+import uuid
 from datetime import datetime
 
 from fastapi import HTTPException, Request
@@ -8,11 +8,21 @@ from sqlalchemy.orm import aliased
 
 from app.core.security import hash_password
 from app.models.master import Territory
-from app.models.user import Role, RoleCode, User
+from app.models.user import Role, User
 from app.models.workforce import Designation, Division, EmployeeManagerAssignment, EmployeeTerritoryAssignment, Region, Zone
+from app.schemas.notification import NotificationCreate
 from app.schemas.workforce import EmployeeCreate, EmployeeRead, EmployeeUpdate
 from app.services.audit_service import audit
-from app.services.employee_assignment_service import ensure_user_in_scope, scoped_user_ids, set_primary_manager_assignment, set_primary_territory_assignment
+from app.services.employee_assignment_service import set_primary_manager_assignment, set_primary_territory_assignment
+from app.services.notification_service import notification_service
+from app.services.organization_service import ensure_user_in_scope, scoped_user_ids
+
+
+async def _safe_notify(db: AsyncSession, *, actor: User, payload: NotificationCreate) -> None:
+    try:
+        await notification_service.notify_user(db, actor=actor, company_id=actor.company_id, payload=payload)
+    except Exception:
+        pass
 
 
 async def _get_role(db: AsyncSession, *, company_id: uuid.UUID, role_id: uuid.UUID) -> Role:
@@ -122,13 +132,14 @@ async def list_employees(
     manager_id: uuid.UUID | None = None,
     territory_id: uuid.UUID | None = None,
     zone_id: uuid.UUID | None = None,
+    region_id: uuid.UUID | None = None,
     work_type: str | None = None,
     employment_status: str | None = None,
     is_active: bool | None = None,
 ) -> tuple[list[EmployeeRead], int]:
     manager_alias = aliased(User)
     stmt = select(User).join(Role, User.role_id == Role.id).outerjoin(Division, Division.id == User.division_id).outerjoin(Designation, Designation.id == User.designation_id).outerjoin(manager_alias, manager_alias.id == User.manager_id).outerjoin(Territory, Territory.id == User.territory_id).outerjoin(Zone, Zone.id == Territory.zone_id).where(User.company_id == actor.company_id, User.is_deleted.is_(False))
-    count_stmt = select(func.count()).select_from(User).where(User.company_id == actor.company_id, User.is_deleted.is_(False))
+    count_stmt = select(func.count()).select_from(User).outerjoin(Role, User.role_id == Role.id).outerjoin(Division, Division.id == User.division_id).outerjoin(Designation, Designation.id == User.designation_id).outerjoin(manager_alias, manager_alias.id == User.manager_id).outerjoin(Territory, Territory.id == User.territory_id).outerjoin(Zone, Zone.id == Territory.zone_id).where(User.company_id == actor.company_id, User.is_deleted.is_(False))
 
     visible = await scoped_user_ids(db, actor)
     if visible is not None:
@@ -138,7 +149,7 @@ async def list_employees(
     filters = []
     if search:
         needle = f"%{search}%"
-        filters.append(or_(User.name.ilike(needle), User.email.ilike(needle), User.phone.ilike(needle), User.employee_code.ilike(needle), Role.name.ilike(needle), Role.code.ilike(needle), Territory.name.ilike(needle), Division.name.ilike(needle), Designation.name.ilike(needle), manager_alias.name.ilike(needle)))
+        filters.append(or_(User.name.ilike(needle), User.email.ilike(needle), User.phone.ilike(needle), User.employee_code.ilike(needle), Role.name.ilike(needle), Role.code.ilike(needle), Territory.name.ilike(needle), Division.name.ilike(needle), Designation.name.ilike(needle), manager_alias.name.ilike(needle), Territory.area.ilike(needle), Territory.zone.ilike(needle), Territory.region.ilike(needle)))
     if role_id:
         filters.append(User.role_id == role_id)
     if designation_id:
@@ -151,6 +162,8 @@ async def list_employees(
         filters.append(User.territory_id == territory_id)
     if zone_id:
         filters.append(Territory.zone_id == zone_id)
+    if region_id:
+        filters.append(Territory.region_id == region_id)
     if work_type:
         filters.append(User.work_type == work_type)
     if employment_status:
@@ -200,6 +213,21 @@ async def create_employee(db: AsyncSession, *, actor: User, data: EmployeeCreate
     await audit(db, actor.company_id, actor.id, "employee", item.id, "employee.created", after=_employee_base_snapshot(item), request=request, entity_label=item.name, module="workforce")
     await db.commit()
     await db.refresh(item)
+    role = await db.get(Role, item.role_id)
+    await _safe_notify(
+        db,
+        actor=actor,
+        payload=NotificationCreate(
+            recipient_user_id=item.id,
+            type="user_created",
+            title="Employee account created",
+            message=f"Your employee account has been created with role {role.name if role else 'assigned role'}.",
+            severity="success",
+            entity_type="employee",
+            entity_id=item.id,
+            action_url=f"/admin/users?tab=users&user_id={item.id}",
+        ),
+    )
     return await _employee_read(db, item)
 
 
@@ -211,6 +239,8 @@ async def update_employee(db: AsyncSession, *, actor: User, user_id: uuid.UUID, 
     await _validate_employee_links(db, company_id=actor.company_id, data=data)
     await _ensure_unique_employee_code(db, company_id=actor.company_id, employee_code=data.employee_code, exclude_user_id=item.id)
     before = _employee_base_snapshot(item)
+    before_manager_id = item.manager_id
+    before_territory_id = item.territory_id
     values = data.model_dump(exclude_unset=True, exclude={"password", "manager_id", "territory_id"}, mode="json")
     password = data.password
     if password:
@@ -224,6 +254,38 @@ async def update_employee(db: AsyncSession, *, actor: User, user_id: uuid.UUID, 
     await audit(db, actor.company_id, actor.id, "employee", item.id, "employee.updated", before=before, after=_employee_base_snapshot(item), request=request, entity_label=item.name, module="workforce")
     await db.commit()
     await db.refresh(item)
+    if before_manager_id != item.manager_id and item.manager_id:
+        manager = await db.get(User, item.manager_id)
+        await _safe_notify(
+            db,
+            actor=actor,
+            payload=NotificationCreate(
+                recipient_user_id=item.id,
+                type="manager_assignment_changed",
+                title="Manager assignment updated",
+                message=f"Your reporting manager has been changed to {manager.name if manager else 'a new manager'}.",
+                severity="info",
+                entity_type="employee",
+                entity_id=item.id,
+                action_url=f"/admin/users?tab=hierarchy&user_id={item.id}",
+            ),
+        )
+    if before_territory_id != item.territory_id and item.territory_id:
+        territory = await db.get(Territory, item.territory_id)
+        await _safe_notify(
+            db,
+            actor=actor,
+            payload=NotificationCreate(
+                recipient_user_id=item.id,
+                type="territory_assignment_changed",
+                title="Territory assignment updated",
+                message=f"Your primary territory has been changed to {territory.name if territory else 'the assigned territory'}.",
+                severity="info",
+                entity_type="employee",
+                entity_id=item.id,
+                action_url=f"/admin/users?tab=hierarchy&user_id={item.id}",
+            ),
+        )
     return await _employee_read(db, item)
 
 
@@ -232,9 +294,27 @@ async def set_employee_active(db: AsyncSession, *, actor: User, user_id: uuid.UU
     if not item or item.company_id != actor.company_id or item.is_deleted:
         raise HTTPException(404, "Employee not found")
     await ensure_user_in_scope(db, actor, item)
+    if not is_active:
+        active_direct_reports = int((await db.scalar(select(func.count()).select_from(User).where(User.company_id == actor.company_id, User.manager_id == item.id, User.is_deleted.is_(False), User.is_active.is_(True)))) or 0)
+        if active_direct_reports:
+            raise HTTPException(409, "Cannot deactivate an employee with active direct reports")
     before = _employee_base_snapshot(item)
     item.is_active = is_active
     await audit(db, actor.company_id, actor.id, "employee", item.id, "employee.activated" if is_active else "employee.deactivated", before=before, after=_employee_base_snapshot(item), request=request, entity_label=item.name, module="workforce")
     await db.commit()
     await db.refresh(item)
+    await _safe_notify(
+        db,
+        actor=actor,
+        payload=NotificationCreate(
+            recipient_user_id=item.id,
+            type="employee_activated" if is_active else "employee_deactivated",
+            title="Employee account activated" if is_active else "Employee account deactivated",
+            message="Your employee account is active again." if is_active else "Your employee account has been deactivated. Contact your administrator if this is unexpected.",
+            severity="success" if is_active else "warning",
+            entity_type="employee",
+            entity_id=item.id,
+            action_url=f"/admin/users?tab=users&user_id={item.id}",
+        ),
+    )
     return await _employee_read(db, item)

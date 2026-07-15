@@ -151,6 +151,7 @@ async def _prepare_doctor_payload(db: AsyncSession, user: User, payload: dict[st
 
 def crud_router(path: str, tag: str, model: type, repo: Repository, create_schema: type, update_schema: type, read_schema: type) -> APIRouter:
     router = APIRouter(prefix=path, tags=[tag])
+    entity_code = model.__name__.lower()
 
     async def _run_bulk_import(content: str, db: AsyncSession, user: User, persist: bool) -> dict[str, Any]:
         headers, rows = load_csv_rows(content)
@@ -233,13 +234,18 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
     @router.get("/export.csv")
     async def export_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
         items, _ = await repo.list(db, user.company_id if hasattr(model, "company_id") else None, params.search, 1, 5000, params.sort, {"is_active": params.is_active})
-        return _csv_response(f"{tag}.csv", [_read_item(read_schema, item) for item in items])
+        rows = [_read_item(read_schema, item) for item in items]
+        await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.exported", after={"row_count": len(rows)})
+        await db.commit()
+        return _csv_response(f"{tag}.csv", rows)
 
     @router.get("/sample.csv")
-    async def sample_items(user: User = Depends(current_user)) -> Response:
+    async def sample_items(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
         assert_role(user, *ADMIN_ROLES)
         if tag not in MASTER_SAMPLE_SPECS:
             raise HTTPException(404, "Sample CSV not configured")
+        await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.sample_downloaded", entity_label=f"{tag} sample csv")
+        await db.commit()
         return sample_csv_response(tag)
 
     @router.get("/import-metadata")
@@ -253,14 +259,17 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
     async def preview_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
         content = (await file.read()).decode("utf-8-sig")
-        return await _run_bulk_import(content, db, user, persist=False)
+        result = await _run_bulk_import(content, db, user, persist=False)
+        await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.import_previewed", after={**result, "filename": file.filename})
+        await db.commit()
+        return result
 
     @router.post("/bulk-import/commit")
     async def commit_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
         content = (await file.read()).decode("utf-8-sig")
         result = await _run_bulk_import(content, db, user, persist=True)
-        await audit(db, user.company_id, user.id, tag, None, "bulk_import", after={**result, "filename": file.filename})
+        await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.imported", after={**result, "filename": file.filename})
         await db.commit()
         return result
 
@@ -278,7 +287,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         item = model(**values)
         db.add(item)
         await db.flush()
-        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, "create", after=payload)
+        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.created", after=payload)
         await db.commit()
         await db.refresh(item)
         return item
@@ -303,7 +312,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         before = _read_item(read_schema, item)
         for key, value in values.items():
             setattr(item, key, value)
-        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, "update", before=before, after=values)
+        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.updated", before=before, after=values)
         await db.commit()
         await db.refresh(item)
         return item
@@ -319,7 +328,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
             item.is_active = False
         else:
             await db.delete(item)
-        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, "delete")
+        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.deactivated", entity_label=getattr(item, "name", None))
         await db.commit()
         return {"ok": True}
 
@@ -332,7 +341,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         if hasattr(item, "is_deleted"):
             item.is_deleted = False
             item.is_active = True
-        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, "restore")
+        await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.activated", entity_label=getattr(item, "name", None))
         await db.commit()
         await db.refresh(item)
         return item

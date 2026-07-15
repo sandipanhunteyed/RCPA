@@ -1,4 +1,4 @@
-import asyncio
+﻿import asyncio
 
 from sqlalchemy import select
 
@@ -9,6 +9,17 @@ from app.models.survey import FieldType, OptionsSource, SurveyTemplate, SurveyTe
 from app.models.user import Company, Permission, Role, RoleCode, User
 
 PRODUCTS = ["Absolvit LC", "Absoliv", "Doremax", "Quoraheal"]
+WORKFORCE_PERMISSIONS = [
+    "workforce.view",
+    "workforce.create",
+    "workforce.edit",
+    "workforce.deactivate",
+    "workforce.assign_manager",
+    "workforce.assign_territory",
+    "workforce.view_hierarchy",
+    "workforce.export",
+    "workforce.import",
+]
 
 DEFAULT_PERMISSION_MAP = {
     RoleCode.SUPER_ADMIN.value: [
@@ -33,6 +44,7 @@ DEFAULT_PERMISSION_MAP = {
         "audit_logs.view", "audit_logs.view_sensitive", "audit_logs.export", "audit_logs.manage_retention",
         "settings.view", "settings.edit", "settings.manage",
         "profile.view", "profile.edit",
+        *WORKFORCE_PERMISSIONS,
     ],
     RoleCode.ADMIN.value: [
         "dashboard.view",
@@ -53,6 +65,7 @@ DEFAULT_PERMISSION_MAP = {
         "reminders.view", "reminders.create", "reminders.edit", "reminders.delete", "reminders.assign", "reminders.acknowledge", "reminders.complete", "reminders.manage", "reminders.export",
         "reports.view", "reports.export", "reports.manage",
         "settings.view", "settings.manage",
+        *WORKFORCE_PERMISSIONS,
     ],
     RoleCode.MANAGER.value: [
         "dashboard.view",
@@ -68,6 +81,7 @@ DEFAULT_PERMISSION_MAP = {
         "notifications.view",
         "reports.view",
         "reminders.view", "reminders.create", "reminders.edit", "reminders.assign", "reminders.acknowledge", "reminders.complete",
+        "workforce.view", "workforce.view_hierarchy",
     ],
     RoleCode.FIELD_STAFF.value: [
         "dashboard.view",

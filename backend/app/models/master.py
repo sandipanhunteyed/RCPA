@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 from decimal import Decimal
 
 from sqlalchemy import Boolean, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
@@ -36,6 +36,8 @@ class Territory(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     region: Mapped[str | None] = mapped_column(String(120))
     zone: Mapped[str | None] = mapped_column(String(120))
     beat: Mapped[str | None] = mapped_column(String(120))
+    zone_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("zones.id", ondelete="SET NULL"), index=True)
+    region_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("regions.id", ondelete="SET NULL"), index=True)
     __table_args__ = (
         UniqueConstraint("company_id", "name", "area", "is_deleted", name="uq_territories_company_name_area_deleted"),
         Index("ix_territories_company_active", "company_id", "is_active", "is_deleted"),

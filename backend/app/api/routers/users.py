@@ -1,4 +1,4 @@
-import uuid
+﻿import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -12,6 +12,7 @@ from app.schemas.common import Page
 from app.schemas.master import UserCreate, UserRead, UserUpdate
 from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
+from app.services.employee_assignment_service import set_primary_manager_assignment, set_primary_territory_assignment
 from app.services.notification_service import notification_service
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -29,6 +30,12 @@ def _user_snapshot(item: User) -> dict[str, object]:
         "role_id": str(item.role_id) if item.role_id else None,
         "territory_id": str(item.territory_id) if item.territory_id else None,
         "manager_id": str(item.manager_id) if item.manager_id else None,
+        "employee_code": item.employee_code,
+        "designation_id": str(item.designation_id) if item.designation_id else None,
+        "division_id": str(item.division_id) if item.division_id else None,
+        "work_type": item.work_type,
+        "joining_date": item.joining_date.isoformat() if item.joining_date else None,
+        "employment_status": item.employment_status,
         "is_active": item.is_active,
         "is_deleted": item.is_deleted,
     }
@@ -44,12 +51,16 @@ async def list_users(params: ListParams = Depends(), db: AsyncSession = Depends(
 @router.post("", response_model=UserRead)
 async def create_user(data: UserCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
-    values = data.model_dump(exclude={"password"})
+    values = data.model_dump(exclude={"password", "manager_id", "territory_id"})
     values["company_id"] = user.company_id
     values["hashed_password"] = hash_password(data.password)
     item = User(**values)
     db.add(item)
     await db.flush()
+    if data.manager_id is not None:
+        await set_primary_manager_assignment(db, actor=user, target_user=item, manager_id=data.manager_id, effective_from=None, request=request, audit_prefix="user")
+    if data.territory_id is not None:
+        await set_primary_territory_assignment(db, actor=user, target_user=item, territory_id=data.territory_id, effective_from=None, request=request, audit_prefix="user")
     await audit(
         db,
         user.company_id,
@@ -99,12 +110,16 @@ async def update_user(item_id: uuid.UUID, data: UserUpdate, request: Request, db
         raise HTTPException(404, "User not found")
     role_changed = data.role_id is not None and data.role_id != item.role_id
     before = _user_snapshot(item)
-    values = data.model_dump(exclude_unset=True)
-    password = values.pop("password", None)
+    values = data.model_dump(exclude_unset=True, exclude={"password", "manager_id", "territory_id"})
+    password = data.password
     if password:
-        values["hashed_password"] = hash_password(password)
+        item.hashed_password = hash_password(password)
     for key, value in values.items():
         setattr(item, key, value)
+    if "manager_id" in data.model_fields_set:
+        await set_primary_manager_assignment(db, actor=user, target_user=item, manager_id=data.manager_id, effective_from=None, request=request, audit_prefix="user")
+    if "territory_id" in data.model_fields_set:
+        await set_primary_territory_assignment(db, actor=user, target_user=item, territory_id=data.territory_id, effective_from=None, request=request, audit_prefix="user")
     after = _user_snapshot(item)
     await audit(
         db,

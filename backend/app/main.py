@@ -1,8 +1,8 @@
-from fastapi import FastAPI, Request
+﻿from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 
-from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, exports, hospitals, notifications, permissions, products, reminders, reports, retailers, roles, specialities, survey_entries, survey_templates, territories, users
+from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, employees, exports, hospitals, notifications, permissions, products, reminders, reports, retailers, roles, specialities, survey_entries, survey_templates, territories, users
 from app.api.routers import audit_logs
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -45,6 +45,7 @@ for router in [
     specialities.router,
     degrees.router,
     users.router,
+    employees.router,
     roles.router,
     survey_templates.router,
     survey_entries.router,

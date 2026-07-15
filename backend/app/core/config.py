@@ -1,3 +1,5 @@
+﻿import json
+
 from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -16,12 +18,21 @@ class Settings(BaseSettings):
     notification_outbox_batch_size: int = 25
     notification_outbox_max_attempts: int = 5
     reminder_scheduler_batch_size: int = 25
+    feature_workforce_hierarchy: bool = False
 
     @field_validator("backend_cors_origins", mode="before")
     @classmethod
     def split_origins(cls, value: str | list[AnyHttpUrl]) -> list[str]:
         if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
+            raw = value.strip()
+            if raw.startswith('['):
+                try:
+                    parsed = json.loads(raw)
+                except json.JSONDecodeError:
+                    parsed = None
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip().strip('"').strip("'") for item in raw.split(',') if item.strip()]
         return [str(item) for item in value]
 
 

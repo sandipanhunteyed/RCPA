@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileSpreadsheet, Plus, RefreshCw, Upload } from "lucide-react";
+import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
 import { MasterDataTable } from "@/components/masters/MasterDataTable";
@@ -14,8 +14,8 @@ import { toast } from "@/components/ui/toast";
 import { api, downloadMasterFile, pageUrl } from "@/lib/api";
 import type { MasterImportResult, MasterRecord, Page } from "@/types/master";
 
-const masters = ["products", "retailers", "competitors", "doctors", "hospitals", "territories", "specialities", "degrees", "companies", "roles"];
-const labels: Record<string, string> = { products: "Product", retailers: "Retailer", competitors: "Competitor", doctors: "Doctor", hospitals: "Hospital / Clinic", territories: "Area / Territory", specialities: "Speciality", degrees: "Degree", companies: "Company", roles: "Role" };
+const masters = ["products", "retailers", "competitors", "doctors", "hospitals", "territories", "specialities", "degrees", "companies", "divisions", "designations", "zones", "regions", "roles"];
+const labels: Record<string, string> = { products: "Product", retailers: "Retailer", competitors: "Competitor", doctors: "Doctor", hospitals: "Hospital / Clinic", territories: "Area / Territory", specialities: "Speciality", degrees: "Degree", companies: "Company", divisions: "Division", designations: "Designation", zones: "Zone", regions: "Region", roles: "Role" };
 
 async function downloadMaster(master: string) {
   return downloadMasterFile(master, "export");
@@ -30,7 +30,7 @@ export default function MastersPage() {
   const [deleteRow, setDeleteRow] = useState<MasterRecord>();
   const [bulkDelete, setBulkDelete] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [importDialog, setImportDialog] = useState<{ open: boolean; mode: "sample" | "import" }>({ open: false, mode: "sample" });
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const data = useQuery({ queryKey: ["master", master, search], queryFn: () => api<Page<MasterRecord>>(pageUrl(`/${master}`, { search, size: 50 })) });
   const rows = data.data?.items ?? [];
   const rowMap = useMemo(() => Object.fromEntries(rows.map((row) => [row.id, row])), [rows]);
@@ -51,8 +51,7 @@ export default function MastersPage() {
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, doctors, hospitals, competitors, territories and company controls from one workspace.</p></div>
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setImportDialog({ open: true, mode: "sample" })}><FileSpreadsheet size={16} /> Sample CSV</Button>
-          <Button variant="secondary" onClick={() => setImportDialog({ open: true, mode: "import" })}><Upload size={16} /> Import CSV</Button>
+          <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
           <Button variant="secondary" onClick={() => downloadMaster(master).then(() => toast({ title: "Export started", tone: "success" })).catch(() => toast({ title: "Export failed", tone: "error" }))}><Download size={16} /> Export CSV</Button>
           <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {labels[master]}</Button>
         </div>
@@ -79,9 +78,8 @@ export default function MastersPage() {
       <MasterEditDrawer master={master} open={drawer} record={editing} onClose={() => setDrawer(false)} onSave={(values) => save.mutate(values)} />
       <MasterImportDialog
         master={master}
-        open={importDialog.open}
-        mode={importDialog.mode}
-        onClose={() => setImportDialog((current) => ({ ...current, open: false }))}
+        open={importDialogOpen}
+        onClose={() => setImportDialogOpen(false)}
         onImportSuccess={(result: MasterImportResult) => {
           qc.invalidateQueries({ queryKey: ["master"] });
           toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
@@ -92,3 +90,4 @@ export default function MastersPage() {
     </AppShell>
   );
 }
+

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
@@ -22,7 +22,11 @@ const labels: Record<string, string> = {
   specialities: "Speciality",
   degrees: "Degree",
   companies: "Company",
-  roles: "Role"
+  divisions: "Division",
+  designations: "Designation",
+  zones: "Zone",
+  regions: "Region",
+  roles: "Role",
 };
 
 const catalog: Record<string, Field[]> = {
@@ -34,7 +38,7 @@ const catalog: Record<string, Field[]> = {
     { name: "pack", label: "Pack", section: "Product" },
     { name: "strength", label: "Strength", section: "Product" },
     { name: "launch_date", label: "Launch Date", type: "date", section: "Product" },
-    { name: "description", label: "Description", section: "Summary" }
+    { name: "description", label: "Description", section: "Summary" },
   ],
   retailers: [
     { name: "name", label: "Retailer Name", section: "Identity", required: true },
@@ -50,7 +54,7 @@ const catalog: Record<string, Field[]> = {
     { name: "state", label: "State", section: "Location" },
     { name: "pin", label: "PIN", section: "Location" },
     { name: "beat", label: "Beat", section: "Location" },
-    { name: "remarks", label: "Remarks", section: "Summary" }
+    { name: "remarks", label: "Remarks", section: "Summary" },
   ],
   doctors: [
     { name: "name", label: "Doctor Name", section: "Identity", required: true },
@@ -68,7 +72,7 @@ const catalog: Record<string, Field[]> = {
     { name: "city", label: "City", section: "Location" },
     { name: "district", label: "District", section: "Location" },
     { name: "state", label: "State", section: "Location" },
-    { name: "pincode", label: "Pincode", section: "Location" }
+    { name: "pincode", label: "Pincode", section: "Location" },
   ],
   hospitals: [
     { name: "name", label: "Hospital Name", section: "Identity", required: true },
@@ -80,7 +84,7 @@ const catalog: Record<string, Field[]> = {
     { name: "state", label: "State", section: "Location" },
     { name: "phone", label: "Phone", section: "Contact" },
     { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "departments", label: "Departments", section: "Clinical" }
+    { name: "departments", label: "Departments", section: "Clinical" },
   ],
   competitors: [
     { name: "name", label: "Competitor Name", section: "Product", required: true },
@@ -92,7 +96,7 @@ const catalog: Record<string, Field[]> = {
     { name: "mrp", label: "MRP", type: "number", section: "Pricing" },
     { name: "ptr", label: "PTR", type: "number", section: "Pricing" },
     { name: "pts", label: "PTS", type: "number", section: "Pricing" },
-    { name: "category", label: "Category", section: "Pricing" }
+    { name: "category", label: "Category", section: "Pricing" },
   ],
   territories: [
     { name: "pincode", label: "Pincode", section: "Hierarchy" },
@@ -103,7 +107,7 @@ const catalog: Record<string, Field[]> = {
     { name: "region", label: "Region", section: "Hierarchy" },
     { name: "zone", label: "Zone", section: "Hierarchy" },
     { name: "name", label: "Territory", section: "Hierarchy", required: true },
-    { name: "beat", label: "Beat", section: "Hierarchy" }
+    { name: "beat", label: "Beat", section: "Hierarchy" },
   ],
   companies: [
     { name: "name", label: "Company Name", section: "Company", required: true },
@@ -113,14 +117,34 @@ const catalog: Record<string, Field[]> = {
     { name: "address", label: "Address", section: "Contact" },
     { name: "phone", label: "Phone", section: "Contact" },
     { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "website", label: "Website", section: "Contact" }
-  ]
+    { name: "website", label: "Website", section: "Contact" },
+  ],
+  divisions: [
+    { name: "name", label: "Division Name", section: "Division", required: true },
+    { name: "code", label: "Division Code", section: "Division" },
+    { name: "description", label: "Description", section: "Summary" },
+  ],
+  designations: [
+    { name: "name", label: "Designation Name", section: "Designation", required: true },
+    { name: "code", label: "Designation Code", section: "Designation" },
+    { name: "description", label: "Description", section: "Summary" },
+  ],
+  zones: [
+    { name: "name", label: "Zone Name", section: "Zone", required: true },
+    { name: "code", label: "Zone Code", section: "Zone" },
+    { name: "description", label: "Description", section: "Summary" },
+  ],
+  regions: [
+    { name: "name", label: "Region Name", section: "Region", required: true },
+    { name: "code", label: "Region Code", section: "Region" },
+    { name: "description", label: "Description", section: "Summary" },
+  ],
 };
 
 const fallback: Field[] = [
   { name: "name", label: "Name", section: "Basic", required: true },
   { name: "code", label: "Code", section: "Basic" },
-  { name: "description", label: "Description", section: "Summary" }
+  { name: "description", label: "Description", section: "Summary" },
 ];
 
 function createInitialValues(fields: Field[], record?: MasterRecord) {
@@ -223,18 +247,15 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
           </div>
           <Button variant="ghost" onClick={onClose}><X size={18} /></Button>
         </div>
-        <form
-          className="space-y-5 p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const payload: Partial<MasterRecord> = { is_active: isActive };
-            fields.forEach((field) => {
-              const raw = values[field.name]?.trim();
-              if (raw) payload[field.name] = raw;
-            });
-            onSave(payload);
-          }}
-        >
+        <form className="space-y-5 p-5" onSubmit={(event) => {
+          event.preventDefault();
+          const payload: Partial<MasterRecord> = { is_active: isActive };
+          fields.forEach((field) => {
+            const raw = values[field.name]?.trim();
+            if (raw) payload[field.name] = raw;
+          });
+          onSave(payload);
+        }}>
           {Object.entries(grouped).map(([section, sectionFields]) => (
             <section key={section} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
               <h3 className="mb-3 font-black text-brand-900">{section}</h3>
@@ -262,30 +283,29 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
                           required={field.required}
                         />
                       )}
-                      {(field.name === "phone" || field.name === "alternate_phone") && values[field.name] && <PhoneActions phone={field.name === "phone" ? values[field.name] : values.phone} alternatePhone={field.name === "alternate_phone" ? values[field.name] : values.alternate_phone} entityType={labels[master] ?? "Record"} entityName={values.name} compact />}
+                      {(field.name === "phone" || field.name === "alternate_phone") && values[field.name] ? (
+                        <PhoneActions phone={field.name === "phone" ? values[field.name] : values.phone} alternatePhone={field.name === "alternate_phone" ? values[field.name] : values.alternate_phone} entityType={labels[master] ?? "Record"} entityName={values.name} compact />
+                      ) : null}
                     </div>
                   );
                 })}
               </div>
 
-              {master === "territories" && (
+              {master === "territories" ? (
                 <div className="mt-4 space-y-3 rounded-2xl border border-dashed border-slate-200 bg-white/80 p-4">
-                  <div className="flex items-center gap-2 text-sm font-bold text-brand-900">
-                    <MapPin size={16} /> Pincode lookup
-                    {isLookingUp && <LoaderCircle size={15} className="animate-spin text-slate-500" />}
-                  </div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-brand-900"><MapPin size={16} /> Pincode lookup {isLookingUp ? <LoaderCircle size={15} className="animate-spin text-slate-500" /> : null}</div>
                   <p className="text-xs font-semibold text-slate-500">Enter a 6-digit Indian pincode to auto-fill area, city, district, state, region, and zone. Manual edits are still allowed.</p>
-                  {lookupOptions.length > 1 && (
+                  {lookupOptions.length > 1 ? (
                     <div>
                       <label>Post office match</label>
                       <select onChange={(event) => setValues((current) => applyLookup(current, lookupOptions[Number(event.target.value)]))} defaultValue="0">
                         {lookupOptions.map((option, index) => <option key={`${option.area}-${option.pincode}-${index}`} value={index}>{[option.area, option.city].filter(Boolean).join(", ")} - {option.pincode}</option>)}
                       </select>
                     </div>
-                  )}
-                  {lookupWarning && <p className="inline-flex items-center gap-2 text-xs font-bold text-amber-700"><TriangleAlert size={14} /> {lookupWarning}</p>}
+                  ) : null}
+                  {lookupWarning ? <p className="inline-flex items-center gap-2 text-xs font-bold text-amber-700"><TriangleAlert size={14} /> {lookupWarning}</p> : null}
                 </div>
-              )}
+              ) : null}
             </section>
           ))}
           <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal text-slate-700"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} className="size-5" /> Active record</label>
@@ -295,4 +315,3 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
     </div>
   );
 }
-

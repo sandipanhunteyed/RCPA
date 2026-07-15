@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +21,19 @@ class ResetPasswordRequest(BaseModel):
     password: str = Field(min_length=6)
 
 
+def _user_snapshot(item: User) -> dict[str, object]:
+    return {
+        "name": item.name,
+        "email": item.email,
+        "phone": item.phone,
+        "role_id": str(item.role_id) if item.role_id else None,
+        "territory_id": str(item.territory_id) if item.territory_id else None,
+        "manager_id": str(item.manager_id) if item.manager_id else None,
+        "is_active": item.is_active,
+        "is_deleted": item.is_deleted,
+    }
+
+
 @router.get("", response_model=Page)
 async def list_users(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
     assert_role(user, RoleCode.ADMIN)
@@ -29,7 +42,7 @@ async def list_users(params: ListParams = Depends(), db: AsyncSession = Depends(
 
 
 @router.post("", response_model=UserRead)
-async def create_user(data: UserCreate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
+async def create_user(data: UserCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
     values = data.model_dump(exclude={"password"})
     values["company_id"] = user.company_id
@@ -37,7 +50,18 @@ async def create_user(data: UserCreate, db: AsyncSession = Depends(db_session), 
     item = User(**values)
     db.add(item)
     await db.flush()
-    await audit(db, user.company_id, user.id, "users", item.id, "create", after=data.model_dump(mode="json", exclude={"password"}))
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "users",
+        item.id,
+        "create",
+        after=data.model_dump(mode="json", exclude={"password"}),
+        request=request,
+        entity_label=item.name,
+        description="User account created",
+    )
     await db.commit()
     await db.refresh(item)
     await notification_service.notify_user(
@@ -68,19 +92,33 @@ async def get_user(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), u
 
 
 @router.patch("/{item_id}", response_model=UserRead)
-async def update_user(item_id: uuid.UUID, data: UserUpdate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
+async def update_user(item_id: uuid.UUID, data: UserUpdate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
     role_changed = data.role_id is not None and data.role_id != item.role_id
+    before = _user_snapshot(item)
     values = data.model_dump(exclude_unset=True)
     password = values.pop("password", None)
     if password:
         values["hashed_password"] = hash_password(password)
     for key, value in values.items():
         setattr(item, key, value)
-    await audit(db, user.company_id, user.id, "users", item.id, "update", after={k: v for k, v in values.items() if k != "hashed_password"})
+    after = _user_snapshot(item)
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "users",
+        item.id,
+        "update",
+        before=before,
+        after=after,
+        request=request,
+        entity_label=item.name,
+        description="User account updated",
+    )
     await db.commit()
     await db.refresh(item)
     if role_changed:
@@ -103,26 +141,27 @@ async def update_user(item_id: uuid.UUID, data: UserUpdate, db: AsyncSession = D
 
 
 @router.delete("/{item_id}")
-async def delete_user(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
+async def delete_user(item_id: uuid.UUID, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
     assert_role(user, RoleCode.ADMIN)
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
+    before = _user_snapshot(item)
     item.is_deleted = True
     item.is_active = False
-    await audit(db, user.company_id, user.id, "users", item.id, "delete")
+    await audit(db, user.company_id, user.id, "users", item.id, "delete", before=before, after=_user_snapshot(item), request=request, entity_label=item.name, description="User account deleted")
     await db.commit()
     return {"ok": True}
 
 
 @router.post("/{item_id}/reset-password")
-async def reset_password(item_id: uuid.UUID, data: ResetPasswordRequest, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
+async def reset_password(item_id: uuid.UUID, data: ResetPasswordRequest, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
     assert_role(user, RoleCode.ADMIN)
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
     item.hashed_password = hash_password(data.password)
-    await audit(db, user.company_id, user.id, "users", item.id, "reset_password")
+    await audit(db, user.company_id, user.id, "users", item.id, "reset_password", request=request, entity_label=item.name, description="User password reset", after={"password": "[REDACTED]"})
     await db.commit()
     await notification_service.notify_user(
         db,
@@ -143,26 +182,28 @@ async def reset_password(item_id: uuid.UUID, data: ResetPasswordRequest, db: Asy
 
 
 @router.post("/{item_id}/activate", response_model=UserRead)
-async def activate_user(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
+async def activate_user(item_id: uuid.UUID, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
+    before = _user_snapshot(item)
     item.is_active = True
-    await audit(db, user.company_id, user.id, "users", item.id, "activate")
+    await audit(db, user.company_id, user.id, "users", item.id, "activate", before=before, after=_user_snapshot(item), request=request, entity_label=item.name, description="User activated")
     await db.commit()
     await db.refresh(item)
     return item
 
 
 @router.post("/{item_id}/deactivate", response_model=UserRead)
-async def deactivate_user(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
+async def deactivate_user(item_id: uuid.UUID, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
     item = await user_repo.get(db, item_id, user.company_id)
     if not item:
         raise HTTPException(404, "User not found")
+    before = _user_snapshot(item)
     item.is_active = False
-    await audit(db, user.company_id, user.id, "users", item.id, "deactivate")
+    await audit(db, user.company_id, user.id, "users", item.id, "deactivate", before=before, after=_user_snapshot(item), request=request, entity_label=item.name, description="User deactivated")
     await db.commit()
     await db.refresh(item)
     return item

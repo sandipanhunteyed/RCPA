@@ -1,11 +1,12 @@
 import uuid
 from collections.abc import AsyncGenerator, Callable
+from uuid import UUID
 
-from fastapi import Depends, Header, HTTPException, Query
+from fastapi import Depends, Header, HTTPException, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
-from app.core.security import decode_token
+from app.core.security import decode_token, decode_token_payload
 from app.models.user import RoleCode, User
 
 
@@ -14,13 +15,20 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
         yield session
 
 
-async def current_user(authorization: str | None = Header(default=None), db: AsyncSession = Depends(db_session)) -> User:
+async def current_user(request: Request, authorization: str | None = Header(default=None), db: AsyncSession = Depends(db_session)) -> User:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(401, "Missing bearer token")
+    token = authorization.split(" ", 1)[1]
     try:
-        user_id = decode_token(authorization.split(" ", 1)[1], "access")
+        user_id = decode_token(token, "access")
+        payload = decode_token_payload(token, "access")
     except ValueError:
         raise HTTPException(401, "Invalid token")
+    if payload.get("sid"):
+        try:
+            request.state.session_id = str(UUID(payload["sid"]))
+        except Exception:
+            request.state.session_id = None
     user = await db.get(User, user_id)
     if not user or not user.is_active or user.is_deleted or not user.role or not user.role.is_active:
         raise HTTPException(401, "Inactive user")

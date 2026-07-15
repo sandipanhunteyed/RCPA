@@ -51,10 +51,11 @@ async def _issue_tokens(db: AsyncSession, user: User, request: Request, replaced
     )
     db.add(session)
     await db.flush()
+    request.state.session_id = str(session.id)
     if replaced_by:
         replaced_by.revoked_at = utcnow()
         replaced_by.replaced_by_id = session.id
-    access_token = create_token(user.id, "access", timedelta(minutes=settings.access_token_minutes))
+    access_token = create_token(user.id, "access", timedelta(minutes=settings.access_token_minutes), session_id=session.id)
     return TokenResponse(access_token=access_token, refresh_token=refresh_token)
 
 
@@ -62,9 +63,23 @@ async def _issue_tokens(db: AsyncSession, user: User, request: Request, replaced
 async def login(data: LoginRequest, request: Request, db: AsyncSession = Depends(db_session)) -> TokenResponse:
     user = await db.scalar(select(User).where(User.email == data.email, User.is_deleted.is_(False)))
     if not user or not user.is_active or not verify_password(data.password, user.hashed_password):
+        await audit(
+            db,
+            user.company_id if user else None,
+            user.id if user else None,
+            "auth_session",
+            None,
+            "login_failed",
+            after={"email": data.email},
+            request=request,
+            status="failed",
+            error_message="Invalid email or password",
+            description="Login attempt failed",
+        )
+        await db.commit()
         raise HTTPException(401, "Invalid email or password")
     tokens = await _issue_tokens(db, user, request)
-    await audit(db, user.company_id, user.id, "auth_session", None, "login")
+    await audit(db, user.company_id, user.id, "auth_session", None, "login", request=request, description="User login succeeded")
     await db.commit()
     return tokens
 
@@ -76,21 +91,47 @@ async def refresh(data: RefreshRequest, request: Request, db: AsyncSession = Dep
         user_id = UUID(payload["sub"])
         session_id = UUID(payload["sid"])
     except (ValueError, KeyError):
+        await audit(
+            db,
+            None,
+            None,
+            "auth_session",
+            None,
+            "refresh_invalid",
+            request=request,
+            status="failed",
+            error_message="Invalid refresh token",
+            description="Refresh token validation failed",
+        )
+        await db.commit()
         raise HTTPException(401, "Invalid refresh token")
     session = await db.get(RefreshSession, session_id)
     if not session or session.user_id != user_id or session.revoked_at is not None or session.expires_at <= utcnow() or session.token_hash != hash_token(data.refresh_token):
+        await audit(
+            db,
+            session.company_id if session else None,
+            user_id if session else None,
+            "auth_session",
+            session_id,
+            "refresh_invalid",
+            request=request,
+            status="failed",
+            error_message="Invalid refresh token",
+            description="Refresh token validation failed",
+        )
+        await db.commit()
         raise HTTPException(401, "Invalid refresh token")
     user = await db.get(User, user_id)
     if not user or not user.is_active or user.is_deleted:
         raise HTTPException(401, "Inactive user")
     tokens = await _issue_tokens(db, user, request, replaced_by=session)
-    await audit(db, user.company_id, user.id, "auth_session", session.id, "refresh_rotate")
+    await audit(db, user.company_id, user.id, "auth_session", session.id, "refresh_rotate", request=request, description="Refresh token rotated")
     await db.commit()
     return tokens
 
 
 @router.post("/logout")
-async def logout_current(data: LogoutRequest, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
+async def logout_current(data: LogoutRequest, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
     if data.refresh_token:
         try:
             payload = decode_token_payload(data.refresh_token, "refresh")
@@ -100,15 +141,15 @@ async def logout_current(data: LogoutRequest, db: AsyncSession = Depends(db_sess
         session = await db.get(RefreshSession, session_id)
         if session and session.user_id == user.id and session.revoked_at is None:
             session.revoked_at = utcnow()
-    await audit(db, user.company_id, user.id, "auth_session", None, "logout")
+    await audit(db, user.company_id, user.id, "auth_session", None, "logout", request=request, description="User logged out current device")
     await db.commit()
     return {"ok": True}
 
 
 @router.post("/logout-all")
-async def logout_all(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
+async def logout_all(request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
     await db.execute(update(RefreshSession).where(RefreshSession.user_id == user.id, RefreshSession.revoked_at.is_(None)).values(revoked_at=utcnow()))
-    await audit(db, user.company_id, user.id, "auth_session", None, "logout_all")
+    await audit(db, user.company_id, user.id, "auth_session", None, "logout_all", request=request, description="User logged out all devices")
     await db.commit()
     return {"ok": True}
 
@@ -135,6 +176,7 @@ async def list_sessions(
 @router.post("/sessions/{session_id}/revoke")
 async def revoke_session(
     session_id: UUID,
+    request: Request,
     db: AsyncSession = Depends(db_session),
     user: User = Depends(require_permissions("users.manage")),
 ) -> dict[str, bool]:
@@ -143,7 +185,7 @@ async def revoke_session(
         raise HTTPException(404, "Session not found")
     if session.revoked_at is None:
         session.revoked_at = utcnow()
-        await audit(db, user.company_id, user.id, "auth_session", session.id, "revoke")
+        await audit(db, user.company_id, user.id, "auth_session", session.id, "revoke", request=request, description="Admin revoked refresh session")
         await db.commit()
     return {"ok": True}
 

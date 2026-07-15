@@ -1,10 +1,12 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.api.routers import auth, companies, competitors, dashboard, degrees, doctors, exports, hospitals, notifications, permissions, products, reminders, reports, retailers, roles, specialities, survey_entries, survey_templates, territories, users
+from app.api.routers import audit_logs
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
+from app.core.request_context import reset_current_request, set_current_request
 
 app = FastAPI(title=settings.app_name, version="1.0.0", openapi_url="/api/openapi.json", docs_url="/api/docs")
 app.add_middleware(
@@ -15,6 +17,18 @@ app.add_middleware(
     allow_headers=["*"],
 )
 register_exception_handlers(app)
+
+
+@app.middleware("http")
+async def request_context_middleware(request: Request, call_next):
+    token = set_current_request(request)
+    try:
+        response = await call_next(request)
+    finally:
+        reset_current_request(token)
+    response.headers.setdefault("X-Request-ID", request.state.request_id)
+    return response
+
 
 api_prefix = "/api"
 for router in [
@@ -38,6 +52,7 @@ for router in [
     dashboard.router,
     notifications.router,
     permissions.router,
+    audit_logs.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 
@@ -53,4 +68,3 @@ async def docs_alias():
         openapi_url="/api/openapi.json",
         title=f"{settings.app_name} - Swagger UI",
     )
-

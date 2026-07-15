@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -42,13 +42,14 @@ async def get_role_permissions(role_id: uuid.UUID, db: AsyncSession = Depends(db
 
 
 @router.put("/roles/{role_id}/permissions", response_model=list[PermissionRead])
-async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[PermissionRead]:
+async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[PermissionRead]:
     assert_role(user, *ADMIN_ROLES)
     role = await db.get(Role, role_id)
     if not role or role.company_id != user.company_id or role.is_deleted:
         raise HTTPException(404, "Role not found")
 
     cleaned_codes = sorted({code.strip() for code in data.permission_codes if code and code.strip()})
+    before_codes = sorted(permission.code for permission in role.permissions)
     permissions: list[Permission] = []
     for code in cleaned_codes:
         permission = await db.scalar(select(Permission).where(Permission.code == code))
@@ -59,7 +60,19 @@ async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdat
         permissions.append(permission)
 
     role.permissions = permissions
-    await audit(db, user.company_id, user.id, "roles", role.id, "update_permissions", after={"permission_codes": cleaned_codes})
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "roles",
+        role.id,
+        "update_permissions",
+        before={"permission_codes": before_codes},
+        after={"permission_codes": cleaned_codes},
+        request=request,
+        entity_label=role.name,
+        description="Role permissions updated",
+    )
     await db.commit()
     affected_users = list((await db.scalars(select(User).where(User.company_id == user.company_id, User.role_id == role.id, User.is_active.is_(True), User.is_deleted.is_(False)))).all())
     for affected_user in affected_users:

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, BarChart3, Download, Filter, RotateCcw } from "lucide-react";
+import { ArrowLeft, BarChart3, Download, FileSpreadsheet, Filter, Printer, RotateCcw } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,9 @@ export default function ReportDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => { setFilters({}); setAppliedFilters({}); }}><RotateCcw size={16} /> Reset</Button>
+          <Button variant="secondary" onClick={() => window.print()}><Printer size={16} /> Print / Save PDF</Button>
+          <Button variant="secondary" onClick={() => downloadBinary(`/reports/${reportKey}/export.pdf`, `${reportKey}.pdf`, appliedFilters)}><Download size={16} /> Export PDF</Button>
+          <Button variant="secondary" onClick={() => downloadBinary(`/reports/${reportKey}/export.xlsx`, `${reportKey}.xlsx`, appliedFilters)}><FileSpreadsheet size={16} /> Export XLSX</Button>
           <Button variant="secondary" onClick={() => downloadBinary(`/reports/${reportKey}/export.csv`, `${reportKey}.csv`, appliedFilters)}><Download size={16} /> Export CSV</Button>
         </div>
       </div>

@@ -108,14 +108,90 @@ def xlsx_response(rows: list[dict]) -> StreamingResponse:
     return xlsx_table_response(headers, values)
 
 
-def xlsx_table_response(headers: list[str], rows: list[list]) -> StreamingResponse:
+def xlsx_table_response(headers: list[str], rows: list[list], filename: str = "survey-entries.xlsx") -> StreamingResponse:
     wb = Workbook()
     ws = wb.active
     ws.title = "RCPA"
     ws.append(headers)
     for row in rows:
         ws.append(row)
-    return workbook_stream(wb, "survey-entries.xlsx")
+    return workbook_stream(wb, filename)
+
+
+def _pdf_escape(value: object) -> str:
+    text = str(value or "")
+    return text.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+
+
+def pdf_table_response(title: str, headers: list[str], rows: list[list], filename: str = "report.pdf") -> StreamingResponse:
+    lines = [title, "", " | ".join(headers), "-" * max(24, len(" | ".join(headers)))]
+    for row in rows:
+        lines.append(" | ".join(str(value or "") for value in row))
+
+    pages: list[list[str]] = []
+    current: list[str] = []
+    for line in lines:
+        current.append(line)
+        if len(current) >= 42:
+            pages.append(current)
+            current = []
+    if current:
+        pages.append(current)
+    if not pages:
+        pages = [[title, "No data available"]]
+
+    objects: list[bytes] = []
+
+    def add_object(content: bytes) -> int:
+        objects.append(content)
+        return len(objects)
+
+    font_id = add_object(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    page_ids: list[int] = []
+    content_ids: list[int] = []
+
+    for page_lines in pages:
+        stream_lines = [b"BT", b"/F1 10 Tf", b"50 780 Td", b"14 TL"]
+        for index, line in enumerate(page_lines):
+            escaped = _pdf_escape(line).encode("latin-1", errors="replace")
+            if index == 0:
+                stream_lines.append(b"(" + escaped + b") Tj")
+            else:
+                stream_lines.append(b"T*")
+                stream_lines.append(b"(" + escaped + b") Tj")
+        stream_lines.append(b"ET")
+        stream = b"\n".join(stream_lines)
+        content_id = add_object(
+            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"\nendstream"
+        )
+        content_ids.append(content_id)
+        page_id = add_object(b"")
+        page_ids.append(page_id)
+
+    kids = "[ " + " ".join(f"{page_id} 0 R" for page_id in page_ids) + " ]"
+    pages_id = add_object(f"<< /Type /Pages /Kids {kids} /Count {len(page_ids)} >>".encode())
+
+    for page_id, content_id in zip(page_ids, content_ids, strict=False):
+        objects[page_id - 1] = f"<< /Type /Page /Parent {pages_id} 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 {font_id} 0 R >> >> /Contents {content_id} 0 R >>".encode()
+
+    catalog_id = add_object(f"<< /Type /Catalog /Pages {pages_id} 0 R >>".encode())
+
+    buffer = BytesIO()
+    buffer.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for index, obj in enumerate(objects, start=1):
+        offsets.append(buffer.tell())
+        buffer.write(f"{index} 0 obj\n".encode())
+        buffer.write(obj)
+        buffer.write(b"\nendobj\n")
+    xref_start = buffer.tell()
+    buffer.write(f"xref\n0 {len(objects) + 1}\n".encode())
+    buffer.write(b"0000000000 65535 f \n")
+    for offset in offsets[1:]:
+        buffer.write(f"{offset:010d} 00000 n \n".encode())
+    buffer.write(f"trailer\n<< /Size {len(objects) + 1} /Root {catalog_id} 0 R >>\nstartxref\n{xref_start}\n%%EOF".encode())
+    buffer.seek(0)
+    return StreamingResponse(buffer, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename={filename}'})
 
 
 def workbook_stream(wb: Workbook, filename: str) -> StreamingResponse:

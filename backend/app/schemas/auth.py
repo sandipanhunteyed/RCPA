@@ -32,3 +32,17 @@ class MeResponse(ORMModel):
     role: str
     permissions: list[str] = []
 
+
+class RefreshSessionRead(ORMModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    user_email: str
+    role_name: str | None = None
+    ip_address: str | None = None
+    user_agent: str | None = None
+    created_at: str
+    expires_at: str
+    revoked_at: str | None = None
+    is_active: bool
+

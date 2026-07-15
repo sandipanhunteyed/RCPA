@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Edit2, KeyRound, Plus, Power, Search, Shield, Trash2, UserRound, Users2 } from "lucide-react";
+import { Activity, Edit2, KeyRound, Laptop, LogOut, Plus, Power, RefreshCw, Search, Shield, Trash2, UserRound, Users2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import type { MasterRecord, Page } from "@/types/master";
 type UserRecord = MasterRecord & { email: string; phone?: string; role_id: string; territory_id?: string; manager_id?: string };
 type RoleRecord = MasterRecord & { code: string; description?: string };
 type PermissionRecord = { id: string; code: string; description?: string };
+type SessionRecord = { id: string; user_id: string; user_name: string; user_email: string; role_name?: string; ip_address?: string; user_agent?: string; created_at: string; expires_at: string; revoked_at?: string | null; is_active: boolean };
 
 type TabKey = "users" | "roles" | "matrix" | "sessions";
 
@@ -25,6 +26,27 @@ const tabs: { key: TabKey; label: string }[] = [
   { key: "matrix", label: "Permissions Matrix" },
   { key: "sessions", label: "Sessions / Security" },
 ];
+
+const formatDateTime = (value?: string | null) => {
+  if (!value) return "-";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZone: "Asia/Kolkata",
+  }).format(parsed);
+};
+
+const sessionLabel = (session: SessionRecord) => {
+  const agent = session.user_agent?.trim();
+  if (!agent) return "Unknown device";
+  return agent.length > 72 ? `${agent.slice(0, 72)}...` : agent;
+};
 
 const matrixModules = [
   { label: "Dashboard", actions: ["view"] },
@@ -116,6 +138,7 @@ export default function UsersPage() {
   const territories = useQuery({ queryKey: ["territories", "all"], queryFn: () => api<Page<MasterRecord>>(pageUrl("/territories", { size: 200 })) });
   const permissions = useQuery({ queryKey: ["permissions"], queryFn: () => api<PermissionRecord[]>("/permissions") });
   const rolePermissions = useQuery({ queryKey: ["role-permissions", selectedRoleId], enabled: !!selectedRoleId, queryFn: () => api<PermissionRecord[]>(`/roles/${selectedRoleId}/permissions`) });
+  const sessions = useQuery({ queryKey: ["auth-sessions"], queryFn: () => api<SessionRecord[]>(pageUrl("/auth/sessions", { include_revoked: true })) });
 
   const roleItems = roles.data?.items ?? [];
   const userItems = users.data?.items ?? [];
@@ -124,11 +147,18 @@ export default function UsersPage() {
   const territoryById = Object.fromEntries(territoryItems.map((territory) => [territory.id, territory]));
   const userById = Object.fromEntries(userItems.map((user) => [user.id, user]));
   const roleUserCounts = useMemo(() => userItems.reduce<Record<string, number>>((acc, user) => ({ ...acc, [user.role_id]: (acc[user.role_id] ?? 0) + 1 }), {}), [userItems]);
+  const sessionItems = sessions.data ?? [];
   const selectedPermissionCodes = new Set((rolePermissions.data ?? []).map((permission) => permission.code));
+  const lastLoginByUser = useMemo(() => sessionItems.reduce<Record<string, string>>((acc, session) => {
+    if (!session.created_at) return acc;
+    if (!acc[session.user_id] || new Date(session.created_at).getTime() > new Date(acc[session.user_id]).getTime()) acc[session.user_id] = session.created_at;
+    return acc;
+  }, {}), [sessionItems]);
 
   const refreshUsers = () => void qc.invalidateQueries({ queryKey: ["users"] });
   const refreshRoles = () => void qc.invalidateQueries({ queryKey: ["roles"] });
   const refreshPermissions = () => void qc.invalidateQueries({ queryKey: ["role-permissions"] });
+  const refreshSessions = () => void qc.invalidateQueries({ queryKey: ["auth-sessions"] });
 
   const saveUser = useMutation({ mutationFn: (values: Partial<UserRecord> & { password?: string }) => editingUser ? api(`/users/${editingUser.id}`, { method: "PATCH", body: JSON.stringify(values) }) : api("/users", { method: "POST", body: JSON.stringify(values) }), onSuccess: () => { setUserDrawer(false); setEditingUser(undefined); refreshUsers(); toast({ title: "User saved", tone: "success" }); }, onError: (error) => toast({ title: "Could not save user", description: error instanceof Error ? error.message : "Please review the form.", tone: "error" }) });
   const removeUser = useMutation({ mutationFn: (user: UserRecord) => api(`/users/${user.id}`, { method: "DELETE" }), onSuccess: () => { refreshUsers(); toast({ title: "User deleted", tone: "success" }); } });
@@ -140,6 +170,8 @@ export default function UsersPage() {
   const toggleRoleStatus = useMutation({ mutationFn: (role: RoleRecord) => api(`/roles/${role.id}`, { method: "PATCH", body: JSON.stringify({ is_active: !role.is_active }) }), onSuccess: () => { refreshRoles(); toast({ title: "Role status updated", tone: "success" }); } });
   const saveRolePermissions = useMutation({ mutationFn: (codes: string[]) => api<PermissionRecord[]>(`/roles/${selectedRoleId}/permissions`, { method: "PUT", body: JSON.stringify({ permission_codes: codes }) }), onSuccess: () => { refreshPermissions(); permissions.refetch(); toast({ title: "Permissions updated", tone: "success" }); } });
   const cloneRole = useMutation({ mutationFn: async (role: RoleRecord) => { const cloned = await api<RoleRecord>("/roles", { method: "POST", body: JSON.stringify({ name: `${role.name} Copy`, code: `${role.code}_copy`, description: role.description, is_active: true }) }); const sourcePermissions = await api<PermissionRecord[]>(`/roles/${role.id}/permissions`); await api(`/roles/${cloned.id}/permissions`, { method: "PUT", body: JSON.stringify({ permission_codes: sourcePermissions.map((permission) => permission.code) }) }); return cloned; }, onSuccess: () => { refreshRoles(); toast({ title: "Role cloned", tone: "success" }); } });
+  const revokeSession = useMutation({ mutationFn: (session: SessionRecord) => api(`/auth/sessions/${session.id}/revoke`, { method: "POST" }), onSuccess: () => { refreshSessions(); toast({ title: "Session revoked", tone: "success" }); } });
+  const logoutAllSessions = useMutation({ mutationFn: () => api(`/auth/logout-all`, { method: "POST" }), onSuccess: () => { refreshSessions(); toast({ title: "Current user logged out on all devices", tone: "success" }); } });
 
   const availablePermissionCodes = useMemo(() => {
     const builtIn = matrixModules.flatMap((module) => module.actions.map((action) => permissionCode(module.label, action)));
@@ -156,7 +188,7 @@ export default function UsersPage() {
       <Card className="mb-5 p-3"><div className="flex flex-wrap gap-2">{tabs.map((item) => <button key={item.key} onClick={() => setTab(item.key)} className={`rounded-xl px-4 py-3 text-sm font-black transition ${tab === item.key ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}>{item.label}</button>)}</div></Card>
 
       {tab === "users" && (
-        <Card className="overflow-hidden"><div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between"><h2 className="section-title">Users</h2><label className="relative max-w-sm normal-case tracking-normal"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input className="pl-9" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} /></label></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm"><tr><th className="p-4">Name</th><th className="p-4">Role</th><th className="p-4">Territory</th><th className="p-4">Manager</th><th className="p-4">Contact</th><th className="p-4">Last Login</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr></thead><tbody>{userItems.map((user) => <tr key={user.id} className="border-t border-slate-100 hover:bg-brand-50/40"><td className="p-4"><div className="flex items-center gap-3"><div className="grid size-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><UserRound size={19} /></div><div><p className="font-black text-slate-900">{user.name}</p><p className="text-xs text-slate-500">{user.email}</p></div></div></td><td className="p-4 font-bold text-slate-700">{roleById[user.role_id]?.name ?? "Unassigned"}</td><td className="p-4">{String(territoryById[user.territory_id ?? ""]?.area ?? territoryById[user.territory_id ?? ""]?.name ?? "Not assigned")}</td><td className="p-4">{user.manager_id ? userById[user.manager_id]?.name ?? "Unknown manager" : "Not assigned"}</td><td className="p-4"><p>{user.phone || "No phone"}</p><PhoneActions phone={user.phone} entityType="User" entityName={user.name} compact /></td><td className="p-4 text-slate-500">Not available yet</td><td className="p-4"><Badge tone={user.is_active ? "green" : "slate"}>{user.is_active ? "Active" : "Inactive"}</Badge></td><td className="p-4"><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setEditingUser(user); setUserDrawer(true); }}><Edit2 size={15} /> Edit</Button><Button variant="secondary" onClick={() => setResetUser(user)}><KeyRound size={15} /> Reset Password</Button><Button variant="secondary" onClick={() => toggleUserStatus.mutate(user)}><Power size={15} /> {user.is_active ? "Deactivate" : "Activate"}</Button><Button variant="danger" onClick={() => setDeleteUser(user)}><Trash2 size={15} /> Delete</Button></div></td></tr>)}</tbody></table></div></Card>
+        <Card className="overflow-hidden"><div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between"><h2 className="section-title">Users</h2><label className="relative max-w-sm normal-case tracking-normal"><Search className="absolute left-3 top-2.5 text-slate-400" size={16} /><input className="pl-9" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} /></label></div><div className="overflow-x-auto"><table className="w-full text-sm"><thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm"><tr><th className="p-4">Name</th><th className="p-4">Role</th><th className="p-4">Territory</th><th className="p-4">Manager</th><th className="p-4">Contact</th><th className="p-4">Last Login</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr></thead><tbody>{userItems.map((user) => <tr key={user.id} className="border-t border-slate-100 hover:bg-brand-50/40"><td className="p-4"><div className="flex items-center gap-3"><div className="grid size-11 place-items-center rounded-2xl bg-brand-50 text-brand-700"><UserRound size={19} /></div><div><p className="font-black text-slate-900">{user.name}</p><p className="text-xs text-slate-500">{user.email}</p></div></div></td><td className="p-4 font-bold text-slate-700">{roleById[user.role_id]?.name ?? "Unassigned"}</td><td className="p-4">{String(territoryById[user.territory_id ?? ""]?.area ?? territoryById[user.territory_id ?? ""]?.name ?? "Not assigned")}</td><td className="p-4">{user.manager_id ? userById[user.manager_id]?.name ?? "Unknown manager" : "Not assigned"}</td><td className="p-4"><p>{user.phone || "No phone"}</p><PhoneActions phone={user.phone} entityType="User" entityName={user.name} compact /></td><td className="p-4 text-slate-500">{formatDateTime(lastLoginByUser[user.id])}</td><td className="p-4"><Badge tone={user.is_active ? "green" : "slate"}>{user.is_active ? "Active" : "Inactive"}</Badge></td><td className="p-4"><div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setEditingUser(user); setUserDrawer(true); }}><Edit2 size={15} /> Edit</Button><Button variant="secondary" onClick={() => setResetUser(user)}><KeyRound size={15} /> Reset Password</Button><Button variant="secondary" onClick={() => toggleUserStatus.mutate(user)}><Power size={15} /> {user.is_active ? "Deactivate" : "Activate"}</Button><Button variant="danger" onClick={() => setDeleteUser(user)}><Trash2 size={15} /> Delete</Button></div></td></tr>)}</tbody></table></div></Card>
       )}
 
       {tab === "roles" && (
@@ -171,7 +203,57 @@ export default function UsersPage() {
       )}
 
       {tab === "sessions" && (
-        <Card className="p-6"><h2 className="section-title">Sessions / Security</h2><p className="muted-copy mt-1">Session listing API not available yet.</p><div className="mt-4 rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-4 text-sm text-slate-600">The backend currently supports login, refresh rotation, logout from current device, and logout from all devices, but there is no admin session-list endpoint to display active sessions here yet.</div></Card>
+        <Card className="overflow-hidden">
+          <div className="flex flex-col gap-3 border-b border-slate-100 p-4 md:flex-row md:items-center md:justify-between">
+            <div>
+              <h2 className="section-title">Sessions / Security</h2>
+              <p className="muted-copy mt-1">Live login sessions from refresh-token storage, including device, IP, expiry, and revoke controls.</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" onClick={() => sessions.refetch()}><RefreshCw size={15} /> Refresh</Button>
+              <Button variant="danger" onClick={() => logoutAllSessions.mutate()}><LogOut size={15} /> Logout My Devices</Button>
+            </div>
+          </div>
+          <div className="grid gap-4 border-b border-slate-100 p-4 md:grid-cols-3">
+            <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4"><p className="text-xs font-black uppercase tracking-wide text-slate-400">Total sessions</p><p className="mt-2 text-2xl font-black text-brand-900">{sessionItems.length}</p></div>
+            <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4"><p className="text-xs font-black uppercase tracking-wide text-slate-400">Active now</p><p className="mt-2 text-2xl font-black text-brand-900">{sessionItems.filter((session) => session.is_active).length}</p></div>
+            <div className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4"><p className="text-xs font-black uppercase tracking-wide text-slate-400">Revoked / expired</p><p className="mt-2 text-2xl font-black text-brand-900">{sessionItems.filter((session) => !session.is_active).length}</p></div>
+          </div>
+          {sessions.isLoading ? <div className="p-6 text-sm text-slate-500">Loading sessions...</div> : null}
+          {sessions.isError ? <div className="p-6 text-sm text-rose-600">Unable to load session activity right now.</div> : null}
+          {!sessions.isLoading && !sessions.isError ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[980px] text-sm">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+                  <tr>
+                    <th className="p-4">User</th>
+                    <th className="p-4">Role</th>
+                    <th className="p-4">Device</th>
+                    <th className="p-4">IP Address</th>
+                    <th className="p-4">Logged In</th>
+                    <th className="p-4">Expires</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sessionItems.map((session) => (
+                    <tr key={session.id} className="border-t border-slate-100 hover:bg-brand-50/40">
+                      <td className="p-4"><p className="font-black text-slate-900">{session.user_name}</p><p className="text-xs text-slate-500">{session.user_email}</p></td>
+                      <td className="p-4 text-slate-600">{session.role_name || "-"}</td>
+                      <td className="p-4"><div className="flex items-start gap-2"><Laptop className="mt-0.5 text-slate-400" size={16} /><span className="text-slate-600">{sessionLabel(session)}</span></div></td>
+                      <td className="p-4 text-slate-600">{session.ip_address || "-"}</td>
+                      <td className="p-4 text-slate-600">{formatDateTime(session.created_at)}</td>
+                      <td className="p-4 text-slate-600">{formatDateTime(session.expires_at)}</td>
+                      <td className="p-4">{session.is_active ? <Badge tone="green">Active</Badge> : <Badge tone="slate">Closed</Badge>}</td>
+                      <td className="p-4"><div className="flex justify-end gap-2">{session.is_active ? <Button variant="secondary" onClick={() => revokeSession.mutate(session)}><Activity size={15} /> Revoke</Button> : <span className="text-xs font-semibold text-slate-400">{session.revoked_at ? `Revoked ${formatDateTime(session.revoked_at)}` : "Expired"}</span>}</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : null}
+        </Card>
       )}
 
       <UserDrawer open={userDrawer} user={editingUser} roles={roleItems} territories={territoryItems} managers={userItems} onClose={() => setUserDrawer(false)} onSave={(values) => saveUser.mutate(values)} />

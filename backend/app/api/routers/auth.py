@@ -5,11 +5,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import current_user, db_session
+from app.api.deps import current_user, db_session, require_permissions
 from app.core.config import settings
 from app.core.security import create_token, decode_token_payload, hash_token, utcnow, verify_password
 from app.models.user import RefreshSession, User
-from app.schemas.auth import LoginRequest, LogoutRequest, MeResponse, RefreshRequest, TokenResponse
+from app.schemas.auth import LoginRequest, LogoutRequest, MeResponse, RefreshRequest, RefreshSessionRead, TokenResponse
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -17,6 +17,22 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 def _client_meta(request: Request) -> tuple[str | None, str | None]:
     return request.headers.get("user-agent"), request.client.host if request.client else None
+
+
+def _serialize_session(session: RefreshSession) -> RefreshSessionRead:
+    return RefreshSessionRead(
+        id=session.id,
+        user_id=session.user_id,
+        user_name=session.user.name if session.user else "Unknown user",
+        user_email=session.user.email if session.user else "",
+        role_name=session.user.role.name if session.user and session.user.role else None,
+        ip_address=session.ip_address,
+        user_agent=session.user_agent,
+        created_at=session.created_at.isoformat(),
+        expires_at=session.expires_at.isoformat(),
+        revoked_at=session.revoked_at.isoformat() if session.revoked_at else None,
+        is_active=session.revoked_at is None and session.expires_at > utcnow(),
+    )
 
 
 async def _issue_tokens(db: AsyncSession, user: User, request: Request, replaced_by: RefreshSession | None = None) -> TokenResponse:
@@ -94,6 +110,41 @@ async def logout_all(db: AsyncSession = Depends(db_session), user: User = Depend
     await db.execute(update(RefreshSession).where(RefreshSession.user_id == user.id, RefreshSession.revoked_at.is_(None)).values(revoked_at=utcnow()))
     await audit(db, user.company_id, user.id, "auth_session", None, "logout_all")
     await db.commit()
+    return {"ok": True}
+
+
+@router.get("/sessions", response_model=list[RefreshSessionRead])
+async def list_sessions(
+    user_id: UUID | None = None,
+    include_revoked: bool = False,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("users.manage")),
+) -> list[RefreshSessionRead]:
+    stmt = select(RefreshSession).join(RefreshSession.user).where(
+        RefreshSession.company_id == user.company_id,
+        User.is_deleted.is_(False),
+    )
+    if user_id:
+        stmt = stmt.where(RefreshSession.user_id == user_id)
+    if not include_revoked:
+        stmt = stmt.where(RefreshSession.revoked_at.is_(None), RefreshSession.expires_at > utcnow())
+    sessions = list((await db.scalars(stmt.order_by(RefreshSession.created_at.desc()))).all())
+    return [_serialize_session(session) for session in sessions]
+
+
+@router.post("/sessions/{session_id}/revoke")
+async def revoke_session(
+    session_id: UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("users.manage")),
+) -> dict[str, bool]:
+    session = await db.get(RefreshSession, session_id)
+    if not session or session.company_id != user.company_id:
+        raise HTTPException(404, "Session not found")
+    if session.revoked_at is None:
+        session.revoked_at = utcnow()
+        await audit(db, user.company_id, user.id, "auth_session", session.id, "revoke")
+        await db.commit()
     return {"ok": True}
 
 

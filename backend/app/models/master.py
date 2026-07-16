@@ -18,6 +18,10 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "products"
     name: Mapped[str] = mapped_column(String(160), index=True)
     sku: Mapped[str | None] = mapped_column(String(80), index=True)
+    brand: Mapped[str | None] = mapped_column(String(120))
+    category: Mapped[str | None] = mapped_column(String(120))
+    pack: Mapped[str | None] = mapped_column(String(120))
+    strength: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
         UniqueConstraint("company_id", "name", "is_deleted", name="uq_products_company_name_deleted"),
@@ -48,12 +52,17 @@ class Territory(UUIDMixin, TimestampMixin, CompanyScoped, Base):
 class Speciality(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "specialities"
     name: Mapped[str] = mapped_column(String(160), index=True)
+    code: Mapped[str | None] = mapped_column(String(60), index=True)
+    description: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (UniqueConstraint("company_id", "name", "is_deleted", name="uq_specialities_company_name_deleted"),)
 
 
 class Degree(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "degrees"
     name: Mapped[str] = mapped_column(String(160), index=True)
+    code: Mapped[str | None] = mapped_column(String(60), index=True)
+    short_name: Mapped[str | None] = mapped_column(String(60))
+    description: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (UniqueConstraint("company_id", "name", "is_deleted", name="uq_degrees_company_name_deleted"),)
 
 
@@ -61,9 +70,15 @@ class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "retailers"
     name: Mapped[str] = mapped_column(String(180), index=True)
     normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    retailer_code: Mapped[str | None] = mapped_column(String(60), index=True)
+    contact_person: Mapped[str | None] = mapped_column(String(160))
     phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    email: Mapped[str | None] = mapped_column(String(180), index=True)
     territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
     address: Mapped[str | None] = mapped_column(Text)
+    pincode: Mapped[str | None] = mapped_column(String(6), index=True)
+    gst: Mapped[str | None] = mapped_column(String(60))
+    drug_license: Mapped[str | None] = mapped_column(String(80))
     extra: Mapped[dict | None] = mapped_column(JSONB, default=dict)
     __table_args__ = (
         UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_retailer_normal_area_deleted"),
@@ -75,8 +90,16 @@ class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
 class Competitor(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "competitors"
     name: Mapped[str] = mapped_column(String(180), index=True)
+    competitor_code: Mapped[str | None] = mapped_column(String(60), index=True)
+    company_master_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)
+    brand: Mapped[str | None] = mapped_column(String(120))
     product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    pack: Mapped[str | None] = mapped_column(String(120))
+    strength: Mapped[str | None] = mapped_column(String(120))
+    category: Mapped[str | None] = mapped_column(String(120))
     mrp: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    ptr: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
+    pts: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     extra: Mapped[dict | None] = mapped_column(JSONB, default=dict)
     __table_args__ = (
         UniqueConstraint("company_id", "product_id", "name", "is_deleted", name="uq_competitors_company_product_name_deleted"),
@@ -88,8 +111,15 @@ class Hospital(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     __tablename__ = "hospitals"
     name: Mapped[str] = mapped_column(String(180), index=True)
     normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    hospital_code: Mapped[str | None] = mapped_column(String(60), index=True)
+    hospital_type: Mapped[str | None] = mapped_column(String(80))
+    ownership: Mapped[str | None] = mapped_column(String(80))
     territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
     address: Mapped[str | None] = mapped_column(Text)
+    phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    alternate_phone: Mapped[str | None] = mapped_column(String(32), index=True)
+    email: Mapped[str | None] = mapped_column(String(180), index=True)
+    departments: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
         UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_hospitals_company_name_area_deleted"),
         Index("ix_hospitals_company_active", "company_id", "is_active", "is_deleted"),

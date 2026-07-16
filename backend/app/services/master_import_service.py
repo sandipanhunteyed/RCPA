@@ -1,10 +1,15 @@
 ﻿import csv
+import hashlib
+from datetime import timedelta
 from io import StringIO
 from typing import Any
 
+import jwt
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.security import ALGORITHM, utcnow
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
 from app.models.user import Company, Role, User
 from app.services.master_csv_service import import_metadata_payload, normalize_pincode
@@ -34,6 +39,7 @@ def load_csv_rows(content: str) -> tuple[list[str], list[dict[str, str]]]:
 def validate_headers(master_key: str, headers: list[str]) -> list[dict[str, Any]]:
     metadata = import_metadata_payload(master_key)
     accepted = {header.lower() for header in metadata["accepted_headers"]}
+    accepted.update(header.lower() for header in metadata.get("compatibility_headers", []))
     required = {header.lower() for header in metadata["required_headers"]}
     provided = {header.lower() for header in headers}
     errors: list[dict[str, Any]] = []
@@ -74,28 +80,44 @@ async def resolve_import_relations(db: AsyncSession, user: User, model: type, pa
         errors.append({"field": field, "message": f"Ambiguous {field} value '{value}'"})
         return None
 
-    area_value = row.get("area") or row.get("territory") or row.get("territory_id")
+    territory_value = row.get("territory_code") or row.get("territory") or row.get("territory_id") or row.get("area")
     if model is Territory:
-        payload.setdefault("name", payload.get("area") or row.get("area") or row.get("territory") or payload.get("name"))
+        payload.setdefault("name", payload.get("name") or row.get("territory_name") or row.get("territory") or row.get("area"))
         if row.get("pincode"):
             payload["pincode"] = normalize_pincode(row.get("pincode"))
-    elif model in {Retailer, Hospital, Doctor} and area_value:
-        territory = await resolve_single("area", area_value, Territory, "area", None)
+        from app.models.user import Region, Zone
+        if row.get("zone_code") or row.get("zone"):
+            resolved_zone = await resolve_single("zone", row.get("zone_code") or row.get("zone"), Zone, "name", "code")
+            if resolved_zone is not None:
+                payload["zone_id"] = resolved_zone.id
+        if row.get("region_code") or row.get("region"):
+            resolved_region = await resolve_single("region", row.get("region_code") or row.get("region"), Region, "name", "code")
+            if resolved_region is not None:
+                payload["region_id"] = resolved_region.id
+    elif model in {Retailer, Hospital, Doctor} and territory_value:
+        territory = await resolve_single("territory", territory_value, Territory, "name", "code")
         if territory is not None:
             payload["territory_id"] = territory.id
-    if model is Competitor and row.get("product"):
-        product_value = row.get("product")
-        product = await resolve_single("product", product_value, Product, "name", "sku")
-        if product is not None:
-            payload["product_id"] = product.id
+    if model is Competitor:
+        product_value = row.get("product_code") or row.get("product")
+        if product_value:
+            product = await resolve_single("product", product_value, Product, "name", "sku")
+            if product is not None:
+                payload["product_id"] = product.id
+        company_value = row.get("company_code") or row.get("company")
+        if company_value:
+            company = await resolve_single("company", company_value, Company, "name", "code")
+            if company is not None:
+                payload["company_master_id"] = company.id
     if model is Doctor:
-        for field, lookup_model, attr_name in [
-            ("degree", Degree, "name"),
-            ("speciality", Speciality, "name"),
-            ("hospital", Hospital, "name"),
+        for field, code_field, lookup_model, attr_name in [
+            ("degree", "degree_code", Degree, "name"),
+            ("speciality", "speciality_code", Speciality, "name"),
+            ("hospital", "hospital_code", Hospital, "name"),
         ]:
-            if row.get(field):
-                resolved = await resolve_single(field, row.get(field), lookup_model, attr_name)
+            relation_value = row.get(code_field) or row.get(field)
+            if relation_value:
+                resolved = await resolve_single(field, relation_value, lookup_model, attr_name)
                 if resolved is not None:
                     payload[f"{field}_id"] = resolved.id
     return payload, errors
@@ -105,7 +127,36 @@ class ImportSummary(dict):
     pass
 
 
-def make_summary(total_rows: int, valid_rows: int, created: int, updated: int, skipped: int, failed: int, errors: list[dict[str, Any]]) -> ImportSummary:
+def preview_token_for_content(*, actor: User, master_key: str, content: str) -> str:
+    payload = {
+        "sub": str(actor.id),
+        "type": "master_import_preview",
+        "company_id": str(actor.company_id),
+        "master_key": master_key,
+        "content_sha": hashlib.sha256(content.encode("utf-8")).hexdigest(),
+        "iat": utcnow(),
+        "exp": utcnow() + timedelta(minutes=20),
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=ALGORITHM)
+
+
+def verify_preview_token(*, actor: User, master_key: str, content: str, token: str) -> None:
+    try:
+        payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
+    except jwt.PyJWTError as exc:
+        raise ImportValidationError("Invalid preview token") from exc
+    if payload.get("type") != "master_import_preview":
+        raise ImportValidationError("Preview token type is invalid")
+    if payload.get("sub") != str(actor.id) or payload.get("company_id") != str(actor.company_id):
+        raise ImportValidationError("Preview token does not match the current user")
+    if payload.get("master_key") != master_key:
+        raise ImportValidationError("Preview token does not match this master")
+    expected_sha = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    if payload.get("content_sha") != expected_sha:
+        raise ImportValidationError("Preview token does not match the uploaded file")
+
+
+def make_summary(total_rows: int, valid_rows: int, created: int, updated: int, skipped: int, failed: int, errors: list[dict[str, Any]], *, preview_token: str | None = None) -> ImportSummary:
     return ImportSummary(
         total_rows=total_rows,
         valid_rows=valid_rows,
@@ -114,6 +165,7 @@ def make_summary(total_rows: int, valid_rows: int, created: int, updated: int, s
         skipped=skipped,
         failed=failed,
         errors=errors,
+        preview_token=preview_token,
     )
 
 

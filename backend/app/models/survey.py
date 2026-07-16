@@ -26,6 +26,7 @@ class FieldType(str, enum.Enum):
 
 class OptionsSource(str, enum.Enum):
     STATIC = "static"
+    PRODUCT_MASTER = "product_master"
     RETAILER_MASTER = "retailer_master"
     COMPETITOR_MASTER = "competitor_master"
     DOCTOR_MASTER = "doctor_master"
@@ -33,6 +34,13 @@ class OptionsSource(str, enum.Enum):
     SPECIALITY_MASTER = "speciality_master"
     DEGREE_MASTER = "degree_master"
     TERRITORY_MASTER = "territory_master"
+    COMPANY_MASTER = "company_master"
+    ROLE_MASTER = "role_master"
+    EMPLOYEE_MASTER = "employee_master"
+    DIVISION_MASTER = "division_master"
+    DESIGNATION_MASTER = "designation_master"
+    ZONE_MASTER = "zone_master"
+    REGION_MASTER = "region_master"
 
 
 class EntryStatus(str, enum.Enum):

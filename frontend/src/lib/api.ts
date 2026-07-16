@@ -1,6 +1,6 @@
 ﻿import type { MasterImportMetadata, MasterImportResult, Page } from "@/types/master";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api";
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -90,9 +90,10 @@ export async function fetchMasterImportMetadata(master: string) {
   return api<MasterImportMetadata>(`/${master}/import-metadata`);
 }
 
-export async function uploadMasterImport(master: string, stage: "preview" | "commit", file: File) {
+export async function uploadMasterImport(master: string, stage: "preview" | "commit", file: File, previewToken?: string) {
   const formData = new FormData();
   formData.append("file", file);
+  if (previewToken) formData.append("preview_token", previewToken);
   return api<MasterImportResult>(`/${master}/bulk-import/${stage}`, { method: "POST", body: formData });
 }
 

@@ -38,8 +38,8 @@ async def lookup_pincode(
             city=(office.get("Division") or office.get("Taluk") or office.get("Block") or office.get("District") or "") or None,
             district=(office.get("District") or "") or None,
             state=(office.get("State") or "") or None,
-            region=(office.get("Region") or "") or None,
-            zone=(office.get("Circle") or office.get("State") or "") or None,
+            region=None,
+            zone=None,
         )
         for office in offices
         if str(office.get("Name") or "").strip()

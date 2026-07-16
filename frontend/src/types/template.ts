@@ -2,13 +2,21 @@ export type FieldType = "text" | "number" | "phone" | "dropdown" | "multi_select
 
 export type OptionsSource =
   | "static"
+  | "product_master"
   | "retailer_master"
   | "competitor_master"
   | "doctor_master"
   | "hospital_master"
+  | "territory_master"
   | "speciality_master"
   | "degree_master"
-  | "territory_master";
+  | "company_master"
+  | "role_master"
+  | "employee_master"
+  | "division_master"
+  | "designation_master"
+  | "zone_master"
+  | "region_master";
 
 export type TemplateField = {
   id: string;

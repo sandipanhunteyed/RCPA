@@ -9,6 +9,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { TemplateBuilder } from "@/components/templates/TemplateBuilder";
 import { api, pageUrl } from "@/lib/api";
+import { normalizeApiList } from "@/lib/apiListNormalizer";
 import type { Page, Product } from "@/types/master";
 import type { SurveyTemplate, TemplateField } from "@/types/template";
 
@@ -123,17 +124,18 @@ export default function TemplatesPage() {
   const [templateId, setTemplateId] = useState<string>();
   const [showCreateTemplate, setShowCreateTemplate] = useState(false);
 
-  const activeProduct = productId ?? products.data?.items[0]?.id;
+  const productItems = useMemo(() => normalizeApiList<Product>(products.data), [products.data]);
+  const activeProduct = productId ?? productItems[0]?.id;
   const templates = useQuery({ queryKey: ["templates", activeProduct], enabled: !!activeProduct, queryFn: () => api<Page<SurveyTemplate>>(pageUrl("/survey-templates", { product_id: activeProduct, size: 100 })) });
   const allTemplates = useQuery({ queryKey: ["templates", "all"], queryFn: () => api<Page<SurveyTemplate>>(pageUrl("/survey-templates", { size: 200 })) });
-  const templateItems = templates.data?.items ?? [];
+  const templateItems = useMemo(() => normalizeApiList<SurveyTemplate>(templates.data), [templates.data]);
   const template = templateItems.find((item) => item.id === templateId) ?? templateItems[0];
 
   useEffect(() => {
-    if (!productId && products.data?.items[0]?.id) {
-      setProductId(products.data.items[0].id);
+    if (!productId && productItems[0]?.id) {
+      setProductId(productItems[0].id);
     }
-  }, [productId, products.data?.items]);
+  }, [productId, productItems]);
 
   useEffect(() => {
     if (templateItems.length === 0) {
@@ -193,8 +195,8 @@ export default function TemplatesPage() {
     }
   });
 
-  const productCards = products.data?.items ?? [];
-  const cloneCandidates = useMemo(() => allTemplates.data?.items ?? [], [allTemplates.data?.items]);
+  const productCards = productItems;
+  const cloneCandidates = useMemo(() => normalizeApiList<SurveyTemplate>(allTemplates.data), [allTemplates.data]);
 
   return (
     <AppShell>

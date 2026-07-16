@@ -1,7 +1,7 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
@@ -11,68 +11,187 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { api, downloadMasterFile, pageUrl } from "@/lib/api";
-import type { MasterImportResult, MasterRecord, Page } from "@/types/master";
+import { api, ApiError, downloadMasterFile, pageUrl } from "@/lib/api";
+import { normalizeApiList, normalizeApiTotal } from "@/lib/apiListNormalizer";
+import { getMasterConfig, MASTER_KEYS, type MasterKey, type RelationSource } from "@/lib/masterRegistry";
+import { getMasterRelationConfig } from "@/lib/masterRelationRegistry";
+import type { LookupMaps } from "@/lib/masterTableRegistry";
+import type { MasterImportResult, MasterRecord } from "@/types/master";
 
-const masters = ["products", "retailers", "competitors", "doctors", "hospitals", "territories", "specialities", "degrees", "companies", "divisions", "designations", "zones", "regions", "roles"];
-const labels: Record<string, string> = { products: "Product", retailers: "Retailer", competitors: "Competitor", doctors: "Doctor", hospitals: "Hospital / Clinic", territories: "Area / Territory", specialities: "Speciality", degrees: "Degree", companies: "Company", divisions: "Division", designations: "Designation", zones: "Zone", regions: "Region", roles: "Role" };
+const LABELS = Object.fromEntries(MASTER_KEYS.map((key) => [key, getMasterConfig(key).singularLabel])) as Record<MasterKey, string>;
+const RELATION_MASTER_MAP: Partial<Record<RelationSource, MasterKey>> = {
+  products: "products",
+  companies: "companies",
+  territories: "territories",
+  specialities: "specialities",
+  degrees: "degrees",
+  hospitals: "hospitals",
+  zones: "zones",
+  regions: "regions",
+};
 
-async function downloadMaster(master: string) {
-  return downloadMasterFile(master, "export");
+function toLookup(items: MasterRecord[]) {
+  return Object.fromEntries(items.map((item) => [item.id, item])) as Record<string, MasterRecord>;
+}
+
+function parseError(error: unknown) {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session expired. Please sign in again.";
+    if (error.status === 403) return "You do not have permission to perform this action.";
+    if (error.status === 404) return "The record no longer exists.";
+    if (error.status === 409) return error.message || "A duplicate or relationship conflict was detected.";
+    if (error.status === 422) return error.message || "Please correct the highlighted fields and try again.";
+    if (error.status >= 500) return "The server could not complete the request. Please try again.";
+    return error.message;
+  }
+  if (error instanceof TypeError && /fetch/i.test(error.message)) {
+    return "Could not reach the backend service. Please confirm the API is running on http://127.0.0.1:8000.";
+  }
+  if (error instanceof Error) return error.message;
+  return "Could not complete the request.";
 }
 
 export default function MastersPage() {
   const qc = useQueryClient();
-  const [master, setMaster] = useState("products");
+  const [master, setMaster] = useState<MasterKey>("products");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<MasterRecord | undefined>();
   const [drawer, setDrawer] = useState(false);
   const [deleteRow, setDeleteRow] = useState<MasterRecord>();
-  const [bulkDelete, setBulkDelete] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const data = useQuery({ queryKey: ["master", master, search], queryFn: () => api<Page<MasterRecord>>(pageUrl(`/${master}`, { search, size: 50 })) });
-  const rows = data.data?.items ?? [];
-  const rowMap = useMemo(() => Object.fromEntries(rows.map((row) => [row.id, row])), [rows]);
+  const config = getMasterConfig(master);
+
+  const data = useQuery({
+    queryKey: ["master", master, search],
+    queryFn: () => api(pageUrl(config.endpoint, { search, size: 50 })),
+  });
+
+  const rows = useMemo(() => normalizeApiList<MasterRecord>(data.data), [data.data]);
+  const totalRecords = useMemo(() => normalizeApiTotal<MasterRecord>(data.data), [data.data]);
+
+  const relationSources = useMemo(
+    () => Array.from(new Set(config.formFields.map((field) => field.relationSource).filter(Boolean))) as RelationSource[],
+    [config.formFields],
+  );
+
+  const relationQueries = useQueries({
+    queries: relationSources.map((source) => ({
+      queryKey: ["master-lookups", master, source],
+      queryFn: () => {
+        const relation = getMasterRelationConfig(source);
+        return api(`${relation.endpoint}?size=500&is_active=true`);
+      },
+      enabled: relationSources.length > 0,
+    })),
+  });
+
+  const lookups = useMemo(() => {
+    const value: LookupMaps = {};
+    relationSources.forEach((source, index) => {
+      const masterKey = RELATION_MASTER_MAP[source];
+      if (!masterKey) return;
+      value[masterKey] = toLookup(normalizeApiList<MasterRecord>(relationQueries[index]?.data));
+    });
+    return value;
+  }, [relationQueries, relationSources]);
 
   useEffect(() => {
     setSelectedIds([]);
   }, [master, search]);
 
-  const save = useMutation({ mutationFn: (values: Partial<MasterRecord>) => editing ? api(`/${master}/${editing.id}`, { method: "PATCH", body: JSON.stringify(values) }) : api(`/${master}`, { method: "POST", body: JSON.stringify(values) }), onSuccess: () => { setDrawer(false); setEditing(undefined); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Master saved", tone: "success" }); }, onError: (error) => toast({ title: "Could not save master", description: error instanceof Error ? error.message : "Please review the form.", tone: "error" }) });
-  const remove = useMutation({ mutationFn: (row: MasterRecord) => api(`/${master}/${row.id}`, { method: "DELETE" }), onSuccess: () => { qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Record deleted", tone: "success" }); } });
-  const bulkStatus = useMutation({ mutationFn: async ({ ids, isActive }: { ids: string[]; isActive: boolean }) => { await Promise.all(ids.map((id) => api(`/${master}/${id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) }))); }, onSuccess: () => { setSelectedIds([]); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Bulk update complete", tone: "success" }); } });
-  const bulkDeleteMutation = useMutation({ mutationFn: async (ids: string[]) => { await Promise.all(ids.map((id) => api(`/${master}/${id}`, { method: "DELETE" }))); }, onSuccess: () => { setSelectedIds([]); qc.invalidateQueries({ queryKey: ["master"] }); toast({ title: "Selected records deleted", tone: "success" }); } });
+  const save = useMutation({
+    mutationFn: (values: Partial<MasterRecord>) => editing ? api(`${config.endpoint}/${editing.id}`, { method: "PATCH", body: JSON.stringify(values) }) : api(config.endpoint, { method: "POST", body: JSON.stringify(values) }),
+    onSuccess: () => {
+      setDrawer(false);
+      setEditing(undefined);
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: `${config.singularLabel} saved`, tone: "success" });
+    },
+    onError: (error) => toast({ title: `Could not save ${config.singularLabel.toLowerCase()}`, description: parseError(error), tone: "error" }),
+  });
+
+  const remove = useMutation({
+    mutationFn: (row: MasterRecord) => api(`${config.endpoint}/${row.id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: `${config.singularLabel} deleted`, tone: "success" });
+    },
+    onError: (error) => toast({ title: `Could not delete ${config.singularLabel.toLowerCase()}`, description: parseError(error), tone: "error" }),
+  });
+
+  const statusMutation = useMutation({
+    mutationFn: ({ row, isActive }: { row: MasterRecord; isActive: boolean }) => api(`${config.endpoint}/${row.id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) }),
+    onSuccess: (_, variables) => {
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: `${config.singularLabel} ${variables.isActive ? "activated" : "deactivated"}`, tone: "success" });
+    },
+    onError: (error) => toast({ title: `Could not update ${config.singularLabel.toLowerCase()} status`, description: parseError(error), tone: "error" }),
+  });
+
+  const bulkStatus = useMutation({
+    mutationFn: async ({ ids, isActive }: { ids: string[]; isActive: boolean }) => {
+      await Promise.all(ids.map((id) => api(`${config.endpoint}/${id}`, { method: "PATCH", body: JSON.stringify({ is_active: isActive }) })));
+    },
+    onSuccess: () => {
+      setSelectedIds([]);
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: "Bulk update complete", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not complete the bulk update", description: parseError(error), tone: "error" }),
+  });
+
+  const bulkDeleteMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      await Promise.all(ids.map((id) => api(`${config.endpoint}/${id}`, { method: "DELETE" })));
+    },
+    onSuccess: () => {
+      setSelectedIds([]);
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: "Selected records deleted", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not delete selected records", description: parseError(error), tone: "error" }),
+  });
 
   const visibleIds = rows.map((row) => row.id);
 
   return (
     <AppShell>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, doctors, hospitals, competitors, territories and company controls from one workspace.</p></div>
+        <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace.</p></div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
-          <Button variant="secondary" onClick={() => downloadMaster(master).then(() => toast({ title: "Export started", tone: "success" })).catch(() => toast({ title: "Export failed", tone: "error" }))}><Download size={16} /> Export CSV</Button>
-          <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {labels[master]}</Button>
+          <Button variant="secondary" onClick={() => downloadMasterFile(master, "sample").then(() => toast({ title: "Sample downloaded", tone: "success" })).catch((error) => toast({ title: "Sample download failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Sample CSV</Button>
+          <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
+          <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
         </div>
       </div>
-      <Card className="mb-5 p-3"><div className="flex gap-2 overflow-x-auto">{masters.map((item) => <button key={item} onClick={() => setMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{labels[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
-      <div className="mb-4 grid gap-3 md:grid-cols-3"><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-1 text-xl font-black text-brand-900">{labels[master]}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-1 text-xl font-black text-brand-900">{data.data?.total ?? 0}</p></Card><Card className="flex items-center justify-between p-4"><div><p className="text-xs font-black uppercase text-slate-400">Data hygiene</p><p className="mt-1 font-black text-emerald-700">Merge duplicate ready</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
+      <Card className="mb-5 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => setMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
+      <div className="mb-4 grid gap-3 md:grid-cols-3"><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-1 text-xl font-black text-brand-900">{LABELS[master]}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-1 text-xl font-black text-brand-900">{totalRecords}</p></Card><Card className="flex items-center justify-between p-4"><div><p className="text-xs font-black uppercase text-slate-400">Duplicate identity</p><p className="mt-1 text-sm font-bold text-emerald-700">{config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection"}</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
       <MasterDataTable
-        title={`${labels[master]} Master`}
+        masterKey={master}
+        title={`${LABELS[master]} Master`}
         rows={rows}
         search={search}
         selectedIds={selectedIds}
+        lookups={lookups}
         onSearch={setSearch}
         onEdit={(row) => { setEditing(row); setDrawer(true); }}
         onDelete={(row) => setDeleteRow(row)}
+        onToggleStatus={(row) => statusMutation.mutate({ row, isActive: !row.is_active })}
+        onAudit={(row) => window.location.assign(`/admin/users?tab=audit-logs&entity_id=${row.id}`)}
         onToggleRow={(rowId) => setSelectedIds((current) => current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId])}
         onToggleAll={() => setSelectedIds((current) => current.length === visibleIds.length ? [] : visibleIds)}
         onBulkAction={(action) => {
           if (!selectedIds.length) return;
           if (action === "activate") return bulkStatus.mutate({ ids: selectedIds, isActive: true });
           if (action === "deactivate") return bulkStatus.mutate({ ids: selectedIds, isActive: false });
-          setBulkDelete(true);
+          bulkDeleteMutation.mutate(selectedIds);
         }}
       />
       <MasterEditDrawer master={master} open={drawer} record={editing} onClose={() => setDrawer(false)} onSave={(values) => save.mutate(values)} />
@@ -82,12 +201,11 @@ export default function MastersPage() {
         onClose={() => setImportDialogOpen(false)}
         onImportSuccess={(result: MasterImportResult) => {
           qc.invalidateQueries({ queryKey: ["master"] });
+          qc.invalidateQueries({ queryKey: ["master-lookups"] });
           toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
         }}
       />
-      <ConfirmDialog open={Boolean(deleteRow)} title="Soft delete record?" description="The record can be restored from the API and historical survey data remains intact." confirmLabel="Delete" tone="danger" onCancel={() => setDeleteRow(undefined)} onConfirm={() => { if (deleteRow) remove.mutate(deleteRow); setDeleteRow(undefined); setSelectedIds((current) => current.filter((id) => id !== deleteRow?.id)); }} />
-      <ConfirmDialog open={bulkDelete} title="Delete selected records?" description={`The selected ${selectedIds.length} visible records will be soft deleted.`} confirmLabel="Delete selected" tone="danger" onCancel={() => setBulkDelete(false)} onConfirm={() => { setBulkDelete(false); bulkDeleteMutation.mutate(selectedIds.filter((id) => rowMap[id])); }} />
+      <ConfirmDialog open={Boolean(deleteRow)} title="Soft delete record?" description={`The ${config.singularLabel.toLowerCase()} can be restored later, and historical survey data remains intact.`} confirmLabel="Delete" tone="danger" onCancel={() => setDeleteRow(undefined)} onConfirm={() => { if (deleteRow) remove.mutate(deleteRow); setDeleteRow(undefined); setSelectedIds((current) => current.filter((id) => id !== deleteRow?.id)); }} />
     </AppShell>
   );
 }
-

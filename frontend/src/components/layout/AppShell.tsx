@@ -72,8 +72,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </Link>
-          <Button variant="ghost" className={`hidden h-8 w-8 px-0 lg:inline-flex ${desktopCollapsed ? "absolute left-[84px] top-4 border border-slate-200 bg-white shadow-sm" : ""}`} onClick={() => setDesktopCollapsed((current) => !current)} title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            {desktopCollapsed ? <ChevronsRight size={16} /> : <ChevronsLeft size={16} />}
+          <Button
+            variant="ghost"
+            className={`hidden h-10 w-10 shrink-0 rounded-xl border text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-brand-900 lg:inline-flex ${desktopCollapsed ? "absolute left-[84px] top-4 border-slate-300 bg-white" : "border-transparent bg-transparent"}`}
+            onClick={() => setDesktopCollapsed((current) => !current)}
+            title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          >
+            {desktopCollapsed ? <ChevronsRight size={18} className="text-slate-700" /> : <ChevronsLeft size={18} className="text-slate-700" />}
           </Button>
         </div>
         <div className="mt-5 space-y-5">

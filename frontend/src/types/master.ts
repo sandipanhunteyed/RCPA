@@ -1,4 +1,4 @@
-﻿export type Page<T> = { items: T[]; total: number; page: number; size: number };
+export type Page<T> = { items: T[]; total: number; page: number; size: number };
 
 export type MasterRecord = {
   id: string;
@@ -9,17 +9,44 @@ export type MasterRecord = {
   updated_at?: string;
   sku?: string;
   code?: string;
+  brand?: string;
+  description?: string;
+  category?: string;
+  pack?: string;
+  strength?: string;
+  product?: string;
+  product_id?: string;
+  product_name?: string;
+  company?: string;
+  company_master_id?: string;
+  company_name?: string;
+  mrp?: string | number | null;
+  ptr?: string | number | null;
+  pts?: string | number | null;
   doctor_code?: string;
+  employee_code?: string;
+  designation_name?: string;
+  division_name?: string;
+  zone_name?: string;
+  region_name?: string;
   phone?: string;
   alternate_phone?: string;
   email?: string;
+  retailer_code?: string;
+  competitor_code?: string;
+  hospital_code?: string;
+  contact_person?: string;
   registration_number?: string;
   clinic?: string;
   address?: string;
   territory_id?: string;
+  territory_name?: string;
   degree_id?: string;
+  degree_name?: string;
   speciality_id?: string;
+  speciality_name?: string;
   hospital_id?: string;
+  hospital_name?: string;
   pincode?: string;
   area?: string;
   city?: string;
@@ -27,8 +54,18 @@ export type MasterRecord = {
   state?: string;
   region?: string;
   zone?: string;
+  zone_id?: string;
+  region_id?: string;
   territory?: string;
   beat?: string;
+  short_name?: string;
+  gst?: string;
+  drug_license?: string;
+  pan?: string;
+  website?: string;
+  departments?: string;
+  hospital_type?: string;
+  ownership?: string;
   [key: string]: unknown;
 };
 
@@ -50,6 +87,7 @@ export type MasterImportMetadata = {
 };
 
 export type MasterImportResult = {
+  preview_token?: string;
   created?: number;
   updated?: number;
   skipped?: number;

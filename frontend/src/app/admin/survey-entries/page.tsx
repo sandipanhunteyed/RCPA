@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api, downloadSurveyEntriesAdminExport, pageUrl } from "@/lib/api";
+import { normalizeApiList } from "@/lib/apiListNormalizer";
 import type { MasterRecord, Page } from "@/types/master";
 import type { EntryStatus, SurveyEntry } from "@/types/survey";
 
@@ -170,7 +171,7 @@ export default function SurveyEntriesPage() {
     onError: (error) => toast({ title: "Could not update entry", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
-  const rows = entries.data?.items ?? [];
+  const rows = normalizeApiList<SurveyEntry>(entries.data);
   const counts = Object.fromEntries(statuses.map((status) => [status, rows.filter((entry) => entry.status === status).length]));
 
   return (
@@ -181,8 +182,34 @@ export default function SurveyEntriesPage() {
           <p className="muted-copy">Browse draft, submitted, and archived RCPA records with business-ready context and detail views.</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => downloadSurveyEntriesAdminExport("csv", exportFilters).then(() => toast({ title: "CSV export started", tone: "success" }))}><Download size={16} /> CSV</Button>
-          <Button variant="secondary" onClick={() => downloadSurveyEntriesAdminExport("xlsx", exportFilters).then(() => toast({ title: "XLSX export started", tone: "success" }))}><Download size={16} /> XLSX</Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              downloadSurveyEntriesAdminExport("csv", exportFilters)
+                .then(() => toast({ title: "CSV export started", tone: "success" }))
+                .catch((error) =>
+                  toast({
+                    title: "CSV export failed",
+                    description: error instanceof Error ? error.message : "Please try again.",
+                    tone: "error",
+                  })
+                )
+            }
+          ><Download size={16} /> CSV</Button>
+          <Button
+            variant="secondary"
+            onClick={() =>
+              downloadSurveyEntriesAdminExport("xlsx", exportFilters)
+                .then(() => toast({ title: "XLSX export started", tone: "success" }))
+                .catch((error) =>
+                  toast({
+                    title: "XLSX export failed",
+                    description: error instanceof Error ? error.message : "Please try again.",
+                    tone: "error",
+                  })
+                )
+            }
+          ><Download size={16} /> XLSX</Button>
         </div>
       </div>
 
@@ -203,11 +230,11 @@ export default function SurveyEntriesPage() {
             </div>
           </div>
           <div className="grid gap-2 md:grid-cols-4 xl:grid-cols-7">
-            <select value={productFilter} onChange={(event) => setProductFilter(event.target.value)}><option value="">All products</option>{(products.data?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-            <select value={userFilter} onChange={(event) => setUserFilter(event.target.value)}><option value="">All users</option>{(users.data?.items ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
-            <select value={retailerFilter} onChange={(event) => setRetailerFilter(event.target.value)}><option value="">All retailers</option>{(retailers.data?.items ?? []).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select>
-            <select value={doctorFilter} onChange={(event) => setDoctorFilter(event.target.value)}><option value="">All doctors</option>{(doctors.data?.items ?? []).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select>
-            <select value={areaFilter} onChange={(event) => setAreaFilter(event.target.value)}><option value="">All areas</option>{(territories.data?.items ?? []).map((item) => <option key={item.id} value={String(item.area ?? item.name)}>{String(item.area ?? item.name)}</option>)}</select>
+            <select value={productFilter} onChange={(event) => setProductFilter(event.target.value)}><option value="">All products</option>{normalizeApiList<MasterRecord>(products.data).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <select value={userFilter} onChange={(event) => setUserFilter(event.target.value)}><option value="">All users</option>{normalizeApiList<MasterRecord>(users.data).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+            <select value={retailerFilter} onChange={(event) => setRetailerFilter(event.target.value)}><option value="">All retailers</option>{normalizeApiList<MasterRecord>(retailers.data).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select>
+            <select value={doctorFilter} onChange={(event) => setDoctorFilter(event.target.value)}><option value="">All doctors</option>{normalizeApiList<MasterRecord>(doctors.data).map((item) => <option key={item.id} value={item.name}>{item.name}</option>)}</select>
+            <select value={areaFilter} onChange={(event) => setAreaFilter(event.target.value)}><option value="">All areas</option>{normalizeApiList<MasterRecord>(territories.data).map((item) => <option key={item.id} value={String(item.area ?? item.name)}>{String(item.area ?? item.name)}</option>)}</select>
             <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
             <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
           </div>

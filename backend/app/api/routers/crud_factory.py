@@ -1,9 +1,10 @@
 ﻿import csv
 import uuid
+from decimal import Decimal
 from io import StringIO
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -12,13 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
 from app.models.audit import AuditLog
-from app.models.master import Doctor, Hospital, Retailer, Territory
+from app.models.master import Competitor, Doctor, Hospital, Retailer, Territory
 from app.models.user import RoleCode, User
 from app.repositories.base import Repository
 from app.schemas.common import Page
 from app.services.audit_service import audit
 from app.services.master_csv_service import MASTER_SAMPLE_SPECS, import_metadata_payload, next_doctor_code, normalize_indian_phone, normalize_pincode, sample_csv_response
-from app.services.master_import_service import load_csv_rows, make_summary, normalize_headers, resolve_import_relations, validate_headers
+from app.services.master_import_service import load_csv_rows, make_summary, normalize_headers, preview_token_for_content, resolve_import_relations, validate_headers, verify_preview_token, ImportValidationError
 from app.services.master_upsert_service import normalize_name
 
 ADMIN_ROLES = (RoleCode.ADMIN,)
@@ -43,9 +44,15 @@ def _prepare_values(model: type, payload: dict[str, Any], user: User, partial: b
         values["company_id"] = user.company_id
     if model in {Retailer, Doctor, Hospital} and values.get("name"):
         values["normalized_name"] = normalize_name(values.get("name"))
-    if model is Doctor:
-        if values.get("doctor_code"):
-            values["doctor_code"] = str(values["doctor_code"]).strip().upper()
+    for code_field in ("retailer_code", "competitor_code", "hospital_code", "code", "sku"):
+        if code_field in values and values.get(code_field) is not None:
+            text = str(values[code_field]).strip()
+            values[code_field] = text or None
+    for price_field in ("mrp", "ptr", "pts"):
+        if price_field in values and values.get(price_field) is not None and values.get(price_field) != "":
+            if Decimal(str(values[price_field])) < 0:
+                raise HTTPException(422, f"{price_field.upper()} cannot be negative")
+    if model in {Retailer, Hospital, Doctor}:
         for key in ("phone", "alternate_phone"):
             if key in values:
                 try:
@@ -57,6 +64,9 @@ def _prepare_values(model: type, payload: dict[str, Any], user: User, partial: b
                 values["pincode"] = normalize_pincode(values.get("pincode"))
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+    if model is Doctor:
+        if values.get("doctor_code"):
+            values["doctor_code"] = str(values["doctor_code"]).strip().upper()
     if model is User:
         password = values.pop("password", None)
         if password:
@@ -99,6 +109,12 @@ async def _find_existing(model: type, db: AsyncSession, user: User, payload: dic
 
     if model is Doctor and payload.get("doctor_code"):
         return await db.scalar(stmt.where(model.doctor_code == str(payload["doctor_code"]).strip().upper()))
+    if model is Retailer and payload.get("retailer_code"):
+        return await db.scalar(stmt.where(model.retailer_code == str(payload["retailer_code"]).strip()))
+    if model is Competitor and payload.get("competitor_code"):
+        return await db.scalar(stmt.where(model.competitor_code == str(payload["competitor_code"]).strip()))
+    if model is Hospital and payload.get("hospital_code"):
+        return await db.scalar(stmt.where(model.hospital_code == str(payload["hospital_code"]).strip()))
     if hasattr(model, "code") and payload.get("code"):
         return await db.scalar(stmt.where(model.code == str(payload["code"]).strip()))
     if hasattr(model, "sku") and payload.get("sku"):
@@ -157,7 +173,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         headers, rows = load_csv_rows(content)
         header_errors = validate_headers(tag, headers)
         if header_errors:
-            return make_summary(len(rows), 0, 0, 0, 0, len(header_errors), header_errors)
+            return make_summary(len(rows), 0, 0, 0, 0, len(header_errors), header_errors, preview_token=None if persist else preview_token_for_content(actor=user, master_key=tag, content=content))
 
         created = 0
         updated = 0
@@ -224,7 +240,7 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
                     created -= 1
                 errors.append({"row": index, "field": "row", "message": str(exc)})
 
-        return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors)
+        return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors, preview_token=None if persist else preview_token_for_content(actor=user, master_key=tag, content=content))
 
     @router.get("", response_model=Page)
     async def list_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
@@ -265,9 +281,14 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         return result
 
     @router.post("/bulk-import/commit")
-    async def commit_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
+    async def commit_bulk_import(file: UploadFile = File(...), preview_token: str | None = Form(default=None), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
         content = (await file.read()).decode("utf-8-sig")
+        if preview_token:
+            try:
+                verify_preview_token(actor=user, master_key=tag, content=content, token=preview_token)
+            except ImportValidationError as exc:
+                raise HTTPException(422, str(exc)) from exc
         result = await _run_bulk_import(content, db, user, persist=True)
         await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.imported", after={**result, "filename": file.filename})
         await db.commit()
@@ -283,6 +304,9 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         payload = data.model_dump(mode="json")
         if model is Doctor:
             payload = await _prepare_doctor_payload(db, user, payload)
+        duplicate = await _find_existing(model, db, user, payload)
+        if duplicate:
+            raise HTTPException(409, f"A matching {entity_code} record already exists")
         values = _prepare_values(model, payload, user)
         item = model(**values)
         db.add(item)
@@ -308,6 +332,9 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         payload = data.model_dump(exclude_unset=True, mode="json")
         if model is Doctor:
             payload = await _prepare_doctor_payload(db, user, payload, item.id)
+        duplicate = await _find_existing(model, db, user, {**_read_item(read_schema, item), **payload})
+        if duplicate and duplicate.id != item.id:
+            raise HTTPException(409, f"A matching {entity_code} record already exists")
         values = _prepare_values(model, payload, user, partial=True)
         before = _read_item(read_schema, item)
         for key, value in values.items():

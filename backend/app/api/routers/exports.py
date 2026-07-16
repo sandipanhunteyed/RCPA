@@ -20,6 +20,10 @@ from app.services.survey_entry_summary_service import serialize_entries
 router = APIRouter(prefix="/exports", tags=["exports"])
 
 
+def _matches_text(value: str | None, search: str) -> bool:
+    return search in (value or "").lower()
+
+
 async def _entries(
     db: AsyncSession,
     user: User,
@@ -75,9 +79,45 @@ async def _admin_export_table(
     status: EntryStatus | None,
     date_from: date | None,
     date_to: date | None,
+    search: str | None = None,
+    retailer: str | None = None,
+    doctor: str | None = None,
+    area: str | None = None,
 ) -> tuple[list[str], list[list]]:
     entries = await _entries(db, user, product_id, user_id, territory_id, status, date_from, date_to)
     payloads = await serialize_entries(db, entries)
+
+    search_value = (search or "").strip().lower()
+    retailer_value = (retailer or "").strip().lower()
+    doctor_value = (doctor or "").strip().lower()
+    area_value = (area or "").strip().lower()
+
+    def include(item: dict) -> bool:
+        if retailer_value and not (_matches_text(item.get("retailer_name"), retailer_value) or _matches_text(item.get("retailer_phone"), retailer_value)):
+            return False
+        if doctor_value and not (_matches_text(item.get("doctor_name"), doctor_value) or _matches_text(item.get("doctor_code"), doctor_value) or _matches_text(item.get("doctor_phone"), doctor_value)):
+            return False
+        if area_value and not (_matches_text(item.get("area_name"), area_value) or _matches_text(item.get("city"), area_value)):
+            return False
+        if search_value:
+            haystacks = [
+                item.get("display_reference"),
+                item.get("product_name"),
+                item.get("retailer_name"),
+                item.get("retailer_phone"),
+                item.get("doctor_name"),
+                item.get("doctor_code"),
+                item.get("doctor_phone"),
+                item.get("hospital_name"),
+                item.get("submitted_by_name"),
+                item.get("submitted_by_email"),
+                item.get("area_name"),
+            ]
+            if not any(_matches_text(value, search_value) for value in haystacks):
+                return False
+        return True
+
+    filtered = [item for item in payloads if include(item)]
     headers = ["Reference", "Product", "Retailer", "Retailer Phone", "Doctor", "Doctor Code", "Doctor Phone", "Hospital", "Area", "Submitted By", "Submitted At", "Status", "Captured Fields"]
     rows = [
         [
@@ -95,7 +135,7 @@ async def _admin_export_table(
             item.get("status"),
             f"{item.get('captured_fields_count') or 0} / {item.get('total_fields_count') or 0}",
         ]
-        for item in payloads
+        for item in filtered
     ]
     return headers, rows
 
@@ -117,14 +157,14 @@ async def export_xlsx(product_id: uuid.UUID | None = None, user_id: uuid.UUID | 
 
 
 @router.get("/survey-entries-admin.csv")
-async def export_admin_csv(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
-    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to)
+async def export_admin_csv(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, retailer: str | None = None, doctor: str | None = None, area: str | None = None, search: str | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
+    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to, search=search, retailer=retailer, doctor=doctor, area=area)
     return csv_table_response(headers, rows)
 
 
 @router.get("/survey-entries-admin.xlsx")
-async def export_admin_xlsx(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
-    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to)
+async def export_admin_xlsx(product_id: uuid.UUID | None = None, user_id: uuid.UUID | None = None, territory_id: uuid.UUID | None = None, status: EntryStatus | None = None, retailer: str | None = None, doctor: str | None = None, area: str | None = None, search: str | None = None, date_from: date | None = None, date_to: date | None = None, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
+    headers, rows = await _admin_export_table(db, user, product_id, user_id, territory_id, status, date_from, date_to, search=search, retailer=retailer, doctor=doctor, area=area)
     return xlsx_table_response(headers, rows)
 
 

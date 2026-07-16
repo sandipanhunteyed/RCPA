@@ -10,6 +10,10 @@ from app.services.master_csv_service import normalize_indian_phone, normalize_pi
 class ProductCreate(BaseModel):
     name: str
     sku: str | None = None
+    brand: str | None = None
+    category: str | None = None
+    pack: str | None = None
+    strength: str | None = None
     description: str | None = None
     is_active: bool = True
 
@@ -17,6 +21,10 @@ class ProductCreate(BaseModel):
 class ProductUpdate(BaseModel):
     name: str | None = None
     sku: str | None = None
+    brand: str | None = None
+    category: str | None = None
+    pack: str | None = None
+    strength: str | None = None
     description: str | None = None
     is_active: bool | None = None
 
@@ -25,6 +33,10 @@ class ProductRead(BaseRead):
     company_id: uuid.UUID
     name: str
     sku: str | None = None
+    brand: str | None = None
+    category: str | None = None
+    pack: str | None = None
+    strength: str | None = None
     description: str | None = None
 
 
@@ -37,6 +49,8 @@ class TerritoryBase(BaseModel):
     state: str | None = None
     region: str | None = None
     zone: str | None = None
+    zone_id: uuid.UUID | None = None
+    region_id: uuid.UUID | None = None
     beat: str | None = None
 
     @field_validator("pincode")
@@ -66,6 +80,8 @@ class TerritoryRead(BaseRead):
     state: str | None = None
     region: str | None = None
     zone: str | None = None
+    zone_id: uuid.UUID | None = None
+    region_id: uuid.UUID | None = None
     beat: str | None = None
 
 
@@ -85,83 +101,263 @@ class TerritoryPincodeLookup(TerritoryPincodeOption):
 
 class NameCreate(BaseModel):
     name: str
+    code: str | None = None
+    description: str | None = None
+    short_name: str | None = None
     is_active: bool = True
 
 
 class NameUpdate(BaseModel):
     name: str | None = None
+    code: str | None = None
+    description: str | None = None
+    short_name: str | None = None
     is_active: bool | None = None
 
 
 class NameRead(BaseRead):
     company_id: uuid.UUID
     name: str
+    code: str | None = None
+    description: str | None = None
+    short_name: str | None = None
 
 
 class RetailerCreate(BaseModel):
     name: str
+    retailer_code: str | None = None
+    contact_person: str | None = None
     phone: str | None = None
+    email: EmailStr | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    pincode: str | None = Field(default=None, min_length=6, max_length=6)
+    gst: str | None = None
+    drug_license: str | None = None
     is_active: bool = True
+
+    @field_validator("retailer_code", "gst", "drug_license")
+    @classmethod
+    def normalize_text_codes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_indian_phone(value)
+
+    @field_validator("pincode")
+    @classmethod
+    def validate_pincode(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_pincode(value)
 
 
 class RetailerUpdate(BaseModel):
     name: str | None = None
+    retailer_code: str | None = None
+    contact_person: str | None = None
     phone: str | None = None
+    email: EmailStr | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    pincode: str | None = Field(default=None, min_length=6, max_length=6)
+    gst: str | None = None
+    drug_license: str | None = None
     is_active: bool | None = None
+
+    @field_validator("retailer_code", "gst", "drug_license")
+    @classmethod
+    def normalize_text_codes(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_indian_phone(value)
+
+    @field_validator("pincode")
+    @classmethod
+    def validate_pincode(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_pincode(value)
 
 
 class RetailerRead(BaseRead):
     company_id: uuid.UUID
     name: str
+    retailer_code: str | None = None
+    contact_person: str | None = None
     phone: str | None = None
+    email: str | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    pincode: str | None = None
+    gst: str | None = None
+    drug_license: str | None = None
 
 
 class CompetitorCreate(BaseModel):
     name: str
+    competitor_code: str | None = None
+    company_master_id: uuid.UUID | None = None
+    brand: str | None = None
     product_id: uuid.UUID | None = None
+    pack: str | None = None
+    strength: str | None = None
+    category: str | None = None
     mrp: Decimal | None = None
+    ptr: Decimal | None = None
+    pts: Decimal | None = None
     is_active: bool = True
+
+    @field_validator("competitor_code")
+    @classmethod
+    def normalize_competitor_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("mrp", "ptr", "pts")
+    @classmethod
+    def validate_prices(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        if value < 0:
+            raise ValueError("Price fields cannot be negative")
+        return value
 
 
 class CompetitorUpdate(BaseModel):
     name: str | None = None
+    competitor_code: str | None = None
+    company_master_id: uuid.UUID | None = None
+    brand: str | None = None
     product_id: uuid.UUID | None = None
+    pack: str | None = None
+    strength: str | None = None
+    category: str | None = None
     mrp: Decimal | None = None
+    ptr: Decimal | None = None
+    pts: Decimal | None = None
     is_active: bool | None = None
+
+    @field_validator("competitor_code")
+    @classmethod
+    def normalize_competitor_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("mrp", "ptr", "pts")
+    @classmethod
+    def validate_prices(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        if value < 0:
+            raise ValueError("Price fields cannot be negative")
+        return value
 
 
 class CompetitorRead(BaseRead):
     company_id: uuid.UUID
     name: str
+    competitor_code: str | None = None
+    company_master_id: uuid.UUID | None = None
+    brand: str | None = None
     product_id: uuid.UUID | None = None
+    pack: str | None = None
+    strength: str | None = None
+    category: str | None = None
     mrp: Decimal | None = None
+    ptr: Decimal | None = None
+    pts: Decimal | None = None
 
 
 class HospitalCreate(BaseModel):
     name: str
+    hospital_code: str | None = None
+    hospital_type: str | None = None
+    ownership: str | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    phone: str | None = None
+    alternate_phone: str | None = None
+    email: EmailStr | None = None
+    departments: str | None = None
     is_active: bool = True
+
+    @field_validator("hospital_code")
+    @classmethod
+    def normalize_hospital_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("phone", "alternate_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_indian_phone(value)
 
 
 class HospitalUpdate(BaseModel):
     name: str | None = None
+    hospital_code: str | None = None
+    hospital_type: str | None = None
+    ownership: str | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    phone: str | None = None
+    alternate_phone: str | None = None
+    email: EmailStr | None = None
+    departments: str | None = None
     is_active: bool | None = None
+
+    @field_validator("hospital_code")
+    @classmethod
+    def normalize_hospital_code(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        text = value.strip()
+        return text or None
+
+    @field_validator("phone", "alternate_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return normalize_indian_phone(value)
 
 
 class HospitalRead(BaseRead):
     company_id: uuid.UUID
     name: str
+    hospital_code: str | None = None
+    hospital_type: str | None = None
+    ownership: str | None = None
     territory_id: uuid.UUID | None = None
     address: str | None = None
+    phone: str | None = None
+    alternate_phone: str | None = None
+    email: str | None = None
+    departments: str | None = None
 
 
 class DoctorBase(BaseModel):

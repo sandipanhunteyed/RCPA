@@ -1,0 +1,279 @@
+export type MasterKey =
+  | "products"
+  | "retailers"
+  | "competitors"
+  | "doctors"
+  | "hospitals"
+  | "territories"
+  | "specialities"
+  | "degrees"
+  | "companies"
+  | "divisions"
+  | "designations"
+  | "zones"
+  | "regions"
+  | "roles";
+
+export type RelationSource =
+  | "products"
+  | "companies"
+  | "territories"
+  | "specialities"
+  | "degrees"
+  | "hospitals"
+  | "zones"
+  | "regions";
+
+export type MasterFormField = {
+  name: string;
+  label: string;
+  section: string;
+  type?: "text" | "email" | "number" | "date" | "select" | "textarea" | "readonly";
+  required?: boolean;
+  relationSource?: RelationSource;
+  placeholder?: string;
+  inputMode?: "text" | "numeric" | "decimal" | "email" | "tel";
+  helperText?: string;
+};
+
+export type MasterRegistryItem = {
+  key: MasterKey;
+  label: string;
+  singularLabel: string;
+  endpoint: string;
+  primaryField: string;
+  codeField?: string;
+  phoneFields?: string[];
+  searchableFields?: string[];
+  relationFields?: string[];
+  duplicateIdentityRules?: string[];
+  formFields: MasterFormField[];
+};
+
+function simpleMaster(label: string, singularLabel: string, endpoint: string, codeField = "code"): MasterRegistryItem {
+  return {
+    key: endpoint.slice(1) as MasterKey,
+    label,
+    singularLabel,
+    endpoint,
+    primaryField: "name",
+    codeField,
+    searchableFields: ["name", codeField, "description"],
+    duplicateIdentityRules: ["Normalized name per company", "Code per company when provided"],
+    formFields: [
+      { name: "name", label: `${singularLabel} Name`, section: singularLabel, required: true },
+      { name: codeField, label: `${singularLabel} Code`, section: singularLabel },
+      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+    ],
+  };
+}
+
+export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
+  products: {
+    key: "products",
+    label: "Products",
+    singularLabel: "Product",
+    endpoint: "/products",
+    primaryField: "name",
+    codeField: "sku",
+    searchableFields: ["name", "sku", "brand", "category"],
+    duplicateIdentityRules: ["Normalized product name per company", "SKU per company when provided"],
+    formFields: [
+      { name: "name", label: "Product Name", section: "Identity", required: true },
+      { name: "sku", label: "Product Code / SKU", section: "Identity" },
+      { name: "brand", label: "Brand", section: "Identity" },
+      { name: "category", label: "Category", section: "Identity" },
+      { name: "pack", label: "Pack", section: "Packaging" },
+      { name: "strength", label: "Strength", section: "Packaging" },
+      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+    ],
+  },
+  retailers: {
+    key: "retailers",
+    label: "Retailers",
+    singularLabel: "Retailer",
+    endpoint: "/retailers",
+    primaryField: "name",
+    codeField: "retailer_code",
+    phoneFields: ["phone"],
+    relationFields: ["territory_id"],
+    searchableFields: ["name", "retailer_code", "phone", "email"],
+    duplicateIdentityRules: ["Normalized retailer name per company", "Retailer code per company when provided", "Name plus phone/territory during import preview"],
+    formFields: [
+      { name: "name", label: "Retailer Name", section: "Identity", required: true },
+      { name: "retailer_code", label: "Retailer Code", section: "Identity" },
+      { name: "contact_person", label: "Contact Person", section: "Contact" },
+      { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
+      { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },
+      { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "pincode", label: "Pincode", section: "Location", type: "readonly" },
+      { name: "area", label: "Area", section: "Location", type: "readonly" },
+      { name: "city", label: "City", section: "Location", type: "readonly" },
+      { name: "district", label: "District", section: "Location", type: "readonly" },
+      { name: "state", label: "State", section: "Location", type: "readonly" },
+      { name: "zone_name", label: "Zone", section: "Location", type: "readonly" },
+      { name: "region_name", label: "Region", section: "Location", type: "readonly" },
+      { name: "address", label: "Address Line", section: "Location", type: "textarea" },
+      { name: "gst", label: "GST", section: "Compliance" },
+      { name: "drug_license", label: "Drug License", section: "Compliance" },
+    ],
+  },
+  competitors: {
+    key: "competitors",
+    label: "Competitors",
+    singularLabel: "Competitor",
+    endpoint: "/competitors",
+    primaryField: "name",
+    codeField: "competitor_code",
+    relationFields: ["company_master_id", "product_id"],
+    searchableFields: ["name", "competitor_code", "brand", "category"],
+    duplicateIdentityRules: ["Normalized competitor name per company", "Competitor code per company when provided", "Competitor name + linked company/product in import preview"],
+    formFields: [
+      { name: "name", label: "Competitor Name", section: "Identity", required: true },
+      { name: "competitor_code", label: "Competitor Code", section: "Identity" },
+      { name: "company_master_id", label: "Company", section: "Identity", type: "select", relationSource: "companies" },
+      { name: "brand", label: "Brand", section: "Identity" },
+      { name: "product_id", label: "Product", section: "Identity", type: "select", relationSource: "products" },
+      { name: "pack", label: "Pack", section: "Product Detail" },
+      { name: "strength", label: "Strength", section: "Product Detail" },
+      { name: "category", label: "Category", section: "Product Detail" },
+      { name: "mrp", label: "MRP", section: "Pricing", type: "number", inputMode: "decimal" },
+      { name: "ptr", label: "PTR", section: "Pricing", type: "number", inputMode: "decimal" },
+      { name: "pts", label: "PTS", section: "Pricing", type: "number", inputMode: "decimal" },
+    ],
+  },
+  doctors: {
+    key: "doctors",
+    label: "Doctors",
+    singularLabel: "Doctor",
+    endpoint: "/doctors",
+    primaryField: "name",
+    codeField: "doctor_code",
+    phoneFields: ["phone", "alternate_phone"],
+    relationFields: ["speciality_id", "degree_id", "hospital_id", "territory_id"],
+    searchableFields: ["name", "doctor_code", "phone", "email"],
+    duplicateIdentityRules: ["Doctor code per company", "Normalized doctor name plus registration or phone during import preview"],
+    formFields: [
+      { name: "name", label: "Doctor Name", section: "Identity", required: true },
+      { name: "doctor_code", label: "Doctor Code", section: "Identity" },
+      { name: "registration_number", label: "Registration Number", section: "Identity" },
+      { name: "speciality_id", label: "Speciality", section: "Clinical", type: "select", relationSource: "specialities" },
+      { name: "degree_id", label: "Degree", section: "Clinical", type: "select", relationSource: "degrees" },
+      { name: "hospital_id", label: "Hospital / Clinic", section: "Clinical", type: "select", relationSource: "hospitals" },
+      { name: "clinic", label: "Clinic", section: "Clinical" },
+      { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "pincode", label: "Pincode", section: "Location", type: "readonly" },
+      { name: "area", label: "Area", section: "Location", type: "readonly" },
+      { name: "city", label: "City", section: "Location", type: "readonly" },
+      { name: "district", label: "District", section: "Location", type: "readonly" },
+      { name: "state", label: "State", section: "Location", type: "readonly" },
+      { name: "zone_name", label: "Zone", section: "Location", type: "readonly" },
+      { name: "region_name", label: "Region", section: "Location", type: "readonly" },
+      { name: "address", label: "Address Line", section: "Location", type: "textarea" },
+      { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
+      { name: "alternate_phone", label: "Alternate Phone", section: "Contact", inputMode: "tel" },
+      { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },
+    ],
+  },
+  hospitals: {
+    key: "hospitals",
+    label: "Hospitals / Clinics",
+    singularLabel: "Hospital / Clinic",
+    endpoint: "/hospitals",
+    primaryField: "name",
+    codeField: "hospital_code",
+    phoneFields: ["phone", "alternate_phone"],
+    relationFields: ["territory_id"],
+    searchableFields: ["name", "hospital_code", "phone", "email", "departments"],
+    duplicateIdentityRules: ["Normalized hospital name per company", "Hospital code per company when provided", "Name plus territory during import preview"],
+    formFields: [
+      { name: "name", label: "Hospital / Clinic Name", section: "Identity", required: true },
+      { name: "hospital_code", label: "Hospital Code", section: "Identity" },
+      { name: "hospital_type", label: "Hospital Type", section: "Identity" },
+      { name: "ownership", label: "Ownership", section: "Identity" },
+      { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "pincode", label: "Pincode", section: "Location", type: "readonly" },
+      { name: "area", label: "Area", section: "Location", type: "readonly" },
+      { name: "city", label: "City", section: "Location", type: "readonly" },
+      { name: "district", label: "District", section: "Location", type: "readonly" },
+      { name: "state", label: "State", section: "Location", type: "readonly" },
+      { name: "zone_name", label: "Zone", section: "Location", type: "readonly" },
+      { name: "region_name", label: "Region", section: "Location", type: "readonly" },
+      { name: "address", label: "Address Line", section: "Location", type: "textarea" },
+      { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
+      { name: "alternate_phone", label: "Alternate Phone", section: "Contact", inputMode: "tel" },
+      { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },
+      { name: "departments", label: "Departments", section: "Clinical", type: "textarea" },
+    ],
+  },
+  territories: {
+    key: "territories",
+    label: "Territories",
+    singularLabel: "Territory",
+    endpoint: "/territories",
+    primaryField: "name",
+    searchableFields: ["name", "area", "city", "pincode", "beat"],
+    relationFields: ["zone_id", "region_id"],
+    duplicateIdentityRules: ["Normalized territory name + area + pincode per company"],
+    formFields: [
+      { name: "pincode", label: "Pincode", section: "Location", inputMode: "numeric" },
+      { name: "name", label: "Territory Name", section: "Location", required: true },
+      { name: "area", label: "Area", section: "Location" },
+      { name: "beat", label: "Beat", section: "Location" },
+      { name: "city", label: "City", section: "Location" },
+      { name: "district", label: "District", section: "Location" },
+      { name: "state", label: "State", section: "Location" },
+      { name: "zone_id", label: "Zone", section: "Location", type: "select", relationSource: "zones" },
+      { name: "region_id", label: "Region", section: "Location", type: "select", relationSource: "regions" },
+    ],
+  },
+  specialities: simpleMaster("Specialities", "Speciality", "/specialities"),
+  degrees: {
+    key: "degrees",
+    label: "Degrees",
+    singularLabel: "Degree",
+    endpoint: "/degrees",
+    primaryField: "name",
+    codeField: "code",
+    searchableFields: ["name", "code", "short_name", "description"],
+    duplicateIdentityRules: ["Normalized name per company", "Code per company when provided"],
+    formFields: [
+      { name: "name", label: "Degree Name", section: "Degree", required: true },
+      { name: "code", label: "Degree Code", section: "Degree" },
+      { name: "short_name", label: "Short Name", section: "Degree" },
+      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+    ],
+  },
+  companies: {
+    key: "companies",
+    label: "Companies",
+    singularLabel: "Company",
+    endpoint: "/companies",
+    primaryField: "name",
+    codeField: "code",
+    phoneFields: ["phone"],
+    searchableFields: ["name", "code", "phone", "email"],
+    duplicateIdentityRules: ["Normalized company name per company", "Company code when provided"],
+    formFields: [
+      { name: "name", label: "Company Name", section: "Identity", required: true },
+      { name: "code", label: "Company Code", section: "Identity" },
+      { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
+      { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },
+      { name: "address", label: "Address", section: "Contact", type: "textarea" },
+      { name: "gst", label: "GST", section: "Compliance" },
+      { name: "pan", label: "PAN", section: "Compliance" },
+      { name: "website", label: "Website", section: "Compliance" },
+    ],
+  },
+  divisions: simpleMaster("Divisions", "Division", "/divisions"),
+  designations: simpleMaster("Designations", "Designation", "/designations"),
+  zones: simpleMaster("Zones", "Zone", "/zones"),
+  regions: simpleMaster("Regions", "Region", "/regions"),
+  roles: simpleMaster("Roles", "Role", "/roles"),
+};
+
+export const MASTER_KEYS = Object.keys(MASTER_REGISTRY) as MasterKey[];
+
+export function getMasterConfig(key: MasterKey) {
+  return MASTER_REGISTRY[key];
+}

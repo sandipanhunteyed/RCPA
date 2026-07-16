@@ -1,46 +1,58 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { Edit2, Filter, MoreHorizontal, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CheckCircle2, Edit2, Eye, Filter, MoreHorizontal, RotateCcw, Search, SlidersHorizontal, Trash2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { Badge } from "@/components/ui/badge";
+import { MASTER_COLUMN_STORAGE_KEYS, MASTER_TABLE_REGISTRY, type LookupMaps, type MasterKey } from "@/lib/masterTableRegistry";
 import type { MasterRecord } from "@/types/master";
 
-function value(row: MasterRecord, keys: string[]) {
-  const key = keys.find((item) => row[item]);
-  return key ? String(row[key]) : "-";
-}
-
-function secondaryValue(row: MasterRecord) {
-  const preferred = value(row, ["doctor_code", "code", "sku"]);
-  return preferred !== "-" ? preferred : `ID ${row.id.slice(0, 8)}`;
+function formatDate(value?: string) {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(value));
 }
 
 export function MasterDataTable({
+  masterKey,
   title,
   rows,
   search,
   selectedIds,
+  lookups,
   onSearch,
   onEdit,
   onDelete,
+  onToggleStatus,
+  onAudit,
   onToggleRow,
   onToggleAll,
   onBulkAction,
 }: {
+  masterKey: MasterKey;
   title: string;
   rows: MasterRecord[];
   search: string;
   selectedIds: string[];
+  lookups?: LookupMaps;
   onSearch: (value: string) => void;
   onEdit: (row: MasterRecord) => void;
   onDelete: (row: MasterRecord) => void;
+  onToggleStatus: (row: MasterRecord) => void;
+  onAudit: (row: MasterRecord) => void;
   onToggleRow: (rowId: string) => void;
   onToggleAll: () => void;
   onBulkAction: (action: "activate" | "deactivate" | "delete") => void;
 }) {
   const headerRef = useRef<HTMLInputElement>(null);
+  const [showColumns, setShowColumns] = useState(false);
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const registry = MASTER_TABLE_REGISTRY[masterKey];
+  const storageKey = MASTER_COLUMN_STORAGE_KEYS[masterKey];
+  const defaultColumns = useMemo(() => registry.filter((column) => column.defaultVisible !== false).map((column) => column.key), [registry]);
+  const requiredColumns = useMemo(() => registry.filter((column) => column.required).map((column) => column.key), [registry]);
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => registry.filter((column) => column.defaultVisible !== false).map((column) => column.key));
+
   const visibleIds = useMemo(() => rows.map((row) => row.id), [rows]);
   const selectedVisible = useMemo(() => visibleIds.filter((id) => selectedIds.includes(id)), [visibleIds, selectedIds]);
   const allVisibleSelected = visibleIds.length > 0 && selectedVisible.length === visibleIds.length;
@@ -51,6 +63,43 @@ export function MasterDataTable({
       headerRef.current.indeterminate = someVisibleSelected;
     }
   }, [someVisibleSelected]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const saved = window.localStorage.getItem(storageKey);
+    if (!saved) {
+      setVisibleColumns(defaultColumns);
+      return;
+    }
+    try {
+      const parsed = JSON.parse(saved) as string[];
+      const allowed = registry.map((column) => column.key);
+      const next = Array.from(new Set([...requiredColumns, ...parsed.filter((key) => allowed.includes(key))]));
+      setVisibleColumns(next.length ? next : defaultColumns);
+    } catch {
+      setVisibleColumns(defaultColumns);
+    }
+  }, [defaultColumns, registry, requiredColumns, storageKey]);
+
+  useEffect(() => {
+    setOpenMenuId(null);
+  }, [masterKey, rows.length]);
+
+  const activeColumns = useMemo(() => registry.filter((column) => visibleColumns.includes(column.key)), [registry, visibleColumns]);
+
+  function persistColumns(next: string[]) {
+    const allowed = registry.map((column) => column.key);
+    const merged = Array.from(new Set([...requiredColumns, ...next.filter((key) => allowed.includes(key))]));
+    setVisibleColumns(merged);
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(storageKey, JSON.stringify(merged));
+    }
+  }
+
+  function toggleColumn(key: string) {
+    if (requiredColumns.includes(key)) return;
+    persistColumns(visibleColumns.includes(key) ? visibleColumns.filter((item) => item !== key) : [...visibleColumns, key]);
+  }
 
   return (
     <section className="overflow-hidden rounded-2xl border border-white/70 bg-white/90 shadow-soft backdrop-blur">
@@ -65,7 +114,25 @@ export function MasterDataTable({
             <input className="pl-9" placeholder="Search records" value={search} onChange={(event) => onSearch(event.target.value)} />
           </label>
           <Button variant="secondary"><Filter size={16} /> Filters</Button>
-          <Button variant="secondary"><SlidersHorizontal size={16} /> Columns</Button>
+          <div className="relative">
+            <Button variant="secondary" onClick={() => setShowColumns((current) => !current)}><SlidersHorizontal size={16} /> Columns</Button>
+            {showColumns && (
+              <div className="absolute right-0 z-20 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-soft">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="text-sm font-black text-brand-900">Visible columns</p>
+                  <button type="button" className="inline-flex items-center gap-1 text-xs font-bold text-slate-500" onClick={() => persistColumns(defaultColumns)}><RotateCcw size={12} /> Reset</button>
+                </div>
+                <div className="space-y-2">
+                  {registry.map((column) => (
+                    <label key={column.key} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2 text-sm font-semibold text-slate-700">
+                      <span>{column.heading}</span>
+                      <input type="checkbox" checked={visibleColumns.includes(column.key)} disabled={requiredColumns.includes(column.key)} onChange={() => toggleColumn(column.key)} />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       <div className="flex flex-wrap gap-2 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-xs font-bold text-slate-500">
@@ -78,20 +145,52 @@ export function MasterDataTable({
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
-            <tr><th className="p-4"><input ref={headerRef} type="checkbox" className="size-4" checked={allVisibleSelected} onChange={onToggleAll} /></th><th className="p-4">Record</th><th className="p-4">Business Detail</th><th className="p-4">Status</th><th className="p-4">Updated</th><th className="p-4 text-right">Actions</th></tr>
+            <tr>
+              <th className="p-4"><input ref={headerRef} type="checkbox" className="size-4" checked={allVisibleSelected} onChange={onToggleAll} /></th>
+              {activeColumns.map((column) => <th key={column.key} className="p-4">{column.heading}</th>)}
+              <th className="p-4 text-right">Actions</th>
+            </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-t border-slate-100 transition hover:bg-brand-50/40">
                 <td className="p-4"><input type="checkbox" className="size-4" checked={selectedIds.includes(row.id)} onChange={() => onToggleRow(row.id)} /></td>
-                <td className="p-4"><p className="font-black text-slate-900">{row.name}</p><p className="text-xs font-semibold text-slate-400">{secondaryValue(row)}</p></td>
-                <td className="p-4 text-slate-600"><div className="max-w-sm truncate">{value(row, ["doctor_code", "phone", "alternate_phone", "email", "code", "sku", "description", "category", "area", "city"])}</div><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></td>
-                <td className="p-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>
-                <td className="p-4 text-slate-500">{row.updated_at ? new Date(row.updated_at).toLocaleDateString() : "-"}</td>
-                <td className="p-4"><div className="flex justify-end gap-1"><Button variant="ghost" onClick={() => onEdit(row)}><Edit2 size={15} /></Button><Button variant="ghost" onClick={() => onDelete(row)}><Trash2 size={15} /></Button><Button variant="ghost"><MoreHorizontal size={15} /></Button></div></td>
+                {activeColumns.map((column) => {
+                  const value = column.getValue(row, lookups);
+                  const secondary = column.getSecondary?.(row, lookups);
+                  if (column.type === "identity") {
+                    return <td key={column.key} className="p-4"><p className="font-black text-slate-900">{value}</p><p className="text-xs font-semibold text-slate-400">{secondary || `ID ${row.id.slice(0, 8)}`}</p></td>;
+                  }
+                  if (column.type === "phone") {
+                    return <td key={column.key} className="p-4 text-slate-600"><div>{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}<div className="mt-2"><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></div></td>;
+                  }
+                  if (column.type === "status") {
+                    return <td key={column.key} className="p-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>;
+                  }
+                  if (column.type === "updated") {
+                    return <td key={column.key} className="p-4 text-slate-500">{formatDate(String(row.updated_at ?? ""))}</td>;
+                  }
+                  return <td key={column.key} className="p-4 text-slate-600"><div>{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}</td>;
+                })}
+                <td className="p-4">
+                  <div className="flex justify-end gap-1">
+                    <Button variant="ghost" title="Edit" onClick={() => onEdit(row)}><Edit2 size={15} /></Button>
+                    <div className="relative">
+                      <Button variant="ghost" title="More actions" onClick={() => setOpenMenuId((current) => current === row.id ? null : row.id)}><MoreHorizontal size={15} /></Button>
+                      {openMenuId === row.id ? (
+                        <div className="absolute right-0 z-20 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-soft">
+                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onEdit(row); }}><Edit2 size={14} /> Edit</button>
+                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onToggleStatus(row); }}>{row.is_active ? <XCircle size={14} /> : <CheckCircle2 size={14} />}{row.is_active ? "Deactivate" : "Activate"}</button>
+                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onAudit(row); }}><Eye size={14} /> Audit History</button>
+                                                    <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50" onClick={() => { setOpenMenuId(null); onDelete(row); }}><Trash2 size={14} /> Delete</button>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </td>
               </tr>
             ))}
-            {!rows.length && <tr><td className="p-12 text-center" colSpan={6}><div className="mx-auto max-w-sm"><div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-700"><Search size={22} /></div><h3 className="mt-4 font-black text-brand-900">No records found</h3><p className="muted-copy mt-1">Try another search or import records from CSV.</p></div></td></tr>}
+            {!rows.length && <tr><td className="p-12 text-center" colSpan={activeColumns.length + 2}><div className="mx-auto max-w-sm"><div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-700"><Search size={22} /></div><h3 className="mt-4 font-black text-brand-900">No records found</h3><p className="muted-copy mt-1">Try another search or import records from CSV.</p></div></td></tr>}
           </tbody>
         </table>
       </div>
@@ -99,4 +198,3 @@ export function MasterDataTable({
     </section>
   );
 }
-

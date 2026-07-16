@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useEffect, useMemo, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
@@ -6,186 +6,125 @@ import { LoaderCircle, MapPin, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { api } from "@/lib/api";
-import type { MasterRecord, Page } from "@/types/master";
+import { normalizeApiList } from "@/lib/apiListNormalizer";
+import { getMasterConfig, type MasterFormField, type MasterKey, type RelationSource } from "@/lib/masterRegistry";
+import { getMasterRelationConfig } from "@/lib/masterRelationRegistry";
+import { buildMasterOption, dedupeMasterOptions } from "@/lib/masterSourceRegistry";
+import type { MasterRecord } from "@/types/master";
 
-type Field = { name: string; label: string; type?: string; section: string; required?: boolean; optionsSource?: "degrees" | "specialities" | "hospitals" | "territories" };
 type TerritoryLookupOption = { pincode: string; area: string; city?: string; district?: string; state?: string; region?: string; zone?: string };
 type TerritoryLookup = TerritoryLookupOption & { options: TerritoryLookupOption[] };
 
-const labels: Record<string, string> = {
-  products: "Product",
-  retailers: "Retailer",
-  competitors: "Competitor",
-  doctors: "Doctor",
-  hospitals: "Hospital / Clinic",
-  territories: "Area / Territory",
-  specialities: "Speciality",
-  degrees: "Degree",
-  companies: "Company",
-  divisions: "Division",
-  designations: "Designation",
-  zones: "Zone",
-  regions: "Region",
-  roles: "Role",
+const RELATION_SOURCE_TO_OPTIONS_SOURCE: Record<RelationSource, Parameters<typeof buildMasterOption>[0]> = {
+  products: "product_master",
+  companies: "company_master",
+  territories: "territory_master",
+  specialities: "speciality_master",
+  degrees: "degree_master",
+  hospitals: "hospital_master",
+  zones: "zone_master",
+  regions: "region_master",
 };
 
-const catalog: Record<string, Field[]> = {
-  products: [
-    { name: "name", label: "Product Name", section: "Product", required: true },
-    { name: "sku", label: "Brand / SKU", section: "Product" },
-    { name: "division", label: "Division", section: "Product" },
-    { name: "category", label: "Category", section: "Product" },
-    { name: "pack", label: "Pack", section: "Product" },
-    { name: "strength", label: "Strength", section: "Product" },
-    { name: "launch_date", label: "Launch Date", type: "date", section: "Product" },
-    { name: "description", label: "Description", section: "Summary" },
-  ],
-  retailers: [
-    { name: "name", label: "Retailer Name", section: "Identity", required: true },
-    { name: "retailer_code", label: "Retailer Code", section: "Identity" },
-    { name: "contact_person", label: "Contact Person", section: "Contact" },
-    { name: "phone", label: "Phone", section: "Contact" },
-    { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "gst", label: "GST", section: "Compliance" },
-    { name: "drug_license", label: "Drug License", section: "Compliance" },
-    { name: "address", label: "Address", section: "Location" },
-    { name: "area", label: "Area", section: "Location" },
-    { name: "city", label: "City", section: "Location" },
-    { name: "state", label: "State", section: "Location" },
-    { name: "pin", label: "PIN", section: "Location" },
-    { name: "beat", label: "Beat", section: "Location" },
-    { name: "remarks", label: "Remarks", section: "Summary" },
-  ],
-  doctors: [
-    { name: "name", label: "Doctor Name", section: "Identity", required: true },
-    { name: "doctor_code", label: "Doctor Code", section: "Identity" },
-    { name: "degree_id", label: "Degree", section: "Clinical", type: "select", optionsSource: "degrees" },
-    { name: "speciality_id", label: "Speciality", section: "Clinical", type: "select", optionsSource: "specialities" },
-    { name: "registration_number", label: "Registration Number", section: "Clinical" },
-    { name: "hospital_id", label: "Hospital / Clinic", section: "Practice", type: "select", optionsSource: "hospitals" },
-    { name: "clinic", label: "Clinic", section: "Practice" },
-    { name: "territory_id", label: "Area / Territory", section: "Practice", type: "select", optionsSource: "territories" },
-    { name: "phone", label: "Phone", section: "Contact" },
-    { name: "alternate_phone", label: "Alternate Phone", section: "Contact" },
-    { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "address", label: "Address", section: "Location" },
-    { name: "city", label: "City", section: "Location" },
-    { name: "district", label: "District", section: "Location" },
-    { name: "state", label: "State", section: "Location" },
-    { name: "pincode", label: "Pincode", section: "Location" },
-  ],
-  hospitals: [
-    { name: "name", label: "Hospital Name", section: "Identity", required: true },
-    { name: "hospital_type", label: "Hospital Type", section: "Identity" },
-    { name: "ownership", label: "Ownership", section: "Identity" },
-    { name: "address", label: "Address", section: "Location" },
-    { name: "area", label: "Area", section: "Location" },
-    { name: "city", label: "City", section: "Location" },
-    { name: "state", label: "State", section: "Location" },
-    { name: "phone", label: "Phone", section: "Contact" },
-    { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "departments", label: "Departments", section: "Clinical" },
-  ],
-  competitors: [
-    { name: "name", label: "Competitor Name", section: "Product", required: true },
-    { name: "company", label: "Company", section: "Product" },
-    { name: "brand", label: "Brand", section: "Product" },
-    { name: "product", label: "Product", section: "Product" },
-    { name: "pack", label: "Pack", section: "Product" },
-    { name: "strength", label: "Strength", section: "Product" },
-    { name: "mrp", label: "MRP", type: "number", section: "Pricing" },
-    { name: "ptr", label: "PTR", type: "number", section: "Pricing" },
-    { name: "pts", label: "PTS", type: "number", section: "Pricing" },
-    { name: "category", label: "Category", section: "Pricing" },
-  ],
-  territories: [
-    { name: "pincode", label: "Pincode", section: "Hierarchy" },
-    { name: "area", label: "Area", section: "Hierarchy" },
-    { name: "city", label: "City", section: "Hierarchy" },
-    { name: "district", label: "District", section: "Hierarchy" },
-    { name: "state", label: "State", section: "Hierarchy" },
-    { name: "region", label: "Region", section: "Hierarchy" },
-    { name: "zone", label: "Zone", section: "Hierarchy" },
-    { name: "name", label: "Territory", section: "Hierarchy", required: true },
-    { name: "beat", label: "Beat", section: "Hierarchy" },
-  ],
-  companies: [
-    { name: "name", label: "Company Name", section: "Company", required: true },
-    { name: "code", label: "Company Code", section: "Company" },
-    { name: "gst", label: "GST", section: "Compliance" },
-    { name: "pan", label: "PAN", section: "Compliance" },
-    { name: "address", label: "Address", section: "Contact" },
-    { name: "phone", label: "Phone", section: "Contact" },
-    { name: "email", label: "Email", type: "email", section: "Contact" },
-    { name: "website", label: "Website", section: "Contact" },
-  ],
-  divisions: [
-    { name: "name", label: "Division Name", section: "Division", required: true },
-    { name: "code", label: "Division Code", section: "Division" },
-    { name: "description", label: "Description", section: "Summary" },
-  ],
-  designations: [
-    { name: "name", label: "Designation Name", section: "Designation", required: true },
-    { name: "code", label: "Designation Code", section: "Designation" },
-    { name: "description", label: "Description", section: "Summary" },
-  ],
-  zones: [
-    { name: "name", label: "Zone Name", section: "Zone", required: true },
-    { name: "code", label: "Zone Code", section: "Zone" },
-    { name: "description", label: "Description", section: "Summary" },
-  ],
-  regions: [
-    { name: "name", label: "Region Name", section: "Region", required: true },
-    { name: "code", label: "Region Code", section: "Region" },
-    { name: "description", label: "Description", section: "Summary" },
-  ],
-};
-
-const fallback: Field[] = [
-  { name: "name", label: "Name", section: "Basic", required: true },
-  { name: "code", label: "Code", section: "Basic" },
-  { name: "description", label: "Description", section: "Summary" },
-];
-
-function createInitialValues(fields: Field[], record?: MasterRecord) {
+function createInitialValues(fields: MasterFormField[], record?: MasterRecord) {
   return fields.reduce<Record<string, string>>((acc, field) => {
     acc[field.name] = String(record?.[field.name] ?? "");
     return acc;
   }, {});
 }
 
-function applyLookup(values: Record<string, string>, lookup?: TerritoryLookupOption) {
-  if (!lookup) return values;
-  return {
-    ...values,
-    area: lookup.area ?? values.area,
-    city: lookup.city ?? values.city,
-    district: lookup.district ?? values.district,
-    state: lookup.state ?? values.state,
-    region: lookup.region ?? values.region,
-    zone: lookup.zone ?? values.zone,
-    pincode: lookup.pincode ?? values.pincode,
-  };
+function toLookupMap(items: MasterRecord[]) {
+  return Object.fromEntries(items.map((item) => [item.id, item])) as Record<string, MasterRecord>;
 }
 
-export function MasterEditDrawer({ open, master = "master", record, onClose, onSave }: { open: boolean; master?: string; record?: MasterRecord; onClose: () => void; onSave: (values: Partial<MasterRecord>) => void }) {
-  const fields = useMemo(() => catalog[master] ?? fallback, [master]);
-  const grouped = useMemo(() => fields.reduce<Record<string, Field[]>>((acc, field) => ({ ...acc, [field.section]: [...(acc[field.section] ?? []), field] }), {}), [fields]);
+function applyTerritorySnapshot(values: Record<string, string>, territory?: MasterRecord, lookup?: TerritoryLookupOption) {
+  if (territory) {
+    return {
+      ...values,
+      pincode: String(territory.pincode ?? values.pincode ?? ""),
+      area: String(territory.area ?? values.area ?? ""),
+      city: String(territory.city ?? values.city ?? ""),
+      district: String(territory.district ?? values.district ?? ""),
+      state: String(territory.state ?? values.state ?? ""),
+      zone_name: String(territory.zone_name ?? territory.zone ?? values.zone_name ?? ""),
+      region_name: String(territory.region_name ?? territory.region ?? values.region_name ?? ""),
+    };
+  }
+  if (lookup) {
+    return {
+      ...values,
+      pincode: lookup.pincode ?? values.pincode,
+      area: lookup.area ?? values.area,
+      city: lookup.city ?? values.city,
+      district: lookup.district ?? values.district,
+      state: lookup.state ?? values.state,
+    };
+  }
+  return values;
+}
+
+function sectionGroups(fields: MasterFormField[]) {
+  return fields.reduce<Record<string, MasterFormField[]>>((acc, field) => {
+    acc[field.section] = [...(acc[field.section] ?? []), field];
+    return acc;
+  }, {});
+}
+
+export function MasterEditDrawer({
+  open,
+  master,
+  record,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  master?: MasterKey;
+  record?: MasterRecord;
+  onClose: () => void;
+  onSave: (values: Partial<MasterRecord>) => void;
+}) {
+  const config = getMasterConfig(master ?? "products");
+  const fields = config.formFields;
+  const grouped = useMemo(() => sectionGroups(fields), [fields]);
   const [values, setValues] = useState<Record<string, string>>(() => createInitialValues(fields, record));
   const [isActive, setIsActive] = useState(record?.is_active ?? true);
   const [lookupOptions, setLookupOptions] = useState<TerritoryLookupOption[]>([]);
   const [lookupWarning, setLookupWarning] = useState<string>();
   const [isLookingUp, setIsLookingUp] = useState(false);
 
-  const selectSources = useMemo(() => Array.from(new Set(fields.map((field) => field.optionsSource).filter(Boolean))) as Field["optionsSource"][], [fields]);
-  const lookupQueries = useQueries({
-    queries: selectSources.map((source) => ({
-      queryKey: ["master-drawer-options", master, source],
-      queryFn: () => api<Page<MasterRecord>>(`/${source}?size=200`),
-      enabled: open,
+  const relationSources = useMemo(
+    () => Array.from(new Set(fields.map((field) => field.relationSource).filter(Boolean))) as RelationSource[],
+    [fields],
+  );
+
+  const relationQueries = useQueries({
+    queries: relationSources.map((source) => ({
+      queryKey: ["master-edit-relations", master, source, open ? "open" : "closed"],
+      queryFn: () => {
+        const relation = getMasterRelationConfig(source);
+        return api(`${relation.endpoint}?size=500&is_active=true`);
+      },
+      enabled: open && relationSources.length > 0,
+      refetchOnMount: "always",
+      retry: 1,
     })),
   });
-  const lookupMap = Object.fromEntries(selectSources.map((source, index) => [source, lookupQueries[index]?.data?.items ?? []])) as Record<string, MasterRecord[]>;
+
+  const relationRecordsBySource = useMemo(
+    () =>
+      Object.fromEntries(
+        relationSources.map((source, index) => [source, normalizeApiList<MasterRecord>(relationQueries[index]?.data)]),
+      ) as Partial<Record<RelationSource, MasterRecord[]>>,
+    [relationQueries, relationSources],
+  );
+
+  const relationMaps = useMemo(
+    () =>
+      Object.fromEntries(
+        relationSources.map((source) => [source, toLookupMap(relationRecordsBySource[source] ?? [])]),
+      ) as Partial<Record<RelationSource, Record<string, MasterRecord>>>,
+    [relationRecordsBySource, relationSources],
+  );
 
   useEffect(() => {
     setValues(createInitialValues(fields, record));
@@ -194,6 +133,16 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
     setLookupWarning(undefined);
     setIsLookingUp(false);
   }, [fields, record, open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const territoryId = values.territory_id?.trim();
+    if (!territoryId) return;
+    const territory = relationMaps.territories?.[territoryId];
+    if (territory) {
+      setValues((current) => applyTerritorySnapshot(current, territory));
+    }
+  }, [open, values.territory_id, relationMaps.territories]);
 
   useEffect(() => {
     if (!open || master !== "territories") return;
@@ -222,7 +171,7 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
         const options = result.options ?? [];
         setLookupOptions(options);
         if (options.length > 0) {
-          setValues((current) => applyLookup(current, options[0]));
+          setValues((current) => applyTerritorySnapshot(current, undefined, options[0]));
         }
       } catch (error) {
         setLookupOptions([]);
@@ -239,52 +188,103 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
 
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-sm">
-      <aside className="ml-auto h-full w-full max-w-2xl overflow-y-auto bg-white shadow-soft">
+      <aside className="ml-auto h-full w-full max-w-3xl overflow-y-auto bg-white shadow-soft">
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
           <div>
-            <h2 className="text-xl font-black text-brand-900">{record ? "Edit" : "Add"} {labels[master] ?? master.replaceAll("-", " ")}</h2>
-            <p className="muted-copy">Maintain clean, searchable master data for field workflows.</p>
+            <h2 className="text-xl font-black text-brand-900">{record ? "Edit" : "Add"} {config.singularLabel}</h2>
+            <p className="muted-copy">Maintain connected, searchable master data for field workflows.</p>
           </div>
           <Button variant="ghost" onClick={onClose}><X size={18} /></Button>
         </div>
-        <form className="space-y-5 p-5" onSubmit={(event) => {
-          event.preventDefault();
-          const payload: Partial<MasterRecord> = { is_active: isActive };
-          fields.forEach((field) => {
-            const raw = values[field.name]?.trim();
-            if (raw) payload[field.name] = raw;
-          });
-          onSave(payload);
-        }}>
+
+        <form
+          className="space-y-5 p-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const payload: Partial<MasterRecord> = { is_active: isActive };
+            for (const field of fields) {
+              if (field.type === "readonly") continue;
+              const raw = values[field.name];
+              if (raw === undefined || raw === "") continue;
+              payload[field.name] = raw.trim();
+            }
+            onSave(payload);
+          }}
+        >
           {Object.entries(grouped).map(([section, sectionFields]) => (
             <section key={section} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
               <h3 className="mb-3 font-black text-brand-900">{section}</h3>
               <div className="grid gap-3 md:grid-cols-2">
                 {sectionFields.map((field) => {
-                  const options = field.optionsSource ? lookupMap[field.optionsSource] ?? [] : [];
-                  const isWide = field.name.includes("address") || field.name.includes("description") || field.name.includes("remarks");
+                  const wide = field.type === "textarea" || field.name === "departments" || field.name === "address" || field.name === "description";
+                  const relationQueryIndex = field.relationSource ? relationSources.indexOf(field.relationSource) : -1;
+                  const relationQuery = relationQueryIndex >= 0 ? relationQueries[relationQueryIndex] : undefined;
+                  const relationConfig = field.relationSource ? getMasterRelationConfig(field.relationSource) : undefined;
+                  const relationOptions = field.relationSource
+                    ? dedupeMasterOptions(
+                        (relationRecordsBySource[field.relationSource] ?? []).map((item) =>
+                          buildMasterOption(RELATION_SOURCE_TO_OPTIONS_SOURCE[field.relationSource!], item),
+                        ),
+                        RELATION_SOURCE_TO_OPTIONS_SOURCE[field.relationSource],
+                      )
+                    : [];
+
                   return (
-                    <div key={field.name} className={isWide ? "md:col-span-2" : ""}>
+                    <div key={field.name} className={wide ? "md:col-span-2" : ""}>
                       <label>{field.label}</label>
                       {field.type === "select" ? (
-                        <select value={values[field.name] ?? ""} onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))} required={field.required}>
+                        <select
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => {
+                            const next = event.target.value;
+                            setValues((current) => {
+                              let updated = { ...current, [field.name]: next };
+                              if (field.name === "territory_id" && next) {
+                                const territory = relationMaps.territories?.[next];
+                                updated = applyTerritorySnapshot(updated, territory);
+                              }
+                              return updated;
+                            });
+                          }}
+                          required={field.required}
+                        >
                           <option value="">Select {field.label}</option>
-                          {options.map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                          {relationOptions.map((option, index) => (
+                            <option key={`${field.name}:${option.value}:${index}`} value={option.value}>
+                              {option.label}{option.secondaryLabel ? ` - ${option.secondaryLabel}` : ""}
+                            </option>
+                          ))}
                         </select>
+                      ) : field.type === "textarea" ? (
+                        <textarea
+                          name={field.name}
+                          rows={4}
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                          placeholder={field.placeholder}
+                          required={field.required}
+                        />
                       ) : (
                         <input
                           name={field.name}
-                          type={field.type ?? "text"}
-                          inputMode={field.name === "pincode" ? "numeric" : undefined}
-                          maxLength={field.name === "pincode" ? 6 : undefined}
-                          pattern={field.name === "pincode" ? "\\d{6}" : undefined}
+                          type={field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
+                          inputMode={field.inputMode}
                           value={values[field.name] ?? ""}
                           onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                          placeholder={field.placeholder}
                           required={field.required}
+                          readOnly={field.type === "readonly"}
+                          className={field.type === "readonly" ? "bg-slate-100 text-slate-600" : undefined}
                         />
                       )}
+                      {field.helperText ? <p className="mt-1 text-xs text-slate-500">{field.helperText}</p> : null}
+                      {field.relationSource && relationQuery?.isLoading ? <p className="mt-1 text-xs text-slate-500">Loading {relationConfig?.label.toLowerCase()} options...</p> : null}
+                      {field.relationSource && relationQuery?.isError ? <p className="mt-1 text-xs font-semibold text-rose-600">Could not load {relationConfig?.label.toLowerCase()} options. Please retry after refreshing the page.</p> : null}
+                      {field.relationSource && !relationQuery?.isLoading && !relationQuery?.isError && relationOptions.length === 0 ? <p className="mt-1 text-xs text-amber-700">{relationConfig?.emptyMessage}</p> : null}
                       {(field.name === "phone" || field.name === "alternate_phone") && values[field.name] ? (
-                        <PhoneActions phone={field.name === "phone" ? values[field.name] : values.phone} alternatePhone={field.name === "alternate_phone" ? values[field.name] : values.alternate_phone} entityType={labels[master] ?? "Record"} entityName={values.name} compact />
+                        <div className="mt-2">
+                          <PhoneActions phone={field.name === "phone" ? values[field.name] : values.phone} alternatePhone={field.name === "alternate_phone" ? values[field.name] : values.alternate_phone} entityType={config.singularLabel} entityName={values.name} compact />
+                        </div>
                       ) : null}
                     </div>
                   );
@@ -294,11 +294,11 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
               {master === "territories" ? (
                 <div className="mt-4 space-y-3 rounded-2xl border border-dashed border-slate-200 bg-white/80 p-4">
                   <div className="flex items-center gap-2 text-sm font-bold text-brand-900"><MapPin size={16} /> Pincode lookup {isLookingUp ? <LoaderCircle size={15} className="animate-spin text-slate-500" /> : null}</div>
-                  <p className="text-xs font-semibold text-slate-500">Enter a 6-digit Indian pincode to auto-fill area, city, district, state, region, and zone. Manual edits are still allowed.</p>
+                  <p className="text-xs font-semibold text-slate-500">Enter a 6-digit Indian pincode to auto-fill area, city, district and state. Zone and Region should be selected from their own masters.</p>
                   {lookupOptions.length > 1 ? (
                     <div>
                       <label>Post office match</label>
-                      <select onChange={(event) => setValues((current) => applyLookup(current, lookupOptions[Number(event.target.value)]))} defaultValue="0">
+                      <select onChange={(event) => setValues((current) => applyTerritorySnapshot(current, undefined, lookupOptions[Number(event.target.value)]))} defaultValue="0">
                         {lookupOptions.map((option, index) => <option key={`${option.area}-${option.pincode}-${index}`} value={index}>{[option.area, option.city].filter(Boolean).join(", ")} - {option.pincode}</option>)}
                       </select>
                     </div>
@@ -308,6 +308,7 @@ export function MasterEditDrawer({ open, master = "master", record, onClose, onS
               ) : null}
             </section>
           ))}
+
           <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal text-slate-700"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} className="size-5" /> Active record</label>
           <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button>Save Master</Button></div>
         </form>

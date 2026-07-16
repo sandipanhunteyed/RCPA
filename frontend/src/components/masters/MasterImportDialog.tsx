@@ -12,13 +12,11 @@ import type { MasterImportMetadata, MasterImportResult } from "@/types/master";
 export function MasterImportDialog({
   master,
   open,
-  mode,
   onClose,
   onImportSuccess,
 }: {
   master: string;
   open: boolean;
-  mode: "sample" | "import";
   onClose: () => void;
   onImportSuccess?: (result: MasterImportResult) => void;
 }) {
@@ -41,7 +39,7 @@ export function MasterImportDialog({
   });
 
   const commitMutation = useMutation({
-    mutationFn: (selected: File) => uploadMasterImport(master, "commit", selected),
+    mutationFn: (selected: File) => uploadMasterImport(master, "commit", selected, preview?.preview_token),
     onSuccess: (result) => {
       onImportSuccess?.(result);
       toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
@@ -76,7 +74,7 @@ export function MasterImportDialog({
 
   const displayName = metadata.data?.display_name ?? master.replace(/s$/, "");
   const title = `Import ${displayName}${displayName.endsWith("s") ? "" : "s"} from CSV`;
-  const canCommit = Boolean(file && preview && (preview.failed ?? 0) === 0 && (preview.errors?.length ?? 0) === 0);
+  const canCommit = Boolean(file && preview?.preview_token && preview && (preview.failed ?? 0) === 0 && (preview.errors?.length ?? 0) === 0);
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8">
@@ -138,7 +136,7 @@ export function MasterImportDialog({
           </div>
 
           <div className="space-y-4">
-            <Card className={`rounded-2xl p-5 shadow-sm ${mode === "import" ? "ring-2 ring-brand-200" : ""}`}>
+            <Card className="rounded-2xl p-5 shadow-sm ring-2 ring-brand-200">
               <h3 className="text-base font-black text-brand-900">Choose File</h3>
               <p className="mt-1 text-sm text-slate-500">Upload a CSV file that matches the downloaded template. Excel exports should be saved back as UTF-8 CSV before import.</p>
               <label className="mt-4 flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-6 text-center transition hover:border-brand-200 hover:bg-brand-50/40">

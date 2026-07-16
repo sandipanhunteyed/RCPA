@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { getFieldSummary, groupTemplateFields, TEMPLATE_SECTIONS } from "@/lib/templatePresentation";
+import { getAvailableSections, getFieldSummary, groupTemplateFields, normalizeSectionName } from "@/lib/templatePresentation";
 import type { SurveyTemplate, TemplateField } from "@/types/template";
 import { FieldEditorDrawer } from "./FieldEditorDrawer";
 import { TemplatePreview } from "./TemplatePreview";
@@ -34,7 +34,7 @@ export function TemplateBuilder({
 
   const fields = useMemo(() => [...(template?.fields ?? [])].sort((a, b) => a.sort_order - b.sort_order), [template]);
   const grouped = useMemo(() => groupTemplateFields(fields), [fields]);
-  const visibleSections = useMemo(() => TEMPLATE_SECTIONS.filter((section) => grouped[section]?.length), [grouped]);
+  const visibleSections = useMemo(() => getAvailableSections(fields).filter((section) => grouped[section]?.length), [fields, grouped]);
   const sectionFields = grouped[activeSection] ?? [];
   const activeCount = fields.filter((item) => item.is_active).length;
   const requiredCount = fields.filter((item) => item.is_active && item.required).length;
@@ -73,14 +73,24 @@ export function TemplateBuilder({
       toast({ title: "Field key must be unique inside the template", tone: "error" });
       return;
     }
+    if (!String(values.label ?? "").trim()) {
+      toast({ title: "Field label is required", tone: "error" });
+      return;
+    }
     if (Number.isNaN(Number(values.sort_order))) {
       toast({ title: "Sort order must be a number", tone: "error" });
       return;
     }
+    const normalizedSection = normalizeSectionName(String(values.section ?? activeSection), getAvailableSections(fields));
+    if (!normalizedSection) {
+      toast({ title: "Section name is required", tone: "error" });
+      return;
+    }
+    const payload = { ...values, section: normalizedSection };
     if (field?.id) {
-      void onUpdateField(field.id, values);
+      void onUpdateField(field.id, payload);
     } else {
-      void onCreateField(values);
+      void onCreateField(payload);
     }
     setField(undefined);
   }
@@ -142,6 +152,9 @@ export function TemplateBuilder({
                       <p><span className="font-bold text-slate-700">Field type:</span> {item.field_type}</p>
                       <p><span className="font-bold text-slate-700">Section:</span> {summary.section}</p>
                       <p><span className="font-bold text-slate-700">Dropdown source:</span> {summary.sourceLabel}</p>
+                      <p><span className="font-bold text-slate-700">Saved value:</span> {summary.savedValueLabel}</p>
+                      <p><span className="font-bold text-slate-700">Display value:</span> {summary.displayValueLabel}</p>
+                      <p><span className="font-bold text-slate-700">Secondary display:</span> {summary.secondaryDisplayLabel}</p>
                       <p><span className="font-bold text-slate-700">Auto master mapping:</span> {summary.mappingLabel}</p>
                     </div>
                   </div>
@@ -163,7 +176,7 @@ export function TemplateBuilder({
 
       <TemplatePreview fields={fields} />
 
-      <FieldEditorDrawer open={Boolean(field)} field={field} onClose={() => setField(undefined)} onSave={saveField} />
+      <FieldEditorDrawer open={Boolean(field)} field={field} sections={getAvailableSections(fields)} onClose={() => setField(undefined)} onSave={saveField} />
       <ConfirmDialog
         open={Boolean(deleteField)}
         title="Delete this field?"
@@ -191,4 +204,3 @@ export function TemplateBuilder({
     </div>
   );
 }
-

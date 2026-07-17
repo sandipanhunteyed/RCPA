@@ -180,12 +180,23 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+def _row_visible_in_company(row: Any, company_id: uuid.UUID) -> bool:
+    if row is None:
+        return False
+    row_company_id = getattr(row, "company_id", None)
+    if row_company_id is not None and row_company_id != company_id:
+        return False
+    if getattr(row, "is_deleted", False):
+        return False
+    return True
+
+
 async def _resolve_linked_row(db: AsyncSession, model: type, company_id: uuid.UUID, value: Any, *, code_field: str | None = None) -> Any | None:
     if value in (None, ""):
         return None
     if isinstance(value, uuid.UUID):
         row = await db.get(model, value)
-        return row if row and row.company_id == company_id and not getattr(row, "is_deleted", False) else None
+        return row if _row_visible_in_company(row, company_id) else None
     text = str(value).strip()
     try:
         as_uuid = uuid.UUID(text)
@@ -193,17 +204,27 @@ async def _resolve_linked_row(db: AsyncSession, model: type, company_id: uuid.UU
         as_uuid = None
     if as_uuid:
         row = await db.get(model, as_uuid)
-        return row if row and row.company_id == company_id and not getattr(row, "is_deleted", False) else None
+        return row if _row_visible_in_company(row, company_id) else None
     if code_field and hasattr(model, code_field):
-        row = await db.scalar(select(model).where(model.company_id == company_id, getattr(model, code_field) == text, model.is_deleted.is_(False)))
+        filters = [getattr(model, code_field) == text]
+        if hasattr(model, "company_id"):
+            filters.insert(0, model.company_id == company_id)
+        if hasattr(model, "is_deleted"):
+            filters.append(model.is_deleted.is_(False))
+        row = await db.scalar(select(model).where(*filters))
         if row:
             return row
     lowered = normalize_name(text)
     candidate_attrs = [attr for attr in ("name", "area") if hasattr(model, attr)]
     if not candidate_attrs:
         return None
-    rows = list((await db.scalars(select(model).where(model.company_id == company_id, model.is_deleted.is_(False)))).all())
-    matches = [row for row in rows if any(normalize_name(getattr(row, attr, None)) == lowered for attr in candidate_attrs)]
+    filters = []
+    if hasattr(model, "company_id"):
+        filters.append(model.company_id == company_id)
+    if hasattr(model, "is_deleted"):
+        filters.append(model.is_deleted.is_(False))
+    rows = list((await db.scalars(select(model).where(*filters))).all())
+    matches = [row for row in rows if _row_visible_in_company(row, company_id) and any(normalize_name(getattr(row, attr, None)) == lowered for attr in candidate_attrs)]
     if len(matches) > 1:
         raise HTTPException(409, f"Ambiguous relation value: {text}")
     return matches[0] if matches else None
@@ -215,9 +236,15 @@ async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestTyp
     for field in MASTER_VALUE_ORDER[master_type]:
         raw = payload.get(field)
         if field in {"phone", "alternate_phone"}:
-            normalized[field] = normalize_indian_phone(raw) if raw not in (None, "") else None
+            try:
+                normalized[field] = normalize_indian_phone(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         elif field == "pincode":
-            normalized[field] = normalize_pincode(raw) if raw not in (None, "") else None
+            try:
+                normalized[field] = normalize_pincode(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         elif field in {"mrp", "ptr", "pts"}:
             normalized[field] = _decimal(raw)
         else:

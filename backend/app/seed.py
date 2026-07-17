@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 
 from sqlalchemy import select
 
@@ -19,6 +19,20 @@ WORKFORCE_PERMISSIONS = [
     "workforce.view_hierarchy",
     "workforce.export",
     "workforce.import",
+]
+MASTER_REQUEST_PERMISSIONS = [
+    "master_requests.create",
+    "master_requests.view_own",
+    "master_requests.edit_own",
+    "master_requests.submit",
+    "master_requests.cancel",
+    "master_requests.view_team",
+    "master_requests.recommend",
+    "master_requests.review",
+    "master_requests.approve",
+    "master_requests.reject",
+    "master_requests.merge",
+    "master_requests.assign_reviewer",
 ]
 
 DEFAULT_PERMISSION_MAP = {
@@ -45,6 +59,7 @@ DEFAULT_PERMISSION_MAP = {
         "settings.view", "settings.edit", "settings.manage",
         "profile.view", "profile.edit",
         *WORKFORCE_PERMISSIONS,
+        *MASTER_REQUEST_PERMISSIONS,
     ],
     RoleCode.ADMIN.value: [
         "dashboard.view",
@@ -66,6 +81,7 @@ DEFAULT_PERMISSION_MAP = {
         "reports.view", "reports.export", "reports.manage",
         "settings.view", "settings.manage",
         *WORKFORCE_PERMISSIONS,
+        *MASTER_REQUEST_PERMISSIONS,
     ],
     RoleCode.MANAGER.value: [
         "dashboard.view",
@@ -82,6 +98,7 @@ DEFAULT_PERMISSION_MAP = {
         "reports.view",
         "reminders.view", "reminders.create", "reminders.edit", "reminders.assign", "reminders.acknowledge", "reminders.complete",
         "workforce.view", "workforce.view_hierarchy",
+        "master_requests.view_own", "master_requests.view_team", "master_requests.recommend",
     ],
     RoleCode.FIELD_STAFF.value: [
         "dashboard.view",
@@ -97,6 +114,7 @@ DEFAULT_PERMISSION_MAP = {
         "notifications.view",
         "reminders.view", "reminders.acknowledge", "reminders.complete",
         "profile.view", "profile.edit",
+        "master_requests.create", "master_requests.view_own", "master_requests.edit_own", "master_requests.submit", "master_requests.cancel",
     ],
 }
 

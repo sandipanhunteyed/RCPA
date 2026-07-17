@@ -1,0 +1,870 @@
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
+from fastapi import HTTPException, Request
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.security import utcnow
+from app.models.master import Competitor, Doctor, Hospital, Product, Retailer, Territory
+from app.models.master_request import MasterRequest, MasterRequestComment, MasterRequestLink, MasterRequestStatus, MasterRequestType, MasterRequestValue
+from app.models.user import Company, Role, RoleCode, User
+from app.repositories.master_requests import master_request_repo
+from app.schemas.master import CompetitorCreate, DoctorCreate, HospitalCreate, RetailerCreate, TerritoryCreate
+from app.schemas.master_request import (
+    DuplicateMatchRead,
+    MasterRequestActionResult,
+    MasterRequestCommentRead,
+    MasterRequestCreate,
+    MasterRequestDetailRead,
+    MasterRequestDuplicateCheck,
+    MasterRequestDuplicateCheckRead,
+    MasterRequestLinkRead,
+    MasterRequestMergePayload,
+    MasterRequestPage,
+    MasterRequestRejectPayload,
+    MasterRequestReturnPayload,
+    MasterRequestStartReview,
+    MasterRequestSummaryRead,
+    MasterRequestUpdate,
+    MasterRequestValueRead,
+)
+from app.schemas.notification import NotificationCreate
+from app.services.audit_service import audit
+from app.services.master_csv_service import next_doctor_code, normalize_indian_phone, normalize_pincode
+from app.services.master_upsert_service import normalize_name
+from app.services.notification_service import notification_service
+from app.services.organization_service import visible_user_ids
+
+MASTER_REQUEST_PERMISSION_CODES = [
+    "master_requests.create",
+    "master_requests.view_own",
+    "master_requests.edit_own",
+    "master_requests.submit",
+    "master_requests.cancel",
+    "master_requests.view_team",
+    "master_requests.recommend",
+    "master_requests.review",
+    "master_requests.approve",
+    "master_requests.reject",
+    "master_requests.merge",
+    "master_requests.assign_reviewer",
+]
+
+TRANSITIONS = {
+    MasterRequestStatus.DRAFT: {MasterRequestStatus.SUBMITTED, MasterRequestStatus.CANCELLED},
+    MasterRequestStatus.SUBMITTED: {MasterRequestStatus.UNDER_REVIEW, MasterRequestStatus.CANCELLED},
+    MasterRequestStatus.UNDER_REVIEW: {MasterRequestStatus.RETURNED, MasterRequestStatus.REJECTED, MasterRequestStatus.APPROVED, MasterRequestStatus.MERGED},
+    MasterRequestStatus.RETURNED: {MasterRequestStatus.SUBMITTED, MasterRequestStatus.CANCELLED},
+    MasterRequestStatus.APPROVED: set(),
+    MasterRequestStatus.REJECTED: set(),
+    MasterRequestStatus.MERGED: set(),
+    MasterRequestStatus.CANCELLED: set(),
+}
+
+MASTER_VALUE_ORDER = {
+    MasterRequestType.DOCTOR: ["name", "phone", "registration_number", "territory_id", "hospital_id", "speciality_id", "degree_id", "doctor_code", "alternate_phone", "email", "clinic", "address", "city", "district", "state", "pincode"],
+    MasterRequestType.RETAILER: ["name", "phone", "gst", "territory_id", "retailer_code", "contact_person", "email", "address", "pincode", "drug_license"],
+    MasterRequestType.HOSPITAL: ["name", "phone", "territory_id", "hospital_code", "hospital_type", "ownership", "alternate_phone", "email", "address", "departments"],
+    MasterRequestType.COMPETITOR: ["name", "product_id", "brand", "company_master_id", "competitor_code", "pack", "strength", "category", "mrp", "ptr", "pts"],
+    MasterRequestType.TERRITORY: ["name", "area", "pincode", "zone_id", "region_id", "beat", "city", "district", "state"],
+}
+
+DISPLAY_LABELS = {
+    "name": "Name",
+    "phone": "Phone",
+    "registration_number": "Registration Number",
+    "territory_id": "Territory",
+    "hospital_id": "Hospital",
+    "speciality_id": "Speciality",
+    "degree_id": "Degree",
+    "doctor_code": "Doctor Code",
+    "alternate_phone": "Alternate Phone",
+    "email": "Email",
+    "clinic": "Clinic",
+    "address": "Address",
+    "city": "City",
+    "district": "District",
+    "state": "State",
+    "pincode": "Pincode",
+    "gst": "GST",
+    "retailer_code": "Retailer Code",
+    "contact_person": "Contact Person",
+    "drug_license": "Drug License",
+    "hospital_code": "Hospital Code",
+    "hospital_type": "Hospital Type",
+    "ownership": "Ownership",
+    "departments": "Departments",
+    "product_id": "Product",
+    "brand": "Brand",
+    "company_master_id": "Company",
+    "competitor_code": "Competitor Code",
+    "pack": "Pack",
+    "strength": "Strength",
+    "category": "Category",
+    "mrp": "MRP",
+    "ptr": "PTR",
+    "pts": "PTS",
+    "area": "Area",
+    "zone_id": "Zone",
+    "region_id": "Region",
+    "beat": "Beat",
+}
+
+
+def _permissions(actor: User) -> set[str]:
+    if actor.role.code == RoleCode.SUPER_ADMIN.value:
+        return set(MASTER_REQUEST_PERMISSION_CODES)
+    return {permission.code for permission in actor.role.permissions}
+
+
+def _has_permission(actor: User, *codes: str) -> bool:
+    if actor.role.code == RoleCode.SUPER_ADMIN.value:
+        return True
+    perms = _permissions(actor)
+    return any(code in perms for code in codes)
+
+
+def _require_permission(actor: User, *codes: str) -> None:
+    if not _has_permission(actor, *codes):
+        raise HTTPException(403, "Insufficient permissions")
+
+
+def _request_status(row: MasterRequest) -> MasterRequestStatus:
+    return row.status if isinstance(row.status, MasterRequestStatus) else MasterRequestStatus(str(row.status))
+
+
+def _transition(row: MasterRequest, target: MasterRequestStatus) -> None:
+    current = _request_status(row)
+    if target not in TRANSITIONS[current]:
+        raise HTTPException(422, f"Cannot move a request from {current.value} to {target.value}")
+    row.status = target.value
+
+
+def _string(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None
+
+
+def _decimal(value: Any) -> Decimal | None:
+    if value in (None, ""):
+        return None
+    try:
+        amount = Decimal(str(value).strip())
+    except Exception as exc:
+        raise HTTPException(422, f"Invalid decimal value: {value}") from exc
+    if amount < 0:
+        raise HTTPException(422, "Decimal values cannot be negative")
+    return amount
+
+
+def _json_safe(value: Any) -> Any:
+    if value is None:
+        return None
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_json_safe(item) for item in value]
+    return value
+
+
+async def _resolve_linked_row(db: AsyncSession, model: type, company_id: uuid.UUID, value: Any, *, code_field: str | None = None) -> Any | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, uuid.UUID):
+        row = await db.get(model, value)
+        return row if row and row.company_id == company_id and not getattr(row, "is_deleted", False) else None
+    text = str(value).strip()
+    try:
+        as_uuid = uuid.UUID(text)
+    except Exception:
+        as_uuid = None
+    if as_uuid:
+        row = await db.get(model, as_uuid)
+        return row if row and row.company_id == company_id and not getattr(row, "is_deleted", False) else None
+    if code_field and hasattr(model, code_field):
+        row = await db.scalar(select(model).where(model.company_id == company_id, getattr(model, code_field) == text, model.is_deleted.is_(False)))
+        if row:
+            return row
+    lowered = normalize_name(text)
+    candidate_attrs = [attr for attr in ("name", "area") if hasattr(model, attr)]
+    if not candidate_attrs:
+        return None
+    rows = list((await db.scalars(select(model).where(model.company_id == company_id, model.is_deleted.is_(False)))).all())
+    matches = [row for row in rows if any(normalize_name(getattr(row, attr, None)) == lowered for attr in candidate_attrs)]
+    if len(matches) > 1:
+        raise HTTPException(409, f"Ambiguous relation value: {text}")
+    return matches[0] if matches else None
+
+
+async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestType, values: dict[str, Any]) -> dict[str, Any]:
+    payload = dict(values or {})
+    normalized: dict[str, Any] = {}
+    for field in MASTER_VALUE_ORDER[master_type]:
+        raw = payload.get(field)
+        if field in {"phone", "alternate_phone"}:
+            normalized[field] = normalize_indian_phone(raw) if raw not in (None, "") else None
+        elif field == "pincode":
+            normalized[field] = normalize_pincode(raw) if raw not in (None, "") else None
+        elif field in {"mrp", "ptr", "pts"}:
+            normalized[field] = _decimal(raw)
+        else:
+            normalized[field] = _string(raw) if not field.endswith("_id") else raw
+    if master_type == MasterRequestType.DOCTOR and not normalized.get("name"):
+        raise HTTPException(422, "Doctor name is required")
+    if master_type == MasterRequestType.RETAILER and not normalized.get("name"):
+        raise HTTPException(422, "Retailer name is required")
+    if master_type == MasterRequestType.HOSPITAL and not normalized.get("name"):
+        raise HTTPException(422, "Hospital / Clinic name is required")
+    if master_type == MasterRequestType.COMPETITOR and not normalized.get("name"):
+        raise HTTPException(422, "Competitor name is required")
+    if master_type == MasterRequestType.TERRITORY and not normalized.get("name") and not normalized.get("area"):
+        raise HTTPException(422, "Territory name or area is required")
+    return normalized
+
+
+async def _validate_relation_inputs(db: AsyncSession, company_id: uuid.UUID, master_type: MasterRequestType, values: dict[str, Any]) -> dict[str, Any]:
+    normalized = await _normalize_values(company_id, master_type, values)
+    resolved: dict[str, Any] = dict(normalized)
+    if master_type == MasterRequestType.DOCTOR:
+        from app.models.master import Degree, Speciality
+
+        relation_specs = [
+            ("territory_id", Territory, "name"),
+            ("hospital_id", Hospital, "hospital_code"),
+            ("speciality_id", Speciality, "code"),
+            ("degree_id", Degree, "code"),
+        ]
+        for field, model, code_field in relation_specs:
+            linked = await _resolve_linked_row(db, model, company_id, normalized.get(field), code_field=code_field)
+            if normalized.get(field) and not linked:
+                raise HTTPException(422, f"Invalid relation for {field}")
+            resolved[field] = linked.id if linked else None
+    elif master_type == MasterRequestType.RETAILER:
+        linked = await _resolve_linked_row(db, Territory, company_id, normalized.get("territory_id"), code_field="name")
+        if normalized.get("territory_id") and not linked:
+            raise HTTPException(422, "Invalid territory")
+        resolved["territory_id"] = linked.id if linked else None
+    elif master_type == MasterRequestType.HOSPITAL:
+        linked = await _resolve_linked_row(db, Territory, company_id, normalized.get("territory_id"), code_field="name")
+        if normalized.get("territory_id") and not linked:
+            raise HTTPException(422, "Invalid territory")
+        resolved["territory_id"] = linked.id if linked else None
+    elif master_type == MasterRequestType.COMPETITOR:
+        company_row = await _resolve_linked_row(db, Company, company_id, normalized.get("company_master_id"), code_field="code")
+        product_row = await _resolve_linked_row(db, Product, company_id, normalized.get("product_id"), code_field="sku")
+        if normalized.get("company_master_id") and not company_row:
+            raise HTTPException(422, "Invalid company")
+        if normalized.get("product_id") and not product_row:
+            raise HTTPException(422, "Invalid product")
+        resolved["company_master_id"] = company_row.id if company_row else None
+        resolved["product_id"] = product_row.id if product_row else None
+    elif master_type == MasterRequestType.TERRITORY:
+        from app.models.workforce import Region, Zone
+
+        zone_row = await _resolve_linked_row(db, Zone, company_id, normalized.get("zone_id"), code_field="code")
+        region_row = await _resolve_linked_row(db, Region, company_id, normalized.get("region_id"), code_field="code")
+        if normalized.get("zone_id") and not zone_row:
+            raise HTTPException(422, "Invalid zone")
+        if normalized.get("region_id") and not region_row:
+            raise HTTPException(422, "Invalid region")
+        resolved["zone_id"] = zone_row.id if zone_row else None
+        resolved["region_id"] = region_row.id if region_row else None
+    return resolved
+
+
+def _requested_name(master_type: MasterRequestType, values: dict[str, Any]) -> str:
+    if master_type == MasterRequestType.TERRITORY:
+        return _string(values.get("name")) or _string(values.get("area")) or "Untitled territory request"
+    return _string(values.get("name")) or "Untitled request"
+
+
+def _values_map(row: MasterRequest) -> dict[str, Any]:
+    mapped: dict[str, Any] = {}
+    for item in row.values:
+        mapped[item.field_key] = item.value_json if item.value_json is not None else item.value_text
+    return mapped
+
+
+def _value_read(row: MasterRequestValue) -> MasterRequestValueRead:
+    return MasterRequestValueRead(
+        id=row.id,
+        field_key=row.field_key,
+        field_label=row.field_label,
+        value_text=row.value_text,
+        value_json=row.value_json,
+        sort_order=row.sort_order,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _comment_read(row: MasterRequestComment) -> MasterRequestCommentRead:
+    return MasterRequestCommentRead(
+        id=row.id,
+        author_user_id=row.author_user_id,
+        author_name=row.author.name if row.author else "Unknown user",
+        body=row.body,
+        is_internal=row.is_internal,
+        status_marker=row.status_marker,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _link_read(row: MasterRequestLink) -> MasterRequestLinkRead:
+    return MasterRequestLinkRead(
+        id=row.id,
+        link_type=row.link_type,
+        target_entity_type=row.target_entity_type,
+        target_entity_id=row.target_entity_id,
+        target_label=row.target_label,
+        link_metadata=row.link_metadata or {},
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _summary(row: MasterRequest) -> MasterRequestSummaryRead:
+    return MasterRequestSummaryRead(
+        id=row.id,
+        company_id=row.company_id,
+        requester_user_id=row.requester_user_id,
+        requester_name=row.requester.name if row.requester else "Unknown user",
+        reviewer_user_id=row.reviewer_user_id,
+        reviewer_name=row.reviewer.name if row.reviewer else None,
+        master_type=MasterRequestType(row.master_type),
+        status=MasterRequestStatus(row.status),
+        requested_name=row.requested_name,
+        description=row.description,
+        duplicate_snapshot=row.duplicate_snapshot or {},
+        created_master_type=row.created_master_type,
+        created_master_id=row.created_master_id,
+        submitted_at=row.submitted_at,
+        reviewed_at=row.reviewed_at,
+        resolved_at=row.resolved_at,
+        cancelled_at=row.cancelled_at,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+def _detail(row: MasterRequest, duplicate_matches: list[DuplicateMatchRead] | None = None) -> MasterRequestDetailRead:
+    payload = _summary(row).model_dump()
+    payload["values"] = [_value_read(item) for item in row.values]
+    payload["comments"] = [_comment_read(item) for item in row.comments]
+    payload["links"] = [_link_read(item) for item in row.links]
+    payload["duplicate_matches"] = duplicate_matches or []
+    return MasterRequestDetailRead(**payload)
+
+
+async def _replace_values(db: AsyncSession, row: MasterRequest, values: dict[str, Any]) -> None:
+    for existing in list(row.values):
+        await db.delete(existing)
+    await db.flush()
+    order = MASTER_VALUE_ORDER[MasterRequestType(row.master_type)]
+    extra_keys = [key for key in values if key not in order]
+    for index, field_key in enumerate(order + sorted(extra_keys)):
+        value = values.get(field_key)
+        if value is None:
+            continue
+        row.values.append(
+            MasterRequestValue(
+                company_id=row.company_id,
+                field_key=field_key,
+                field_label=DISPLAY_LABELS.get(field_key, field_key.replace("_", " ").title()),
+                value_text=value if isinstance(value, str) else None,
+                value_json=_json_safe(value) if not isinstance(value, str) else None,
+                sort_order=index,
+            )
+        )
+    await db.flush()
+
+
+async def _add_comment(db: AsyncSession, row: MasterRequest, actor: User, body: str, *, is_internal: bool = False, status_marker: str | None = None) -> None:
+    row.comments.append(
+        MasterRequestComment(
+            company_id=row.company_id,
+            author_user_id=actor.id,
+            body=body,
+            is_internal=is_internal,
+            status_marker=status_marker,
+        )
+    )
+    await db.flush()
+
+
+async def _add_link(
+    db: AsyncSession,
+    row: MasterRequest,
+    actor: User,
+    *,
+    link_type: str,
+    target_entity_type: str,
+    target_entity_id: uuid.UUID | None,
+    target_label: str | None,
+    link_metadata: dict[str, Any] | None = None,
+) -> None:
+    row.links.append(
+        MasterRequestLink(
+            company_id=row.company_id,
+            link_type=link_type,
+            target_entity_type=target_entity_type,
+            target_entity_id=target_entity_id,
+            target_label=target_label,
+            link_metadata=link_metadata or {},
+            created_by_user_id=actor.id,
+        )
+    )
+    await db.flush()
+
+
+async def _notify_admins(db: AsyncSession, *, company_id: uuid.UUID, row: MasterRequest) -> None:
+    admins = list(
+        (
+            await db.scalars(
+                select(User)
+                .join(Role, User.role_id == Role.id)
+                .where(
+                    User.company_id == company_id,
+                    User.is_deleted.is_(False),
+                    User.is_active.is_(True),
+                    Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value]),
+                )
+            )
+        ).all()
+    )
+    for admin in admins:
+        notification = await notification_service.create_notification(
+            db,
+            company_id=company_id,
+            payload=NotificationCreate(
+                recipient_user_id=admin.id,
+                type="master_request_submitted",
+                title="Master request submitted",
+                message=f"{row.requested_name} was submitted for {row.master_type} review.",
+                severity="info",
+                entity_type="master_request",
+                entity_id=row.id,
+                action_url=f"/admin/master-requests/{row.id}",
+            ),
+        )
+        await notification_service.enqueue_channels(db, company_id=company_id, notification=notification, user_id=admin.id)
+
+
+async def _notify_requester(db: AsyncSession, *, row: MasterRequest, event_type: str, title: str, message: str) -> None:
+    notification = await notification_service.create_notification(
+        db,
+        company_id=row.company_id,
+        payload=NotificationCreate(
+            recipient_user_id=row.requester_user_id,
+            type=event_type,
+            title=title,
+            message=message,
+            severity="info",
+            entity_type="master_request",
+            entity_id=row.id,
+            action_url=f"/master-requests/{row.id}",
+        ),
+    )
+    await notification_service.enqueue_channels(db, company_id=row.company_id, notification=notification, user_id=row.requester_user_id)
+
+
+async def _requester_scope_ids(db: AsyncSession, actor: User) -> set[uuid.UUID] | None:
+    if actor.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}:
+        return None
+    if actor.role.code == RoleCode.MANAGER.value and _has_permission(actor, "master_requests.view_team"):
+        return await visible_user_ids(db, actor)
+    return {actor.id}
+
+
+async def _ensure_visible(db: AsyncSession, actor: User, row: MasterRequest) -> None:
+    if row.company_id != actor.company_id or row.is_deleted:
+        raise HTTPException(404, "Master request not found")
+    if actor.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}:
+        return
+    if row.requester_user_id == actor.id:
+        return
+    if actor.role.code == RoleCode.MANAGER.value and _has_permission(actor, "master_requests.view_team"):
+        scope = await visible_user_ids(db, actor)
+        if scope is None or row.requester_user_id in scope:
+            return
+    raise HTTPException(403, "Insufficient permissions")
+
+
+async def _official_duplicates(db: AsyncSession, *, company_id: uuid.UUID, master_type: MasterRequestType, values: dict[str, Any]) -> list[DuplicateMatchRead]:
+    matches: list[DuplicateMatchRead] = []
+    if master_type == MasterRequestType.DOCTOR:
+        if values.get("phone"):
+            rows = list((await db.scalars(select(Doctor).where(Doctor.company_id == company_id, Doctor.phone == values["phone"], Doctor.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="doctor", entity_id=row.id, label=row.name, reason="Matching phone", score=90) for row in rows])
+        if values.get("registration_number"):
+            rows = list((await db.scalars(select(Doctor).where(Doctor.company_id == company_id, Doctor.registration_number == values["registration_number"], Doctor.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="doctor", entity_id=row.id, label=row.name, reason="Matching registration number", score=95) for row in rows])
+        if values.get("name"):
+            rows = list((await db.scalars(select(Doctor).where(Doctor.company_id == company_id, Doctor.normalized_name == normalize_name(values["name"]), Doctor.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="doctor", entity_id=row.id, label=row.name, reason="Matching normalized name", score=80) for row in rows])
+    elif master_type == MasterRequestType.RETAILER:
+        if values.get("phone"):
+            rows = list((await db.scalars(select(Retailer).where(Retailer.company_id == company_id, Retailer.phone == values["phone"], Retailer.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="retailer", entity_id=row.id, label=row.name, reason="Matching phone", score=90) for row in rows])
+        if values.get("gst"):
+            rows = list((await db.scalars(select(Retailer).where(Retailer.company_id == company_id, Retailer.gst == values["gst"], Retailer.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="retailer", entity_id=row.id, label=row.name, reason="Matching GST", score=95) for row in rows])
+        if values.get("name"):
+            rows = list((await db.scalars(select(Retailer).where(Retailer.company_id == company_id, Retailer.normalized_name == normalize_name(values["name"]), Retailer.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="retailer", entity_id=row.id, label=row.name, reason="Matching normalized name", score=80) for row in rows])
+    elif master_type == MasterRequestType.HOSPITAL:
+        if values.get("phone"):
+            rows = list((await db.scalars(select(Hospital).where(Hospital.company_id == company_id, Hospital.phone == values["phone"], Hospital.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="hospital", entity_id=row.id, label=row.name, reason="Matching phone", score=90) for row in rows])
+        if values.get("name"):
+            rows = list((await db.scalars(select(Hospital).where(Hospital.company_id == company_id, Hospital.normalized_name == normalize_name(values["name"]), Hospital.is_deleted.is_(False)))).all())
+            matches.extend([DuplicateMatchRead(source="official_master", entity_type="hospital", entity_id=row.id, label=row.name, reason="Matching normalized name", score=80) for row in rows])
+    elif master_type == MasterRequestType.COMPETITOR:
+        stmt = select(Competitor).where(Competitor.company_id == company_id, Competitor.is_deleted.is_(False))
+        if values.get("name"):
+            stmt = stmt.where(Competitor.name.ilike(values["name"]))
+        if values.get("product_id"):
+            stmt = stmt.where(Competitor.product_id == values["product_id"])
+        if values.get("brand"):
+            stmt = stmt.where(Competitor.brand.ilike(values["brand"]))
+        rows = list((await db.scalars(stmt)).all())
+        matches.extend([DuplicateMatchRead(source="official_master", entity_type="competitor", entity_id=row.id, label=row.name, reason="Matching competitor identity", score=85) for row in rows])
+    elif master_type == MasterRequestType.TERRITORY:
+        stmt = select(Territory).where(Territory.company_id == company_id, Territory.is_deleted.is_(False))
+        if values.get("pincode"):
+            stmt = stmt.where(Territory.pincode == values["pincode"])
+        if values.get("area"):
+            stmt = stmt.where(Territory.area.ilike(values["area"]))
+        rows = list((await db.scalars(stmt)).all())
+        matches.extend([DuplicateMatchRead(source="official_master", entity_type="territory", entity_id=row.id, label=row.name, reason="Matching pincode and area", score=90) for row in rows])
+    unique: dict[tuple[str, uuid.UUID | None, str], DuplicateMatchRead] = {}
+    for match in matches:
+        unique[(match.entity_type, match.entity_id, match.reason)] = match
+    return list(unique.values())
+
+
+async def _pending_duplicates(
+    db: AsyncSession,
+    *,
+    company_id: uuid.UUID,
+    master_type: MasterRequestType,
+    values: dict[str, Any],
+    exclude_request_id: uuid.UUID | None = None,
+) -> list[DuplicateMatchRead]:
+    rows = await master_request_repo.list_pending_for_duplicate_check(db, company_id=company_id, master_type=master_type, exclude_request_id=exclude_request_id)
+    matches: list[DuplicateMatchRead] = []
+    target_name = normalize_name(_requested_name(master_type, values))
+    for row in rows:
+        row_values = _values_map(row)
+        if normalize_name(row.requested_name) == target_name:
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request name", score=70))
+            continue
+        if master_type == MasterRequestType.DOCTOR and values.get("phone") and row_values.get("phone") == values.get("phone"):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request phone", score=85))
+        elif master_type == MasterRequestType.RETAILER and values.get("gst") and row_values.get("gst") == values.get("gst"):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request GST", score=85))
+        elif master_type == MasterRequestType.HOSPITAL and values.get("phone") and row_values.get("phone") == values.get("phone"):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request phone", score=85))
+        elif master_type == MasterRequestType.COMPETITOR and values.get("product_id") and row_values.get("product_id") == values.get("product_id") and normalize_name(row_values.get("name")) == normalize_name(values.get("name")):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request competitor", score=85))
+        elif master_type == MasterRequestType.TERRITORY and values.get("pincode") and row_values.get("pincode") == values.get("pincode") and normalize_name(row_values.get("area")) == normalize_name(values.get("area")):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request territory", score=85))
+    return matches
+
+
+async def duplicate_check(db: AsyncSession, *, actor: User, data: MasterRequestDuplicateCheck) -> MasterRequestDuplicateCheckRead:
+    _require_permission(actor, "master_requests.create", "master_requests.review", "master_requests.view_team")
+    normalized = await _validate_relation_inputs(db, actor.company_id, data.master_type, data.values)
+    requested_name = _requested_name(data.master_type, normalized)
+    matches = await _official_duplicates(db, company_id=actor.company_id, master_type=data.master_type, values=normalized)
+    matches.extend(await _pending_duplicates(db, company_id=actor.company_id, master_type=data.master_type, values=normalized, exclude_request_id=data.request_id))
+    return MasterRequestDuplicateCheckRead(master_type=data.master_type, requested_name=requested_name, normalized_name=normalize_name(requested_name), matches=matches)
+
+
+async def create_request(db: AsyncSession, *, actor: User, data: MasterRequestCreate, request: Request | None = None) -> MasterRequestDetailRead:
+    _require_permission(actor, "master_requests.create")
+    normalized = await _validate_relation_inputs(db, actor.company_id, data.master_type, data.values)
+    requested_name = _requested_name(data.master_type, normalized)
+    row = MasterRequest(
+        company_id=actor.company_id,
+        requester_user_id=actor.id,
+        master_type=data.master_type.value,
+        status=MasterRequestStatus.DRAFT.value,
+        requested_name=requested_name,
+        normalized_name=normalize_name(requested_name),
+        description=_string(data.description),
+    )
+    db.add(row)
+    await db.flush()
+    await _replace_values(db, row, normalized)
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "created", after={"master_type": row.master_type, "requested_name": row.requested_name}, request=request, entity_label=row.requested_name, description="Master request created")
+    return _detail(row)
+
+
+async def list_my_requests(
+    db: AsyncSession,
+    *,
+    actor: User,
+    page: int,
+    size: int,
+    search: str | None = None,
+    status: MasterRequestStatus | None = None,
+    master_type: MasterRequestType | None = None,
+) -> MasterRequestPage:
+    _require_permission(actor, "master_requests.view_own")
+    rows, total = await master_request_repo.list(db, company_id=actor.company_id, requester_ids={actor.id}, page=page, size=size, search=search, status=status, master_type=master_type)
+    return MasterRequestPage(items=[_summary(row) for row in rows], total=total, page=page, size=size)
+
+
+async def get_my_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID) -> MasterRequestDetailRead:
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    return _detail(row)
+
+
+async def update_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestUpdate, request: Request | None = None) -> MasterRequestDetailRead:
+    _require_permission(actor, "master_requests.edit_own")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    if row.requester_user_id != actor.id:
+        raise HTTPException(403, "You can edit only your own requests")
+    if _request_status(row) not in {MasterRequestStatus.DRAFT, MasterRequestStatus.RETURNED}:
+        raise HTTPException(422, "Only draft or returned requests can be edited")
+    before = {"description": row.description, **_values_map(row)}
+    if data.description is not None:
+        row.description = _string(data.description)
+    if data.values is not None:
+        normalized = await _validate_relation_inputs(db, actor.company_id, MasterRequestType(row.master_type), data.values)
+        row.requested_name = _requested_name(MasterRequestType(row.master_type), normalized)
+        row.normalized_name = normalize_name(row.requested_name)
+        await _replace_values(db, row, normalized)
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "updated", before=before, after={"description": row.description, **_values_map(row)}, request=request, entity_label=row.requested_name, description="Master request updated")
+    return _detail(row)
+
+
+async def submit_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.submit")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    if row.requester_user_id != actor.id:
+        raise HTTPException(403, "You can submit only your own requests")
+    _transition(row, MasterRequestStatus.SUBMITTED)
+    row.submitted_at = utcnow()
+    matches = await duplicate_check(db, actor=actor, data=MasterRequestDuplicateCheck(master_type=MasterRequestType(row.master_type), values=_values_map(row), request_id=row.id))
+    row.duplicate_snapshot = {"matches": [item.model_dump(mode="json") for item in matches.matches]}
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "submitted", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Master request submitted")
+    await _notify_admins(db, company_id=actor.company_id, row=row)
+    return MasterRequestActionResult(request=_detail(row, matches.matches), message="Master request submitted")
+
+
+async def cancel_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.cancel")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    if row.requester_user_id != actor.id:
+        raise HTTPException(403, "You can cancel only your own requests")
+    _transition(row, MasterRequestStatus.CANCELLED)
+    row.cancelled_at = utcnow()
+    row.resolved_at = utcnow()
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "cancelled", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Master request cancelled")
+    return MasterRequestActionResult(request=_detail(row), message="Master request cancelled")
+
+
+async def list_admin_requests(
+    db: AsyncSession,
+    *,
+    actor: User,
+    page: int,
+    size: int,
+    search: str | None = None,
+    status: MasterRequestStatus | None = None,
+    master_type: MasterRequestType | None = None,
+) -> MasterRequestPage:
+    _require_permission(actor, "master_requests.review", "master_requests.view_team", "master_requests.recommend")
+    requester_ids = await _requester_scope_ids(db, actor)
+    rows, total = await master_request_repo.list(db, company_id=actor.company_id, requester_ids=requester_ids, page=page, size=size, search=search, status=status, master_type=master_type)
+    return MasterRequestPage(items=[_summary(row) for row in rows], total=total, page=page, size=size)
+
+
+async def get_admin_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID) -> MasterRequestDetailRead:
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    matches = [DuplicateMatchRead(**item) for item in (row.duplicate_snapshot or {}).get("matches", [])]
+    return _detail(row, matches)
+
+
+async def start_review(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestStartReview, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.review", "master_requests.assign_reviewer")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    _transition(row, MasterRequestStatus.UNDER_REVIEW)
+    reviewer_id = data.reviewer_user_id or actor.id
+    reviewer = await db.get(User, reviewer_id)
+    if not reviewer or reviewer.company_id != actor.company_id or reviewer.is_deleted:
+        raise HTTPException(404, "Reviewer not found")
+    row.reviewer_user_id = reviewer.id
+    row.reviewed_at = utcnow()
+    if data.comment:
+        await _add_comment(db, row, actor, data.comment, is_internal=True, status_marker=MasterRequestStatus.UNDER_REVIEW.value)
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "under_review", after={"status": row.status, "reviewer_user_id": str(row.reviewer_user_id)}, request=request, entity_label=row.requested_name, description="Master request moved to review")
+    return MasterRequestActionResult(request=_detail(row), message="Master request is now under review")
+
+
+async def recommend_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.recommend")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    if _request_status(row) != MasterRequestStatus.SUBMITTED:
+        raise HTTPException(422, "Only submitted requests can be recommended")
+    row.status = MasterRequestStatus.UNDER_REVIEW.value
+    row.reviewer_user_id = actor.id
+    row.reviewed_at = utcnow()
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "recommended", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Manager recommended master request")
+    return MasterRequestActionResult(request=_detail(row), message="Master request recommended for review")
+
+
+async def return_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestReturnPayload, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.review")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    _transition(row, MasterRequestStatus.RETURNED)
+    await _add_comment(db, row, actor, data.reason, is_internal=False, status_marker=MasterRequestStatus.RETURNED.value)
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "returned", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Master request returned for revision")
+    await _notify_requester(db, row=row, event_type="master_request_returned", title="Master request returned", message=f"{row.requested_name} was returned for revision.")
+    return MasterRequestActionResult(request=_detail(row), message="Master request returned")
+
+
+async def reject_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestRejectPayload, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.reject")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    _transition(row, MasterRequestStatus.REJECTED)
+    row.resolved_at = utcnow()
+    await _add_comment(db, row, actor, data.reason, is_internal=False, status_marker=MasterRequestStatus.REJECTED.value)
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "rejected", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Master request rejected")
+    await _notify_requester(db, row=row, event_type="master_request_rejected", title="Master request rejected", message=f"{row.requested_name} was rejected.")
+    return MasterRequestActionResult(request=_detail(row), message="Master request rejected")
+
+
+async def _create_official_master(db: AsyncSession, *, company_id: uuid.UUID, master_type: MasterRequestType, values: dict[str, Any]) -> tuple[str, uuid.UUID, str]:
+    if master_type == MasterRequestType.DOCTOR:
+        validated = DoctorCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        if not payload.get("doctor_code"):
+            payload["doctor_code"] = await next_doctor_code(db, company_id)
+        payload["normalized_name"] = normalize_name(payload["name"])
+        row = Doctor(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.RETAILER:
+        validated = RetailerCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        payload["normalized_name"] = normalize_name(payload["name"])
+        row = Retailer(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.HOSPITAL:
+        validated = HospitalCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        payload["normalized_name"] = normalize_name(payload["name"])
+        row = Hospital(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.COMPETITOR:
+        validated = CompetitorCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        row = Competitor(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.TERRITORY:
+        validated = TerritoryCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        row = Territory(company_id=company_id, **payload)
+    else:
+        raise HTTPException(422, "Unsupported master type")
+    db.add(row)
+    await db.flush()
+    return master_type.value, row.id, getattr(row, "name", getattr(row, "area", str(row.id)))
+
+
+async def approve_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.approve")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    if _request_status(row) != MasterRequestStatus.UNDER_REVIEW:
+        raise HTTPException(422, "Only requests under review can be approved")
+    values = await _validate_relation_inputs(db, actor.company_id, MasterRequestType(row.master_type), _values_map(row))
+    duplicates = await _official_duplicates(db, company_id=actor.company_id, master_type=MasterRequestType(row.master_type), values=values)
+    if duplicates:
+        raise HTTPException(409, "Duplicate official master exists; use merge instead")
+    nested = await db.begin_nested()
+    try:
+        entity_type, created_id, label = await _create_official_master(db, company_id=actor.company_id, master_type=MasterRequestType(row.master_type), values=values)
+        row.status = MasterRequestStatus.APPROVED.value
+        row.created_master_type = entity_type
+        row.created_master_id = created_id
+        row.resolved_at = utcnow()
+        await _add_link(db, row, actor, link_type="official_master", target_entity_type=entity_type, target_entity_id=created_id, target_label=label)
+        await audit(db, actor.company_id, actor.id, "master_request", row.id, "approved", after={"status": row.status, "created_master_id": str(created_id)}, request=request, entity_label=row.requested_name, description="Master request approved")
+        await audit(db, actor.company_id, actor.id, "master_request", row.id, "official_master_created", after={"entity_type": entity_type, "entity_id": str(created_id)}, request=request, entity_label=label, description="Official master created from request")
+        await nested.commit()
+    except Exception:
+        await nested.rollback()
+        raise
+    await _notify_requester(db, row=row, event_type="master_request_approved", title="Master request approved", message=f"{row.requested_name} was approved and created as an official master.")
+    return MasterRequestActionResult(request=_detail(row), message="Master request approved")
+
+
+async def merge_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestMergePayload, request: Request | None = None) -> MasterRequestActionResult:
+    _require_permission(actor, "master_requests.merge")
+    row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
+    if not row:
+        raise HTTPException(404, "Master request not found")
+    await _ensure_visible(db, actor, row)
+    if _request_status(row) != MasterRequestStatus.UNDER_REVIEW:
+        raise HTTPException(422, "Only requests under review can be merged")
+    model_map = {
+        MasterRequestType.DOCTOR: Doctor,
+        MasterRequestType.RETAILER: Retailer,
+        MasterRequestType.HOSPITAL: Hospital,
+        MasterRequestType.COMPETITOR: Competitor,
+        MasterRequestType.TERRITORY: Territory,
+    }
+    model = model_map[MasterRequestType(row.master_type)]
+    target = await db.get(model, data.existing_master_id)
+    if not target or target.company_id != actor.company_id or target.is_deleted:
+        raise HTTPException(404, "Target master not found")
+    row.status = MasterRequestStatus.MERGED.value
+    row.created_master_type = MasterRequestType(row.master_type).value
+    row.created_master_id = target.id
+    row.resolved_at = utcnow()
+    if data.comment:
+        await _add_comment(db, row, actor, data.comment, is_internal=False, status_marker=MasterRequestStatus.MERGED.value)
+    await _add_link(db, row, actor, link_type="merged_into", target_entity_type=MasterRequestType(row.master_type).value, target_entity_id=target.id, target_label=getattr(target, "name", None))
+    await audit(db, actor.company_id, actor.id, "master_request", row.id, "merged", after={"status": row.status, "created_master_id": str(target.id)}, request=request, entity_label=row.requested_name, description="Master request merged into an existing official master")
+    await _notify_requester(db, row=row, event_type="master_request_merged", title="Master request merged", message=f"{row.requested_name} was merged into an existing official master.")
+    return MasterRequestActionResult(request=_detail(row), message="Master request merged")
+

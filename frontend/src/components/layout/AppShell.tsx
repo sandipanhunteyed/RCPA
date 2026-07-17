@@ -19,7 +19,8 @@ const nav = [
   { href: "/reminders", label: "Reminders", icon: BellRing, group: "Management", permission: "reminders.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Management", permission: "reports.view" },
   { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, group: "Configuration" },
-  { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" }
+  { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" },
+  { href: "/admin/master-requests", label: "Master Requests", icon: Files, group: "Configuration", permission: "master_requests.review" }
 ];
 
 function ShellSkeleton() {

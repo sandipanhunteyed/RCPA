@@ -8,7 +8,7 @@ import { toast } from "@/components/ui/toast";
 import { duplicateCheckMasterRequest, createMasterRequest, submitMasterRequest } from "@/lib/masterRequestsApi";
 import { buildMasterOption } from "@/lib/masterSourceRegistry";
 import type { MasterRecord } from "@/types/master";
-import type { DuplicateMatch, MasterRequestDetail, MasterRequestType, MasterRequestValuesByType } from "@/types/masterRequest";
+import type { DuplicateMatch, MasterRequestType, MasterRequestValuesByType } from "@/types/masterRequest";
 import type { OptionsSource } from "@/types/template";
 
 export type SurveyRequestModalConfig = {
@@ -17,6 +17,13 @@ export type SurveyRequestModalConfig = {
   button: string;
   masterType: MasterRequestType;
   initialName: string;
+};
+
+export type SurveySubmittedMasterRequest = {
+  requestId: string;
+  masterType: MasterRequestType;
+  requestedName: string;
+  status: "submitted";
 };
 
 type FieldConfig = {
@@ -109,13 +116,13 @@ export function SurveyMasterRequestModal({
   config,
   optionsBySource,
   onClose,
-  onRequestCreated,
+  onRequestSubmitted,
   onUseExisting,
 }: {
   config: SurveyRequestModalConfig | null;
   optionsBySource: Record<string, MasterRecord[]>;
   onClose: () => void;
-  onRequestCreated: (request: MasterRequestDetail) => void;
+  onRequestSubmitted: (request: SurveySubmittedMasterRequest) => void;
   onUseExisting: (match: DuplicateMatch, fieldKey: string) => void;
 }) {
   const [values, setValues] = useState<Record<string, string>>({});
@@ -161,7 +168,12 @@ export function SurveyMasterRequestModal({
       const payload = normalizeValues(activeConfig.masterType, values);
       const created = await createMasterRequest(activeConfig.masterType, payload);
       const submitted = await submitMasterRequest(created.id);
-      onRequestCreated(submitted.request);
+      onRequestSubmitted({
+        requestId: submitted.request.id,
+        masterType: submitted.request.master_type,
+        requestedName: submitted.request.requested_name,
+        status: "submitted",
+      });
       toast({ title: "Request submitted", description: `${created.requested_name} submitted for approval.`, tone: "success" });
       onClose();
     } catch (requestError) {

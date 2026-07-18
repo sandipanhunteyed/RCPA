@@ -41,6 +41,15 @@ export type SurveyEntry = {
   values: SurveyEntryValue[];
 };
 
+export type PendingSurveyMasterSelection = {
+  source: "master_request";
+  master_type: "doctor" | "retailer" | "hospital" | "competitor" | "territory";
+  request_id: string;
+  official_master_id: null;
+  display_value: string;
+  request_status: "submitted";
+};
+
 export type DynamicFormProps = {
   fields: import("./template").TemplateField[];
   initialValues?: Record<string, unknown>;

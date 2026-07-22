@@ -7,8 +7,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Doctor, Hospital, Product, Retailer, Territory
+from app.models.master_request import MasterRequestType
 from app.models.survey import EntryStatus, SurveyEntry, SurveyTemplate, SurveyTemplateField
 from app.models.user import User
+from app.services.master_request_survey_support import PENDING_MASTER_REQUEST_STATUSES, master_reference_payload
 
 DISPLAY_TZ = ZoneInfo("Asia/Kolkata")
 
@@ -16,6 +18,8 @@ DISPLAY_TZ = ZoneInfo("Asia/Kolkata")
 def entry_value_to_python(value) -> str | int | float | dict | list | None:
     if value is None:
         return None
+    if getattr(value, "value_json", None) not in (None, ""):
+        return value.value_json
     if getattr(value, "value_text", None) not in (None, ""):
         return value.value_text
     if getattr(value, "value_number", None) is not None:
@@ -23,8 +27,6 @@ def entry_value_to_python(value) -> str | int | float | dict | list | None:
         if isinstance(number, Decimal):
             return int(number) if number == number.to_integral_value() else float(number)
         return number
-    if getattr(value, "value_json", None) not in (None, ""):
-        return value.value_json
     return None
 
 
@@ -32,12 +34,38 @@ def _values_map(entry: SurveyEntry) -> dict[str, object]:
     return {value.field_key: entry_value_to_python(value) for value in entry.values}
 
 
-def _first_non_empty(values: dict[str, object], keys: list[str]) -> str | None:
+def _reference_payload(value: object, expected_type: MasterRequestType | None = None) -> dict | None:
+    return master_reference_payload(value, expected_type)
+
+
+def _first_reference(values: dict[str, object], keys: list[str], expected_type: MasterRequestType | None = None) -> dict | None:
+    for key in keys:
+        payload = _reference_payload(values.get(key), expected_type)
+        if payload:
+            return payload
+    return None
+
+
+def _first_non_empty(values: dict[str, object], keys: list[str], expected_type: MasterRequestType | None = None) -> str | None:
     for key in keys:
         value = values.get(key)
+        payload = _reference_payload(value, expected_type)
+        if payload and payload.get("display_value"):
+            return str(payload["display_value"])
         if value not in (None, "", [], {}):
             return str(value)
     return None
+
+
+def _has_pending_master_requests(values: dict[str, object]) -> bool:
+    for value in values.values():
+        payload = _reference_payload(value)
+        if not payload or payload.get("source") != "master_request":
+            continue
+        status = str(payload.get("request_status") or "").strip()
+        if not payload.get("request_status") or status in PENDING_MASTER_REQUEST_STATUSES:
+            return True
+    return False
 
 
 def _display_reference(entry: SurveyEntry) -> str:
@@ -97,15 +125,23 @@ async def serialize_entries(db: AsyncSession, entries: list[SurveyEntry]) -> lis
         territory = territories.get(entry.territory_id) if entry.territory_id else None
         submitter = users.get(entry.submitted_by)
 
-        retailer_name = getattr(retailer, "name", None) or _first_non_empty(values_map, ["retail_name", "retailer_name"])
+        retailer_ref = _first_reference(values_map, ["retail_name", "retailer_name"], MasterRequestType.RETAILER)
+        doctor_ref = _first_reference(values_map, ["new_dr_name", "doctor_name"], MasterRequestType.DOCTOR)
+        hospital_ref = _first_reference(values_map, ["hospital_clinic_name", "hospital_name", "clinic_name"], MasterRequestType.HOSPITAL)
+        territory_ref = _first_reference(values_map, ["area", "territory", "territory_name"], MasterRequestType.TERRITORY)
+
+        retailer_name = getattr(retailer, "name", None) or (retailer_ref or {}).get("display_value") or _first_non_empty(values_map, ["retail_name", "retailer_name"], MasterRequestType.RETAILER)
         retailer_phone = getattr(retailer, "phone", None) or _first_non_empty(values_map, ["retail_contact_no", "retailer_phone", "phone"])
-        doctor_name = getattr(doctor, "name", None) or _first_non_empty(values_map, ["new_dr_name", "doctor_name"])
+        doctor_name = getattr(doctor, "name", None) or (doctor_ref or {}).get("display_value") or _first_non_empty(values_map, ["new_dr_name", "doctor_name"], MasterRequestType.DOCTOR)
         doctor_code = getattr(doctor, "doctor_code", None) or _first_non_empty(values_map, ["doctor_code"])
         doctor_phone = getattr(doctor, "phone", None) or _first_non_empty(values_map, ["doctor_phone"])
-        hospital_name = getattr(hospital, "name", None) or _first_non_empty(values_map, ["hospital_clinic_name", "hospital_name", "clinic_name"])
-        area_name = getattr(territory, "area", None) or getattr(territory, "name", None) or _first_non_empty(values_map, ["area", "territory", "territory_name"])
+        hospital_name = getattr(hospital, "name", None) or (hospital_ref or {}).get("display_value") or _first_non_empty(values_map, ["hospital_clinic_name", "hospital_name", "clinic_name"], MasterRequestType.HOSPITAL)
+        area_name = getattr(territory, "area", None) or getattr(territory, "name", None) or (territory_ref or {}).get("display_value") or _first_non_empty(values_map, ["area", "territory", "territory_name"], MasterRequestType.TERRITORY)
         city = getattr(territory, "city", None) or getattr(doctor, "city", None) or _first_non_empty(values_map, ["city"])
         submitted_at = entry.submitted_at or (entry.updated_at if entry.status == EntryStatus.SUBMITTED else None)
+        doctor_request_id = str((doctor_ref or {}).get("request_id") or "") or None
+        doctor_request_status = str((doctor_ref or {}).get("request_status") or "") or None
+        doctor_pending_display = str((doctor_ref or {}).get("display_value") or "") or None
 
         payloads.append(
             {
@@ -129,6 +165,9 @@ async def serialize_entries(db: AsyncSession, entries: list[SurveyEntry]) -> lis
                 "doctor_name": doctor_name,
                 "doctor_code": doctor_code,
                 "doctor_phone": doctor_phone,
+                "doctor_request_id": doctor_request_id,
+                "doctor_request_status": doctor_request_status,
+                "doctor_pending_display": doctor_pending_display,
                 "hospital_id": str(entry.hospital_id) if entry.hospital_id else None,
                 "hospital_name": hospital_name,
                 "territory_id": str(entry.territory_id) if entry.territory_id else None,
@@ -142,6 +181,7 @@ async def serialize_entries(db: AsyncSession, entries: list[SurveyEntry]) -> lis
                 "archived_at": entry.archived_at,
                 "captured_fields_count": len([value for value in values_map.values() if value not in (None, "", [], {})]),
                 "total_fields_count": int(template_counts.get(entry.template_id, 0)),
+                "has_pending_master_requests": _has_pending_master_requests(values_map),
                 "values": [
                     {
                         "id": str(value.id),

@@ -61,6 +61,9 @@ class SurveyEntryRead(ORMModel):
     doctor_name: str | None = None
     doctor_code: str | None = None
     doctor_phone: str | None = None
+    doctor_request_id: uuid.UUID | None = None
+    doctor_request_status: str | None = None
+    doctor_pending_display: str | None = None
     hospital_id: uuid.UUID | None = None
     hospital_name: str | None = None
     territory_id: uuid.UUID | None = None
@@ -74,4 +77,5 @@ class SurveyEntryRead(ORMModel):
     archived_at: Any | None = None
     captured_fields_count: int | None = None
     total_fields_count: int | None = None
+    has_pending_master_requests: bool | None = None
     values: list[EntryValueRead] = []

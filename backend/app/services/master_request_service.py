@@ -8,10 +8,12 @@ from typing import Any
 from fastapi import HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.security import utcnow
 from app.models.master import Competitor, Doctor, Hospital, Product, Retailer, Territory
 from app.models.master_request import MasterRequest, MasterRequestComment, MasterRequestLink, MasterRequestStatus, MasterRequestType, MasterRequestValue
+from app.models.survey import SurveyEntry, SurveyEntryValue
 from app.models.user import Company, Role, RoleCode, User
 from app.repositories.master_requests import master_request_repo
 from app.schemas.master import CompetitorCreate, DoctorCreate, HospitalCreate, RetailerCreate, TerritoryCreate
@@ -36,6 +38,7 @@ from app.schemas.master_request import (
 from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
 from app.services.master_csv_service import next_doctor_code, normalize_indian_phone, normalize_pincode
+from app.services.master_request_survey_support import FK_ATTR_BY_MASTER_TYPE, build_master_reference_value, master_reference_payload
 from app.services.master_upsert_service import normalize_name
 from app.services.notification_service import notification_service
 from app.services.organization_service import visible_user_ids
@@ -444,17 +447,34 @@ async def _add_link(
     target_label: str | None,
     link_metadata: dict[str, Any] | None = None,
 ) -> None:
-    row.links.append(
-        MasterRequestLink(
-            company_id=row.company_id,
-            link_type=link_type,
-            target_entity_type=target_entity_type,
-            target_entity_id=target_entity_id,
-            target_label=target_label,
-            link_metadata=link_metadata or {},
-            created_by_user_id=actor.id,
-        )
+    next_metadata = link_metadata or {}
+    existing = next(
+        (
+            item
+            for item in row.links
+            if item.target_entity_type == target_entity_type
+            and item.target_entity_id == target_entity_id
+            and item.target_label == target_label
+            and item.link_type == link_type
+        ),
+        None,
     )
+    if existing is None:
+        row.links.append(
+            MasterRequestLink(
+                company_id=row.company_id,
+                link_type=link_type,
+                target_entity_type=target_entity_type,
+                target_entity_id=target_entity_id,
+                target_label=target_label,
+                link_metadata=next_metadata,
+                created_by_user_id=actor.id,
+            )
+        )
+    else:
+        existing.link_metadata = next_metadata
+        if not existing.created_by_user_id:
+            existing.created_by_user_id = actor.id
     await db.flush()
 
 
@@ -788,6 +808,227 @@ async def return_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID
     return MasterRequestActionResult(request=_detail(row), message="Master request returned")
 
 
+async def _survey_entries_for_request(db: AsyncSession, *, company_id: uuid.UUID, request_id: uuid.UUID) -> dict[uuid.UUID, SurveyEntry]:
+    rows = list(
+        (
+            await db.scalars(
+                select(SurveyEntry)
+                .options(selectinload(SurveyEntry.values))
+                .join(MasterRequestLink, MasterRequestLink.target_entity_id == SurveyEntry.id)
+                .where(
+                    SurveyEntry.company_id == company_id,
+                    MasterRequestLink.company_id == company_id,
+                    MasterRequestLink.master_request_id == request_id,
+                    MasterRequestLink.target_entity_type == "survey_entry",
+                )
+            )
+        ).all()
+    )
+    entry_by_id = {row.id: row for row in rows}
+    value_rows = list(
+        (
+            await db.scalars(
+                select(SurveyEntryValue)
+                .join(SurveyEntry, SurveyEntryValue.survey_entry_id == SurveyEntry.id)
+                .where(SurveyEntry.company_id == company_id)
+            )
+        ).all()
+    )
+    for value in value_rows:
+        payload = master_reference_payload(value.value_json)
+        if payload and str(payload.get("request_id") or "").strip() == str(request_id):
+            entry = await db.scalar(
+                select(SurveyEntry)
+                .options(selectinload(SurveyEntry.values))
+                .where(
+                    SurveyEntry.id == value.survey_entry_id,
+                    SurveyEntry.company_id == company_id,
+                )
+            )
+            if entry:
+                entry_by_id[entry.id] = entry
+    return entry_by_id
+
+
+def _request_link_master_type(link: MasterRequestLink, row: MasterRequest) -> MasterRequestType:
+    raw = str((link.link_metadata or {}).get("master_type") or row.master_type).strip().lower()
+    try:
+        return MasterRequestType(raw)
+    except ValueError:
+        return MasterRequestType(row.master_type)
+
+
+async def _resolve_linked_surveys(
+    db: AsyncSession,
+    *,
+    actor: User,
+    row: MasterRequest,
+    official_master_id: uuid.UUID,
+    resolution_type: str,
+    request: Request | None = None,
+) -> int:
+    entry_by_id = await _survey_entries_for_request(db, company_id=row.company_id, request_id=row.id)
+    if not entry_by_id:
+        return 0
+
+    resolved = 0
+    for link in row.links:
+        if link.target_entity_type != "survey_entry" or link.target_entity_id not in entry_by_id:
+            continue
+        entry = entry_by_id[link.target_entity_id]
+        master_type = _request_link_master_type(link, row)
+        field_key = str((link.link_metadata or {}).get("field_key") or "").strip()
+        target_value: SurveyEntryValue | None = None
+        if field_key:
+            target_value = next((value for value in entry.values if value.field_key == field_key), None)
+        if target_value is None:
+            for value in entry.values:
+                payload = master_reference_payload(value.value_json, master_type)
+                if payload and str(payload.get("request_id") or "").strip() == str(row.id):
+                    target_value = value
+                    field_key = value.field_key
+                    break
+
+        display_value = row.requested_name
+        if target_value is not None:
+            payload = master_reference_payload(target_value.value_json, master_type)
+            if payload and payload.get("display_value"):
+                display_value = str(payload["display_value"])
+            elif target_value.value_text:
+                display_value = target_value.value_text
+
+        changed = False
+        fk_attr = FK_ATTR_BY_MASTER_TYPE.get(master_type)
+        if fk_attr and getattr(entry, fk_attr, None) != official_master_id:
+            setattr(entry, fk_attr, official_master_id)
+            changed = True
+
+        if target_value is not None:
+            next_value = build_master_reference_value(
+                master_type=master_type,
+                source="official_master",
+                official_master_id=official_master_id,
+                request_id=row.id,
+                display_value=display_value,
+                request_status=row.status.value if isinstance(row.status, MasterRequestStatus) else str(row.status),
+            )
+            if target_value.value_json != next_value:
+                target_value.value_json = next_value
+                if target_value.value_text != display_value:
+                    target_value.value_text = display_value
+                changed = True
+
+        next_metadata = dict(link.link_metadata or {})
+        next_metadata["field_key"] = field_key or next_metadata.get("field_key")
+        next_metadata["master_type"] = master_type.value
+        next_metadata["resolved_master_id"] = str(official_master_id)
+        next_metadata["resolved_at"] = utcnow().isoformat()
+        next_metadata["request_status"] = row.status.value if isinstance(row.status, MasterRequestStatus) else str(row.status)
+        if link.link_type != resolution_type or link.link_metadata != next_metadata:
+            link.link_type = resolution_type
+            link.link_metadata = next_metadata
+            changed = True
+
+        if changed:
+            await audit(
+                db,
+                row.company_id,
+                actor.id,
+                "survey_entry",
+                entry.id,
+                "master_request_resolved",
+                after={
+                    "master_request_id": str(row.id),
+                    "master_type": master_type.value,
+                    "official_master_id": str(official_master_id),
+                    "resolution_type": resolution_type,
+                },
+                request=request,
+                entity_label=entry.reference_code or str(entry.id),
+                description="Survey master request reference resolved to official master",
+            )
+        resolved += 1
+
+    return resolved
+
+
+async def _mark_linked_surveys_rejected(
+    db: AsyncSession,
+    *,
+    actor: User,
+    row: MasterRequest,
+    request: Request | None = None,
+) -> int:
+    entry_by_id = await _survey_entries_for_request(db, company_id=row.company_id, request_id=row.id)
+    if not entry_by_id:
+        return 0
+
+    updated = 0
+    for link in row.links:
+        if link.target_entity_type != "survey_entry" or link.target_entity_id not in entry_by_id:
+            continue
+        entry = entry_by_id[link.target_entity_id]
+        master_type = _request_link_master_type(link, row)
+        field_key = str((link.link_metadata or {}).get("field_key") or "").strip()
+        target_value: SurveyEntryValue | None = None
+        if field_key:
+            target_value = next((value for value in entry.values if value.field_key == field_key), None)
+        if target_value is None:
+            for value in entry.values:
+                payload = master_reference_payload(value.value_json, master_type)
+                if payload and str(payload.get("request_id") or "").strip() == str(row.id):
+                    target_value = value
+                    field_key = value.field_key
+                    break
+
+        display_value = row.requested_name
+        if target_value is not None:
+            payload = master_reference_payload(target_value.value_json, master_type)
+            if payload and payload.get("display_value"):
+                display_value = str(payload["display_value"])
+            elif target_value.value_text:
+                display_value = target_value.value_text
+            next_value = build_master_reference_value(
+                master_type=master_type,
+                source="master_request",
+                official_master_id=None,
+                request_id=row.id,
+                display_value=display_value,
+                request_status=MasterRequestStatus.REJECTED.value,
+            )
+            if target_value.value_json != next_value:
+                target_value.value_json = next_value
+                if target_value.value_text != display_value:
+                    target_value.value_text = display_value
+
+        next_metadata = dict(link.link_metadata or {})
+        next_metadata["field_key"] = field_key or next_metadata.get("field_key")
+        next_metadata["master_type"] = master_type.value
+        next_metadata["request_status"] = MasterRequestStatus.REJECTED.value
+        next_metadata["rejected_at"] = utcnow().isoformat()
+        if link.link_type != "rejected_reference" or link.link_metadata != next_metadata:
+            link.link_type = "rejected_reference"
+            link.link_metadata = next_metadata
+        await audit(
+            db,
+            row.company_id,
+            actor.id,
+            "survey_entry",
+            entry.id,
+            "master_request_rejected",
+            after={
+                "master_request_id": str(row.id),
+                "master_type": master_type.value,
+                "master_request_status": MasterRequestStatus.REJECTED.value,
+            },
+            request=request,
+            entity_label=entry.reference_code or str(entry.id),
+            description="Linked master request was rejected",
+        )
+        updated += 1
+    return updated
+
+
 async def reject_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID, data: MasterRequestRejectPayload, request: Request | None = None) -> MasterRequestActionResult:
     _require_permission(actor, "master_requests.reject")
     row = await master_request_repo.get(db, company_id=actor.company_id, request_id=request_id)
@@ -797,6 +1038,7 @@ async def reject_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID
     _transition(row, MasterRequestStatus.REJECTED)
     row.resolved_at = utcnow()
     await _add_comment(db, row, actor, data.reason, is_internal=False, status_marker=MasterRequestStatus.REJECTED.value)
+    await _mark_linked_surveys_rejected(db, actor=actor, row=row, request=request)
     await audit(db, actor.company_id, actor.id, "master_request", row.id, "rejected", after={"status": row.status}, request=request, entity_label=row.requested_name, description="Master request rejected")
     await _notify_requester(db, row=row, event_type="master_request_rejected", title="Master request rejected", message=f"{row.requested_name} was rejected.")
     return MasterRequestActionResult(request=_detail(row), message="Master request rejected")
@@ -855,6 +1097,7 @@ async def approve_request(db: AsyncSession, *, actor: User, request_id: uuid.UUI
         row.created_master_id = created_id
         row.resolved_at = utcnow()
         await _add_link(db, row, actor, link_type="official_master", target_entity_type=entity_type, target_entity_id=created_id, target_label=label)
+        await _resolve_linked_surveys(db, actor=actor, row=row, official_master_id=created_id, resolution_type="resolved_to_official", request=request)
         await audit(db, actor.company_id, actor.id, "master_request", row.id, "approved", after={"status": row.status, "created_master_id": str(created_id)}, request=request, entity_label=row.requested_name, description="Master request approved")
         await audit(db, actor.company_id, actor.id, "master_request", row.id, "official_master_created", after={"entity_type": entity_type, "entity_id": str(created_id)}, request=request, entity_label=label, description="Official master created from request")
         await nested.commit()
@@ -891,7 +1134,45 @@ async def merge_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID,
     if data.comment:
         await _add_comment(db, row, actor, data.comment, is_internal=False, status_marker=MasterRequestStatus.MERGED.value)
     await _add_link(db, row, actor, link_type="merged_into", target_entity_type=MasterRequestType(row.master_type).value, target_entity_id=target.id, target_label=getattr(target, "name", None))
+    await _resolve_linked_surveys(db, actor=actor, row=row, official_master_id=target.id, resolution_type="merged_to_existing", request=request)
     await audit(db, actor.company_id, actor.id, "master_request", row.id, "merged", after={"status": row.status, "created_master_id": str(target.id)}, request=request, entity_label=row.requested_name, description="Master request merged into an existing official master")
     await _notify_requester(db, row=row, event_type="master_request_merged", title="Master request merged", message=f"{row.requested_name} was merged into an existing official master.")
     return MasterRequestActionResult(request=_detail(row), message="Master request merged")
 
+
+
+async def backfill_master_request_survey_references(
+    db: AsyncSession,
+    *,
+    actor: User,
+    company_id: uuid.UUID | None = None,
+    request: Request | None = None,
+) -> dict[str, int]:
+    filters = [MasterRequest.is_deleted.is_(False)]
+    if company_id:
+        filters.append(MasterRequest.company_id == company_id)
+    rows = list((await db.scalars(select(MasterRequest).options(selectinload(MasterRequest.links), selectinload(MasterRequest.values)).where(*filters))).all())
+    counts = {"approved": 0, "merged": 0, "rejected": 0}
+    for row in rows:
+        status = row.status if isinstance(row.status, MasterRequestStatus) else MasterRequestStatus(str(row.status))
+        if status == MasterRequestStatus.APPROVED and row.created_master_id:
+            counts["approved"] += await _resolve_linked_surveys(
+                db,
+                actor=actor,
+                row=row,
+                official_master_id=row.created_master_id,
+                resolution_type="resolved_to_official",
+                request=request,
+            )
+        elif status == MasterRequestStatus.MERGED and row.created_master_id:
+            counts["merged"] += await _resolve_linked_surveys(
+                db,
+                actor=actor,
+                row=row,
+                official_master_id=row.created_master_id,
+                resolution_type="merged_to_existing",
+                request=request,
+            )
+        elif status == MasterRequestStatus.REJECTED:
+            counts["rejected"] += await _mark_linked_surveys_rejected(db, actor=actor, row=row, request=request)
+    return counts

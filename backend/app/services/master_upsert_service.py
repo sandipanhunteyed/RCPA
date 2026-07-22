@@ -7,8 +7,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Competitor, Degree, Doctor, Hospital, Retailer, Speciality, Territory
+from app.models.master_request import MasterRequestType
 from app.models.survey import SurveyTemplateField
 from app.services.master_csv_service import next_doctor_code, normalize_indian_phone
+from app.services.master_request_survey_support import OFFICIAL_MODEL_BY_MASTER_TYPE, master_reference_payload, survey_field_master_type
 
 
 def normalize_name(value: str | None) -> str:
@@ -17,6 +19,29 @@ def normalize_name(value: str | None) -> str:
 
 def _string(value: Any) -> str | None:
     return str(value).strip() if value not in (None, "") else None
+
+
+def _reference_payload(value: Any, expected_type: MasterRequestType | None = None) -> dict[str, Any] | None:
+    return master_reference_payload(value, expected_type)
+
+
+async def _resolve_official_reference(db: AsyncSession, value: Any, expected_type: MasterRequestType | None):
+    payload = _reference_payload(value, expected_type)
+    if not payload or payload.get("source") != "official_master" or not payload.get("official_master_id") or expected_type is None:
+        return None
+    model = OFFICIAL_MODEL_BY_MASTER_TYPE.get(expected_type)
+    if not model:
+        return None
+    try:
+        row_id = uuid.UUID(str(payload["official_master_id"]))
+    except (TypeError, ValueError):
+        return None
+    return await db.get(model, row_id)
+
+
+def _is_pending_reference(value: Any, expected_type: MasterRequestType | None = None) -> bool:
+    payload = _reference_payload(value, expected_type)
+    return bool(payload and payload.get("source") == "master_request")
 
 
 async def get_or_create_name(db: AsyncSession, model: type, company_id: uuid.UUID, name: str | None):
@@ -41,15 +66,22 @@ async def upsert_masters_from_values(
     mapped: dict[str, Any] = {}
     for field in fields:
         if field.auto_master_mapping:
-            mapped[field.auto_master_mapping] = value_map.get(field.field_key)
+            raw_value = value_map.get(field.field_key)
+            mapped[field.auto_master_mapping] = _reference_payload(raw_value, survey_field_master_type(field)) or raw_value
 
-    territory = await get_or_create_name(db, Territory, company_id, _string(mapped.get("territory.area") or mapped.get("territory.name")))
-    speciality = await get_or_create_name(db, Speciality, company_id, _string(mapped.get("doctor.speciality")))
-    degree = await get_or_create_name(db, Degree, company_id, _string(mapped.get("doctor.degree")))
+    territory_value = mapped.get("territory.area") or mapped.get("territory.name")
+    territory = await _resolve_official_reference(db, territory_value, MasterRequestType.TERRITORY)
+    if territory is None and not _is_pending_reference(territory_value, MasterRequestType.TERRITORY):
+        territory = await get_or_create_name(db, Territory, company_id, _string(territory_value))
 
-    hospital = None
-    hospital_name = _string(mapped.get("hospital.name"))
-    if hospital_name:
+    speciality_value = mapped.get("doctor.speciality")
+    speciality = None if isinstance(speciality_value, dict) else await get_or_create_name(db, Speciality, company_id, _string(speciality_value))
+    degree_value = mapped.get("doctor.degree")
+    degree = None if isinstance(degree_value, dict) else await get_or_create_name(db, Degree, company_id, _string(degree_value))
+
+    hospital = await _resolve_official_reference(db, mapped.get("hospital.name"), MasterRequestType.HOSPITAL)
+    hospital_name = None if _is_pending_reference(mapped.get("hospital.name"), MasterRequestType.HOSPITAL) else _string(mapped.get("hospital.name"))
+    if hospital is None and hospital_name:
         hospital_norm = normalize_name(hospital_name)
         stmt = select(Hospital).where(Hospital.company_id == company_id, Hospital.normalized_name == hospital_norm, Hospital.is_deleted.is_(False))
         if territory:
@@ -60,10 +92,10 @@ async def upsert_masters_from_values(
             db.add(hospital)
             await db.flush()
 
-    retailer = None
-    retailer_name = _string(mapped.get("retailer.name"))
+    retailer = await _resolve_official_reference(db, mapped.get("retailer.name"), MasterRequestType.RETAILER)
+    retailer_name = None if _is_pending_reference(mapped.get("retailer.name"), MasterRequestType.RETAILER) else _string(mapped.get("retailer.name"))
     retailer_phone = _string(mapped.get("retailer.phone"))
-    if retailer_name:
+    if retailer is None and retailer_name:
         retailer_norm = normalize_name(retailer_name)
         stmt = select(Retailer).where(Retailer.company_id == company_id, Retailer.is_deleted.is_(False))
         if retailer_phone and territory:
@@ -84,15 +116,15 @@ async def upsert_masters_from_values(
         elif retailer_phone and not retailer.phone:
             retailer.phone = retailer_phone
 
-    doctor = None
-    doctor_name = _string(mapped.get("doctor.name"))
+    doctor = await _resolve_official_reference(db, mapped.get("doctor.name"), MasterRequestType.DOCTOR)
+    doctor_name = None if _is_pending_reference(mapped.get("doctor.name"), MasterRequestType.DOCTOR) else _string(mapped.get("doctor.name"))
     doctor_code = _string(mapped.get("doctor.code"))
     doctor_phone = _string(mapped.get("doctor.phone"))
     doctor_phone = normalize_indian_phone(doctor_phone) if doctor_phone else None
-    if doctor_code:
+    if doctor is None and doctor_code:
         doctor_code = doctor_code.upper()
         doctor = await db.scalar(select(Doctor).where(Doctor.company_id == company_id, Doctor.doctor_code == doctor_code, Doctor.is_deleted.is_(False)))
-    if not doctor and doctor_name:
+    if doctor is None and doctor_name:
         doctor_norm = normalize_name(doctor_name)
         stmt = select(Doctor).where(Doctor.company_id == company_id, Doctor.normalized_name == doctor_norm, Doctor.is_deleted.is_(False))
         if degree:
@@ -130,6 +162,8 @@ async def upsert_masters_from_values(
                 doctor.hospital_id = hospital.id
 
     for key, value in mapped.items():
+        if _is_pending_reference(value):
+            continue
         if key.startswith("competitor.") and key.endswith(".name") and _string(value):
             suffix = key.split(".")[1] if len(key.split(".")) > 2 else ""
             mrp = mapped.get(f"competitor.{suffix}.mrp") or mapped.get("competitor.mrp")

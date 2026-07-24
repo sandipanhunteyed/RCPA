@@ -22,6 +22,15 @@ from app.models.retailer_visit import (
 )
 from app.models.survey import SurveyEntry, SurveyEntryCompetitor, SurveyEntryValue, SurveyTemplate, SurveyTemplateField
 from app.models.user import Company, Permission, RefreshSession, Role, User
+from app.models.visit_template import (
+    VisitFieldType,
+    VisitOptionsSource,
+    VisitSectionKey,
+    VisitTemplate,
+    VisitTemplateActiveProduct,
+    VisitTemplateField,
+    VisitTemplateSection,
+)
 from app.models.workforce import Designation, Division, EmployeeManagerAssignment, EmployeeTerritoryAssignment, Region, Zone
 
 __all__ = [
@@ -73,6 +82,13 @@ __all__ = [
     "SurveyTemplateField",
     "Territory",
     "User",
+    "VisitFieldType",
+    "VisitOptionsSource",
+    "VisitSectionKey",
     "VisitStatus",
+    "VisitTemplate",
+    "VisitTemplateActiveProduct",
+    "VisitTemplateField",
+    "VisitTemplateSection",
     "Zone",
 ]

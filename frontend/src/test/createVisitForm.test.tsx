@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CreateVisitForm } from "@/components/retailer-visits/CreateVisitForm";
+import { renderWithClient } from "@/test/testUtils";
+
+const pushMock = vi.fn();
+const createMock = vi.fn();
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: pushMock }),
+}));
+
+vi.mock("@/lib/retailerVisitApi", () => ({
+  createRetailerVisit: (...args: unknown[]) => createMock(...args),
+}));
+
+vi.mock("@/stores/authStore", () => ({
+  useAuthStore: (selector: (state: { user: { id: string; name: string; role: string } }) => unknown) => selector({ user: { id: "user-1", name: "Field Rep", role: "field_staff" } }),
+}));
+
+vi.mock("@/lib/visitMasterOptions", () => ({
+  useTerritories: () => ({ data: [{ id: "territory-1", name: "North Zone" }, { id: "territory-2", name: "South Zone" }] }),
+  useBeats: () => ({
+    data: [
+      { id: "beat-1", name: "Beat A", territory_id: "territory-1" },
+      { id: "beat-2", name: "Beat B", territory_id: "territory-2" },
+    ],
+  }),
+  useRetailers: () => ({
+    data: [
+      { id: "retailer-1", name: "North Pharmacy", territory_id: "territory-1", beat_id: "beat-1" },
+      { id: "retailer-2", name: "South Pharmacy", territory_id: "territory-2", beat_id: "beat-2" },
+    ],
+  }),
+  useEmployees: () => ({ data: [] }),
+}));
+
+describe("CreateVisitForm", () => {
+  it("only shows beats and retailers belonging to the selected territory", async () => {
+    renderWithClient(<CreateVisitForm />);
+
+    expect(screen.getByLabelText(/retailer/i)).toBeDisabled();
+    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
+
+    expect(screen.getByRole("option", { name: "Beat A" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Beat B" })).not.toBeInTheDocument();
+
+    expect(screen.getByRole("option", { name: "North Pharmacy" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "South Pharmacy" })).not.toBeInTheDocument();
+  });
+
+  it("does not expose an MR selector to field staff", () => {
+    renderWithClient(<CreateVisitForm />);
+    expect(screen.queryByLabelText(/mr user/i)).not.toBeInTheDocument();
+  });
+
+  it("creates a draft visit and redirects to the workspace using the server-issued reference", async () => {
+    createMock.mockResolvedValueOnce({ id: "visit-9", visit_reference: "RV-202607-00009" });
+    renderWithClient(<CreateVisitForm />);
+
+    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
+    await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
+    await userEvent.click(screen.getByRole("button", { name: /create draft visit/i }));
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled());
+    expect(createMock.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ territory_id: "territory-1", retailer_id: "retailer-1" }));
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/retailer-visits/visit-9"));
+  });
+});

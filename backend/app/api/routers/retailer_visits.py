@@ -53,6 +53,7 @@ async def list_retailer_visits(
     mr_user_id: uuid.UUID | None = None,
     visit_date_from: date_type | None = None,
     visit_date_to: date_type | None = None,
+    search: str | None = None,
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
     db: AsyncSession = Depends(db_session),
@@ -68,6 +69,7 @@ async def list_retailer_visits(
         mr_user_id=mr_user_id,
         visit_date_from=visit_date_from,
         visit_date_to=visit_date_to,
+        search=search,
         page=page,
         size=size,
     )

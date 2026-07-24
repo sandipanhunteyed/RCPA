@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import RetailerVisitsPage from "@/app/retailer-visits/page";
+import { renderWithClient } from "@/test/testUtils";
+
+const fetchVisitsMock = vi.fn();
+
+vi.mock("@/components/layout/AppShell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+
+vi.mock("@/lib/retailerVisitApi", () => ({
+  fetchRetailerVisits: (...args: unknown[]) => fetchVisitsMock(...args),
+  cancelVisit: vi.fn(),
+}));
+
+vi.mock("@/lib/api", () => ({
+  api: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 200 }),
+  pageUrl: (path: string) => path,
+}));
+
+vi.mock("@/lib/visitMasterOptions", () => ({
+  useTerritories: () => ({ data: [{ id: "territory-1", name: "North Zone" }] }),
+  useRetailers: () => ({ data: [{ id: "retailer-1", name: "North Pharmacy" }] }),
+  useEmployees: () => ({ data: [] }),
+}));
+
+vi.mock("@/stores/authStore", () => ({
+  useAuthStore: (selector: (state: { user: { id: string; role: string } }) => unknown) => selector({ user: { id: "user-1", role: "field_staff" } }),
+}));
+
+const sampleVisits = {
+  items: [
+    {
+      id: "visit-1",
+      company_id: "company-1",
+      visit_reference: "RV-202607-00001",
+      retailer_id: "retailer-1",
+      territory_id: "territory-1",
+      beat_id: null,
+      mr_user_id: "user-1",
+      visit_date: "2026-07-24",
+      status: "draft",
+      started_at: null,
+      completed_at: null,
+      contact_person: null,
+      visit_purpose: null,
+      remarks: null,
+      retailer_distance_meters: null,
+      created_at: "2026-07-24T09:00:00Z",
+      updated_at: "2026-07-24T09:00:00Z",
+    },
+  ],
+  total: 1,
+  page: 1,
+  size: 20,
+};
+
+describe("RetailerVisitsPage", () => {
+  it("renders visits returned from the backend using its query filters", async () => {
+    fetchVisitsMock.mockResolvedValue(sampleVisits);
+    renderWithClient(<RetailerVisitsPage />);
+
+    // The page renders both a desktop table and a mobile card layout (CSS controls which one is
+    // visible), so the reference legitimately appears twice in jsdom.
+    await waitFor(() => expect(screen.getAllByText("RV-202607-00001").length).toBeGreaterThan(0));
+    expect(fetchVisitsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }));
+  });
+
+  it("re-queries the backend when a filter changes instead of filtering client-side", async () => {
+    fetchVisitsMock.mockResolvedValue(sampleVisits);
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(fetchVisitsMock).toHaveBeenCalled());
+
+    fetchVisitsMock.mockClear();
+    await userEvent.selectOptions(screen.getByLabelText(/filter by status/i), "submitted");
+
+    await waitFor(() => expect(fetchVisitsMock).toHaveBeenCalledWith(expect.objectContaining({ status: "submitted" })));
+  });
+
+  it("shows an empty state when there are no matching visits", async () => {
+    fetchVisitsMock.mockResolvedValue({ items: [], total: 0, page: 1, size: 20 });
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(screen.getByText(/no retailer visits match/i)).toBeInTheDocument());
+  });
+
+  it("shows an error state when the backend request fails", async () => {
+    fetchVisitsMock.mockRejectedValue(new Error("network error"));
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(screen.getByText(/could not load retailer visits/i)).toBeInTheDocument());
+  });
+});

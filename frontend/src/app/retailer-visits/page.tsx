@@ -1,0 +1,364 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { MapPin, Plus, Search, XCircle } from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialog";
+import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { toast } from "@/components/ui/toast";
+import { api, pageUrl } from "@/lib/api";
+import { cancelVisit, fetchRetailerVisits } from "@/lib/retailerVisitApi";
+import { useEmployees, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
+import { useAuthStore } from "@/stores/authStore";
+import type { MasterRecord, Page as PageType } from "@/types/master";
+import type { RetailerVisitFilters, RetailerVisitListItem, VisitStatus } from "@/types/retailerVisit";
+
+const STATUS_OPTIONS: { value: VisitStatus | ""; label: string }[] = [
+  { value: "", label: "All statuses" },
+  { value: "draft", label: "Draft" },
+  { value: "checked_in", label: "Checked In" },
+  { value: "in_progress", label: "In Progress" },
+  { value: "submitted", label: "Submitted" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+const ADMIN_ROLES = new Set(["admin", "super_admin", "manager"]);
+
+function formatDate(value: string | null) {
+  if (!value) return "-";
+  return new Date(value).toLocaleDateString("en-GB");
+}
+
+function formatDateTime(value: string | null) {
+  if (!value) return "-";
+  return new Date(value).toLocaleString("en-GB");
+}
+
+function formatDistance(value: string | number | null) {
+  if (value === null || value === undefined) return "-";
+  return `${Number(value).toFixed(0)} m`;
+}
+
+export default function RetailerVisitsPage() {
+  const qc = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const canFilterByMr = Boolean(user && ADMIN_ROLES.has(user.role));
+
+  const [search, setSearch] = useState("");
+  const [status, setStatus] = useState<VisitStatus | "">("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [retailerId, setRetailerId] = useState("");
+  const [territoryId, setTerritoryId] = useState("");
+  const [beatId, setBeatId] = useState("");
+  const [mrUserId, setMrUserId] = useState("");
+  const [page, setPage] = useState(1);
+  const [cancelTarget, setCancelTarget] = useState<RetailerVisitListItem>();
+
+  const territories = useTerritories();
+  const retailers = useRetailers();
+  const employees = useEmployees();
+
+  const filters: RetailerVisitFilters = useMemo(
+    () => ({
+      status: status || undefined,
+      retailer_id: retailerId || undefined,
+      territory_id: territoryId || undefined,
+      beat_id: beatId || undefined,
+      mr_user_id: mrUserId || undefined,
+      visit_date_from: dateFrom || undefined,
+      visit_date_to: dateTo || undefined,
+      search: search || undefined,
+      page,
+      size: 20,
+    }),
+    [status, retailerId, territoryId, beatId, mrUserId, dateFrom, dateTo, search, page]
+  );
+
+  const visits = useQuery({ queryKey: ["retailer-visits", filters], queryFn: () => fetchRetailerVisits(filters) });
+  // Beats aren't part of the filter bar's master list yet in this phase, but are shown per row via a lightweight lookup.
+  const beatNames = useQuery({ queryKey: ["beats-lookup"], queryFn: () => api<PageType<MasterRecord>>(pageUrl("/beats", { size: 200 })) });
+
+  const cancelMutation = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => cancelVisit(id, reason),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["retailer-visits"] });
+      toast({ title: "Visit cancelled", tone: "success" });
+      setCancelTarget(undefined);
+    },
+    onError: (error) => toast({ title: "Could not cancel visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
+  const items = visits.data?.items ?? [];
+  const total = visits.data?.total ?? 0;
+  const totalPages = Math.max(1, Math.ceil(total / 20));
+
+  const retailerName = (id: string) => retailers.data?.find((item) => item.id === id)?.name ?? "-";
+  const territoryName = (id: string) => territories.data?.find((item) => item.id === id)?.name ?? "-";
+  const beatName = (id: string | null) => (id ? beatNames.data?.items.find((item) => item.id === id)?.name ?? "-" : "-");
+  const mrName = (id: string) => employees.data?.find((item) => item.id === id)?.name ?? "-";
+
+  const canCancelRow = (visit: RetailerVisitListItem) => (visit.status === "draft" || visit.status === "checked_in" || visit.status === "in_progress") && (user?.id === visit.mr_user_id || canFilterByMr);
+
+  return (
+    <AppShell>
+      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
+            <MapPin size={14} /> Field workflow
+          </div>
+          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Retailer Visits</h2>
+          <p className="muted-copy">Plan, capture, and submit retailer visits with GPS check-in/out, product and doctor observations.</p>
+        </div>
+        <Link href="/retailer-visits/new">
+          <Button>
+            <Plus size={16} /> Create Visit
+          </Button>
+        </Link>
+      </div>
+
+      <Card className="overflow-hidden">
+        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-2 xl:grid-cols-4">
+          <label className="relative normal-case tracking-normal" htmlFor="visit-search">
+            <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
+            <input
+              id="visit-search"
+              className="pl-9"
+              placeholder="Search visit reference or retailer"
+              value={search}
+              onChange={(event) => {
+                setPage(1);
+                setSearch(event.target.value);
+              }}
+            />
+          </label>
+          <select
+            aria-label="Filter by status"
+            value={status}
+            onChange={(event) => {
+              setPage(1);
+              setStatus(event.target.value as VisitStatus | "");
+            }}
+          >
+            {STATUS_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by territory"
+            value={territoryId}
+            onChange={(event) => {
+              setPage(1);
+              setTerritoryId(event.target.value);
+            }}
+          >
+            <option value="">All territories</option>
+            {territories.data?.map((territory) => (
+              <option key={territory.id} value={territory.id}>
+                {territory.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by retailer"
+            value={retailerId}
+            onChange={(event) => {
+              setPage(1);
+              setRetailerId(event.target.value);
+            }}
+          >
+            <option value="">All retailers</option>
+            {retailers.data?.map((retailer) => (
+              <option key={retailer.id} value={retailer.id}>
+                {retailer.name}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Filter by beat"
+            value={beatId}
+            onChange={(event) => {
+              setPage(1);
+              setBeatId(event.target.value);
+            }}
+          >
+            <option value="">All beats</option>
+            {beatNames.data?.items.map((beat) => (
+              <option key={beat.id} value={beat.id}>
+                {beat.name}
+              </option>
+            ))}
+          </select>
+          <label className="block text-sm" htmlFor="date-from">
+            <span className="text-xs text-slate-500">From</span>
+            <input
+              id="date-from"
+              type="date"
+              value={dateFrom}
+              onChange={(event) => {
+                setPage(1);
+                setDateFrom(event.target.value);
+              }}
+            />
+          </label>
+          <label className="block text-sm" htmlFor="date-to">
+            <span className="text-xs text-slate-500">To</span>
+            <input
+              id="date-to"
+              type="date"
+              value={dateTo}
+              onChange={(event) => {
+                setPage(1);
+                setDateTo(event.target.value);
+              }}
+            />
+          </label>
+          {canFilterByMr && (
+            <select
+              aria-label="Filter by MR"
+              value={mrUserId}
+              onChange={(event) => {
+                setPage(1);
+                setMrUserId(event.target.value);
+              }}
+            >
+              <option value="">All MRs</option>
+              {employees.data?.map((employee) => (
+                <option key={employee.id} value={employee.id}>
+                  {employee.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
+
+        {visits.isLoading && (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 4 }).map((_, index) => (
+              <div key={index} className="skeleton h-16 w-full rounded-xl" />
+            ))}
+          </div>
+        )}
+
+        {visits.isError && <div className="p-8 text-center text-sm text-rose-600">Could not load retailer visits. Please refresh and try again.</div>}
+
+        {!visits.isLoading && !visits.isError && !items.length && <div className="p-12 text-center text-slate-500">No retailer visits match the current filters.</div>}
+
+        {!visits.isLoading && !visits.isError && items.length > 0 && (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+                  <tr>
+                    <th className="p-4">Reference</th>
+                    <th className="p-4">Date</th>
+                    <th className="p-4">Retailer</th>
+                    <th className="p-4">Territory</th>
+                    <th className="p-4">Beat</th>
+                    <th className="p-4">MR</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4">Check-in</th>
+                    <th className="p-4">Distance</th>
+                    <th className="p-4">Updated</th>
+                    <th className="p-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((visit) => (
+                    <tr key={visit.id} className="border-t border-slate-100 hover:bg-brand-50/40">
+                      <td className="p-4 font-black text-brand-900">{visit.visit_reference}</td>
+                      <td className="p-4 text-slate-600">{formatDate(visit.visit_date)}</td>
+                      <td className="p-4 text-slate-600">{retailerName(visit.retailer_id)}</td>
+                      <td className="p-4 text-slate-600">{territoryName(visit.territory_id)}</td>
+                      <td className="p-4 text-slate-600">{beatName(visit.beat_id)}</td>
+                      <td className="p-4 text-slate-600">{mrName(visit.mr_user_id)}</td>
+                      <td className="p-4">
+                        <StatusBadge status={visit.status} />
+                      </td>
+                      <td className="p-4 text-slate-600">{visit.started_at ? formatDateTime(visit.started_at) : "-"}</td>
+                      <td className="p-4 text-slate-600">{formatDistance(visit.retailer_distance_meters)}</td>
+                      <td className="p-4 text-slate-600">{formatDateTime(visit.updated_at)}</td>
+                      <td className="p-4">
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Link href={`/retailer-visits/${visit.id}`}>
+                            <Button variant="secondary">{visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View Submitted" : "Open"}</Button>
+                          </Link>
+                          {canCancelRow(visit) && (
+                            <Button variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setCancelTarget(visit)}>
+                              <XCircle size={15} /> Cancel
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="space-y-2 p-3 md:hidden">
+              {items.map((visit) => (
+                <Card key={visit.id} className="p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-black text-brand-900">{visit.visit_reference}</p>
+                      <p className="text-xs text-slate-500">{formatDate(visit.visit_date)}</p>
+                    </div>
+                    <StatusBadge status={visit.status} />
+                  </div>
+                  <dl className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-600">
+                    <div><dt className="text-slate-400">Retailer</dt><dd className="font-semibold">{retailerName(visit.retailer_id)}</dd></div>
+                    <div><dt className="text-slate-400">Territory</dt><dd>{territoryName(visit.territory_id)}</dd></div>
+                    <div><dt className="text-slate-400">MR</dt><dd>{mrName(visit.mr_user_id)}</dd></div>
+                    <div><dt className="text-slate-400">Distance</dt><dd>{formatDistance(visit.retailer_distance_meters)}</dd></div>
+                  </dl>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Link href={`/retailer-visits/${visit.id}`} className="flex-1">
+                      <Button variant="secondary" className="w-full">
+                        {visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View Submitted" : "Open"}
+                      </Button>
+                    </Link>
+                    {canCancelRow(visit) && (
+                      <Button variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setCancelTarget(visit)}>
+                        <XCircle size={15} />
+                      </Button>
+                    )}
+                  </div>
+                </Card>
+              ))}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-slate-100 p-4 text-sm text-slate-500">
+              <span>
+                Page {page} of {totalPages} · {total} visits
+              </span>
+              <div className="flex gap-2">
+                <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((value) => Math.max(1, value - 1))}>
+                  Previous
+                </Button>
+                <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage((value) => Math.min(totalPages, value + 1))}>
+                  Next
+                </Button>
+              </div>
+            </div>
+          </>
+        )}
+      </Card>
+
+      <CancelVisitDialog
+        open={Boolean(cancelTarget)}
+        submitting={cancelMutation.isPending}
+        onCancel={() => setCancelTarget(undefined)}
+        onConfirm={(reason) => cancelTarget && cancelMutation.mutate({ id: cancelTarget.id, reason })}
+      />
+    </AppShell>
+  );
+}

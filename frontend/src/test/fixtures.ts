@@ -1,0 +1,90 @@
+import type { RetailerVisitDetail } from "@/types/retailerVisit";
+import type { VisitTemplateField, VisitTemplateSection } from "@/types/visitTemplate";
+
+export function makeField(overrides: Partial<VisitTemplateField>): VisitTemplateField {
+  return {
+    id: "field-1",
+    section_id: "section-1",
+    field_key: "scheme",
+    label: "Scheme",
+    placeholder: null,
+    help_text: null,
+    field_type: "text",
+    required: false,
+    visible: true,
+    readonly: false,
+    default_value: null,
+    sort_order: 1,
+    validation_json: null,
+    options_source: "static",
+    options_json: null,
+    created_at: "",
+    updated_at: "",
+    ...overrides,
+  };
+}
+
+export function makeSection(overrides: Partial<VisitTemplateSection>): VisitTemplateSection {
+  return {
+    id: "section-1",
+    visit_template_id: "template-1",
+    section_key: "product_observation",
+    label: "Product Observation",
+    description: null,
+    icon: null,
+    sort_order: 1,
+    is_enabled: true,
+    is_collapsible: true,
+    fields: [],
+    created_at: "",
+    updated_at: "",
+    ...overrides,
+  };
+}
+
+export function makeVisit(overrides: Partial<RetailerVisitDetail>): RetailerVisitDetail {
+  return {
+    id: "visit-1",
+    company_id: "company-1",
+    visit_reference: "RV-202607-00001",
+    retailer_id: "retailer-1",
+    territory_id: "territory-1",
+    beat_id: null,
+    mr_user_id: "user-1",
+    visit_date: "2026-07-24",
+    status: "draft",
+    started_at: null,
+    completed_at: null,
+    contact_person: null,
+    visit_purpose: null,
+    remarks: null,
+    retailer_distance_meters: null,
+    created_at: "",
+    updated_at: "2026-07-24T10:00:00Z",
+    custom_values: {},
+    check_in_latitude: null,
+    check_in_longitude: null,
+    check_in_accuracy_meters: null,
+    check_in_at: null,
+    check_in_location_source: null,
+    check_in_permission_state: null,
+    check_in_heading: null,
+    check_in_speed: null,
+    check_in_altitude: null,
+    check_out_latitude: null,
+    check_out_longitude: null,
+    check_out_accuracy_meters: null,
+    check_out_at: null,
+    check_out_location_source: null,
+    check_out_permission_state: null,
+    check_out_heading: null,
+    check_out_speed: null,
+    check_out_altitude: null,
+    location_exception_reason: null,
+    products: [],
+    competitors: [],
+    doctor_references: [],
+    prescriptions: [],
+    ...overrides,
+  };
+}

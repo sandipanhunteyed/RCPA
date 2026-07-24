@@ -189,6 +189,28 @@ def _create_visit(headers, retailer_id, territory_id, **overrides) -> dict:
     return client.post("/api/retailer-visits", headers=headers, json=payload)
 
 
+def test_list_visits_search_filters_by_reference_or_retailer_name():
+    headers = _login()
+    admin = _db_run(_admin_user())
+    territory = _db_run(_seed_territory(admin.company_id))
+    retailer = _db_run(_seed_retailer(admin.company_id))
+    other_retailer = _db_run(_seed_retailer(admin.company_id))
+
+    created = _create_visit(headers, str(retailer.id), str(territory.id)).json()
+    _create_visit(headers, str(other_retailer.id), str(territory.id)).raise_for_status()
+
+    by_reference = client.get("/api/retailer-visits", headers=headers, params={"search": created["visit_reference"]})
+    by_reference.raise_for_status()
+    ids = {item["id"] for item in by_reference.json()["items"]}
+    assert ids == {created["id"]}
+
+    by_retailer_name = client.get("/api/retailer-visits", headers=headers, params={"search": retailer.name})
+    by_retailer_name.raise_for_status()
+    ids = {item["id"] for item in by_retailer_name.json()["items"]}
+    assert created["id"] in ids
+    assert all(item["retailer_id"] == str(retailer.id) for item in by_retailer_name.json()["items"] if item["id"] == created["id"])
+
+
 def test_visit_draft_creation_succeeds_and_defaults_mr_to_current_user():
     headers = _login()
     admin = _db_run(_admin_user())

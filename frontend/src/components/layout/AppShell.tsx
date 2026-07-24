@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, BellRing, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, Menu, Search, Users } from "lucide-react";
+import { BarChart3, BellRing, ChevronRight, ChevronsLeft, ChevronsRight, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, MapPin, Menu, Search, Users } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -13,6 +13,7 @@ import { useAuthStore } from "@/stores/authStore";
 
 const nav = [
   { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Field force" },
+  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Field force" },
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Management" },
   { href: "/admin/masters", label: "Masters", icon: Database, group: "Management" },
   { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Management" },

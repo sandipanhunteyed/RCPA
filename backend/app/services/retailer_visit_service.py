@@ -4,7 +4,7 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi import HTTPException, Request
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -188,6 +188,7 @@ async def list_visits(
     mr_user_id: uuid.UUID | None,
     visit_date_from: date_type | None,
     visit_date_to: date_type | None,
+    search: str | None = None,
     page: int,
     size: int,
 ) -> tuple[list[RetailerVisit], int]:
@@ -212,6 +213,10 @@ async def list_visits(
         conditions.append(RetailerVisit.visit_date >= visit_date_from)
     if visit_date_to:
         conditions.append(RetailerVisit.visit_date <= visit_date_to)
+    if search:
+        needle = f"%{search.strip()}%"
+        matching_retailer_ids = select(Retailer.id).where(Retailer.company_id == actor.company_id, Retailer.name.ilike(needle))
+        conditions.append(or_(RetailerVisit.visit_reference.ilike(needle), RetailerVisit.retailer_id.in_(matching_retailer_ids)))
 
     total = int((await db.scalar(select(func.count()).select_from(RetailerVisit).where(*conditions))) or 0)
     rows = list(

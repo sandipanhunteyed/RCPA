@@ -1,0 +1,288 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, History, Loader2, PlayCircle, Send, XCircle } from "lucide-react";
+import { AppShell } from "@/components/layout/AppShell";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { toast } from "@/components/ui/toast";
+import { AutosaveIndicator } from "@/components/retailer-visits/AutosaveIndicator";
+import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialog";
+import { GpsActionPanel } from "@/components/retailer-visits/GpsActionPanel";
+import { SectionCard } from "@/components/retailer-visits/SectionCard";
+import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
+import { SubmitVisitDialog } from "@/components/retailer-visits/SubmitVisitDialog";
+import { VisitAuditDrawer } from "@/components/retailer-visits/VisitAuditDrawer";
+import { useVisitAutosave } from "@/components/retailer-visits/useVisitAutosave";
+import { AttachmentsSection } from "@/components/retailer-visits/sections/AttachmentsSection";
+import { CompetitorObservationSection } from "@/components/retailer-visits/sections/CompetitorObservationSection";
+import { DoctorReferenceSection } from "@/components/retailer-visits/sections/DoctorReferenceSection";
+import { PrescriptionObservationSection } from "@/components/retailer-visits/sections/PrescriptionObservationSection";
+import { ProductObservationSection } from "@/components/retailer-visits/sections/ProductObservationSection";
+import { VisitContextSection } from "@/components/retailer-visits/sections/VisitContextSection";
+import { VisitOutcomeSection } from "@/components/retailer-visits/sections/VisitOutcomeSection";
+import { cancelVisit, fetchRetailerVisit, startVisit, submitVisit } from "@/lib/retailerVisitApi";
+import { fetchDefaultVisitTemplate } from "@/lib/visitTemplateApi";
+import { useBeat, useRetailer, useTerritory, useUserById } from "@/lib/visitMasterOptions";
+import { computeReadOnly, computeSubmissionRequirements, orderedSections, roleCanSeeAction, shouldAutoStart } from "@/lib/visitTemplateConfig";
+import { useAuthStore } from "@/stores/authStore";
+import type { RetailerVisitDetail } from "@/types/retailerVisit";
+
+const ADMIN_ROLES = new Set(["admin", "super_admin"]);
+
+function ConfigurationErrorState() {
+  return (
+    <AppShell>
+      <Card className="mx-auto max-w-lg p-8 text-center">
+        <h2 className="text-lg font-black text-brand-900">No active Visit Template configured</h2>
+        <p className="mt-2 text-sm text-slate-500">
+          An administrator needs to configure and activate a default Visit Template before Retailer Visits can be created or opened. Please contact your administrator.
+        </p>
+        <Link href="/retailer-visits" className="mt-4 inline-block">
+          <Button variant="secondary">
+            <ArrowLeft size={16} /> Back to Retailer Visits
+          </Button>
+        </Link>
+      </Card>
+    </AppShell>
+  );
+}
+
+export function VisitWorkspace({ visitId }: { visitId: string }) {
+  const qc = useQueryClient();
+  const user = useAuthStore((state) => state.user);
+  const [auditOpen, setAuditOpen] = useState(false);
+  const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
+  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+
+  const visitQuery = useQuery({ queryKey: ["retailer-visit", visitId], queryFn: () => fetchRetailerVisit(visitId) });
+  const templateQuery = useQuery({ queryKey: ["default-visit-template"], queryFn: fetchDefaultVisitTemplate });
+
+  const visit = visitQuery.data;
+  const template = templateQuery.data;
+
+  const retailer = useRetailer(visit?.retailer_id);
+  const territory = useTerritory(visit?.territory_id);
+  const beat = useBeat(visit?.beat_id ?? undefined);
+  const mrUser = useUserById(visit?.mr_user_id);
+
+  const isOwner = Boolean(user && visit && user.id === visit.mr_user_id);
+  const isAdmin = Boolean(user && ADMIN_ROLES.has(user.role));
+  const statusLocksEdit = visit ? visit.status === "submitted" || visit.status === "cancelled" : true;
+  const backendAllowsEdit = isAdmin || isOwner; // Managers default to read-only for other users' visits (Phase 5 scope item 11).
+  const readOnly = computeReadOnly({ statusLocksEdit, backendAllowsEdit, roleAllowsEdit: roleCanSeeAction(template?.role_visibility, "edit", user?.role) });
+  const canSubmit = !statusLocksEdit && backendAllowsEdit && roleCanSeeAction(template?.role_visibility, "submit", user?.role);
+  const canCancel = !statusLocksEdit && backendAllowsEdit && Boolean(template?.allow_cancel) && roleCanSeeAction(template?.role_visibility, "cancel", user?.role);
+
+  function handleVisitUpdated(updated: RetailerVisitDetail) {
+    qc.setQueryData(["retailer-visit", visitId], updated);
+  }
+
+  const autosave = useVisitAutosave(visit ?? ({} as RetailerVisitDetail), readOnly || !visit, handleVisitUpdated);
+
+  const startMutation = useMutation({
+    mutationFn: () => startVisit(visitId),
+    onSuccess: (updated) => {
+      handleVisitUpdated(updated);
+      toast({ title: "Visit started", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not start visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
+  const submitMutation = useMutation({
+    mutationFn: () => submitVisit(visitId),
+    onSuccess: (updated) => {
+      handleVisitUpdated(updated);
+      setSubmitDialogOpen(false);
+      toast({ title: "Visit submitted", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not submit visit", description: error instanceof Error ? error.message : "Please resolve the issues and try again.", tone: "error" }),
+  });
+
+  const cancelMutation = useMutation({
+    mutationFn: (reason: string) => cancelVisit(visitId, reason),
+    onSuccess: (updated) => {
+      handleVisitUpdated(updated);
+      setCancelDialogOpen(false);
+      toast({ title: "Visit cancelled", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not cancel visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
+  function handleCheckInSuccess(updated: RetailerVisitDetail) {
+    handleVisitUpdated(updated);
+    if (template && shouldAutoStart(template, updated.status)) {
+      startMutation.mutate();
+    }
+  }
+
+  const requirements = useMemo(() => (template && visit ? computeSubmissionRequirements(template, visit) : []), [template, visit]);
+
+  if (visitQuery.isLoading || templateQuery.isLoading) {
+    return (
+      <AppShell>
+        <div className="space-y-3">
+          <div className="skeleton h-24 w-full rounded-2xl" />
+          <div className="skeleton h-64 w-full rounded-2xl" />
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (visitQuery.isError || !visit) {
+    return (
+      <AppShell>
+        <Card className="mx-auto max-w-lg p-8 text-center">
+          <h2 className="text-lg font-black text-brand-900">Visit not found</h2>
+          <p className="mt-2 text-sm text-slate-500">This visit does not exist, or you do not have permission to view it.</p>
+          <Link href="/retailer-visits" className="mt-4 inline-block">
+            <Button variant="secondary">
+              <ArrowLeft size={16} /> Back to Retailer Visits
+            </Button>
+          </Link>
+        </Card>
+      </AppShell>
+    );
+  }
+
+  if (!template) return <ConfigurationErrorState />;
+
+  const sections = orderedSections(template);
+
+  return (
+    <AppShell>
+      <div className="space-y-4 pb-24">
+        <Card className="sticky top-16 z-10 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link href="/retailer-visits" className="text-slate-400 hover:text-brand-700" aria-label="Back to Retailer Visits">
+                  <ArrowLeft size={18} />
+                </Link>
+                <span className="font-black text-brand-900">{visit.visit_reference}</span>
+                <StatusBadge status={visit.status} />
+                {!readOnly && <AutosaveIndicator status={autosave.status} onRetry={autosave.retry} />}
+              </div>
+              <p className="mt-1 truncate text-sm text-slate-500">
+                {retailer.data?.name ?? "Retailer"} · {territory.data?.name ?? territory.data?.area ?? "Territory"} · {mrUser.data?.name ?? "MR"}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={() => setAuditOpen(true)}>
+                <History size={15} /> Audit
+              </Button>
+            </div>
+          </div>
+
+          {readOnly && (
+            <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs font-semibold text-slate-500">
+              {statusLocksEdit ? `This visit is ${visit.status} and is read-only.` : "You have read-only access to this visit."}
+            </p>
+          )}
+        </Card>
+
+        <nav className="flex flex-wrap gap-2" aria-label="Visit sections">
+          {sections.map((section) => (
+            <a key={section.id} href={`#visit-section-${section.section_key}`} className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm hover:text-brand-700">
+              {section.label}
+            </a>
+          ))}
+        </nav>
+
+        <Card className="space-y-4 p-4">
+          <p className="text-xs font-black uppercase tracking-wide text-slate-400">Location</p>
+          <GpsActionPanel mode="check-in" visit={visit} template={template} readOnly={readOnly} onSuccess={handleCheckInSuccess} />
+          {visit.check_in_at && <GpsActionPanel mode="check-out" visit={visit} template={template} readOnly={readOnly} onSuccess={handleVisitUpdated} />}
+          {visit.status === "checked_in" && !template.auto_start_after_checkin && !readOnly && (
+            <Button type="button" onClick={() => startMutation.mutate()} disabled={startMutation.isPending}>
+              {startMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : <PlayCircle size={16} />} Start Visit
+            </Button>
+          )}
+        </Card>
+
+        {sections.map((section) => {
+          switch (section.section_key) {
+            case "visit_context":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <VisitContextSection
+                    visit={visit}
+                    section={section}
+                    retailerName={retailer.data?.name ?? "Retailer"}
+                    territoryName={territory.data?.name ?? territory.data?.area ?? "Territory"}
+                    beatName={beat.data?.name ?? null}
+                    mrName={mrUser.data?.name ?? "MR"}
+                    readOnly={readOnly}
+                    draft={autosave.draft}
+                    setField={autosave.setField}
+                    setCustomValue={autosave.setCustomValue}
+                  />
+                </SectionCard>
+              );
+            case "product_observation":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <ProductObservationSection visit={visit} section={section} activeProducts={template.active_products} readOnly={readOnly} />
+                </SectionCard>
+              );
+            case "competitor_observation":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <CompetitorObservationSection visit={visit} section={section} readOnly={readOnly} />
+                </SectionCard>
+              );
+            case "doctor_references":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <DoctorReferenceSection visit={visit} section={section} readOnly={readOnly} />
+                </SectionCard>
+              );
+            case "prescription_observation":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <PrescriptionObservationSection visit={visit} section={section} readOnly={readOnly} />
+                </SectionCard>
+              );
+            case "visit_outcome":
+              return (
+                <SectionCard key={section.id} section={section}>
+                  <VisitOutcomeSection section={section} readOnly={readOnly} draft={autosave.draft} setField={autosave.setField} setCustomValue={autosave.setCustomValue} />
+                </SectionCard>
+              );
+            case "attachments":
+              return template.attachments_enabled ? (
+                <SectionCard key={section.id} section={section}>
+                  <AttachmentsSection template={template} />
+                </SectionCard>
+              ) : null;
+            default:
+              return null;
+          }
+        })}
+      </div>
+
+      {(canSubmit || canCancel) && (
+        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur lg:pl-72">
+          <div className="mx-auto flex max-w-5xl flex-wrap justify-end gap-2">
+            {canCancel && (
+              <Button type="button" variant="secondary" onClick={() => setCancelDialogOpen(true)}>
+                <XCircle size={16} /> Cancel Visit
+              </Button>
+            )}
+            {canSubmit && (
+              <Button type="button" onClick={() => setSubmitDialogOpen(true)}>
+                <Send size={16} /> Submit Visit
+              </Button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <SubmitVisitDialog open={submitDialogOpen} requirements={requirements} submitting={submitMutation.isPending} onCancel={() => setSubmitDialogOpen(false)} onConfirm={() => submitMutation.mutate()} />
+      <CancelVisitDialog open={cancelDialogOpen} submitting={cancelMutation.isPending} onCancel={() => setCancelDialogOpen(false)} onConfirm={(reason) => cancelMutation.mutate(reason)} />
+      <VisitAuditDrawer visitId={visitId} open={auditOpen} onClose={() => setAuditOpen(false)} />
+    </AppShell>
+  );
+}

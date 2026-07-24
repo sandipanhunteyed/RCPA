@@ -1,4 +1,4 @@
-﻿import type { MasterImportMetadata, MasterImportResult, Page } from "@/types/master";
+import type { MasterImportMetadata, MasterImportResult, Page } from "@/types/master";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api";
 
@@ -79,6 +79,31 @@ export async function downloadExport(format: "csv" | "xlsx", filters: Record<str
 export async function downloadSurveyEntriesAdminExport(format: "csv" | "xlsx", filters: Record<string, string | undefined> = {}) {
   const query = new URLSearchParams(filters as Record<string, string>);
   return downloadBinary(`/exports/survey-entries-admin.${format}?${query}`, `survey-entries-admin.${format}`);
+}
+
+export async function downloadSurveyWorkbookSample() {
+  return downloadBinary("/exports/survey-entries.sample.xlsx", "rcpa-import-sample.xlsx");
+}
+
+export async function uploadSurveyWorkbook(file: File) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return api<{
+    products_processed?: number;
+    total_rows_processed?: number;
+    rows_imported?: number;
+    rows_skipped?: number;
+    created?: number;
+    updated?: number;
+    skipped?: number;
+    failed?: number;
+    errors: { sheet?: string | null; row?: number | null; field?: string | null; error: string }[];
+  }>("/exports/survey-entries.import.xlsx", { method: "POST", body: formData });
+}
+
+export async function downloadSurveyWorkbookExport(filters: Record<string, string | undefined> = {}) {
+  const query = new URLSearchParams(filters as Record<string, string>);
+  return downloadBinary(`/exports/survey-entries.xlsx?${query}`, "rcpa-survey-entries.xlsx");
 }
 
 export async function downloadMasterFile(master: string, kind: "sample" | "export") {

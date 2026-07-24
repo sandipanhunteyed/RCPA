@@ -4,6 +4,7 @@ import math
 import uuid
 from collections.abc import Iterable
 from datetime import date, datetime, time
+from decimal import Decimal
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -128,6 +129,18 @@ def _sanitize_value(value: Any, *, hide_personal: bool = False, key_hint: str | 
         return {key: _sanitize_value(val, hide_personal=hide_personal, key_hint=key) for key, val in value.items() if not _is_secret_key(key)}
     if isinstance(value, list):
         return [_sanitize_value(item, hide_personal=hide_personal, key_hint=key_hint) for item in value]
+    if isinstance(value, tuple):
+        return [_sanitize_value(item, hide_personal=hide_personal, key_hint=key_hint) for item in value]
+    if isinstance(value, set):
+        return [_sanitize_value(item, hide_personal=hide_personal, key_hint=key_hint) for item in sorted(value, key=lambda item: str(item))]
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    if isinstance(value, (datetime, date, time)):
+        return value.isoformat()
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, ZoneInfo):
+        return str(value)
     if key_hint and isinstance(value, str):
         lowered = key_hint.lower()
         if _is_secret_key(lowered):

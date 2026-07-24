@@ -41,7 +41,7 @@ export function masterTypeLabel(type: MasterRequestType) {
     retailer: "Retailer",
     hospital: "Hospital / Clinic",
     competitor: "Competitor",
-    territory: "Territory",
+    territory: "Territory / Area",
   }[type] ?? type;
 }
 
@@ -68,6 +68,27 @@ export function MasterRequestStatusBadge({ status }: { status: MasterRequestStat
 
 export function duplicateCount(request: Pick<MasterRequestSummary, "duplicate_snapshot">) {
   return request.duplicate_snapshot?.matches?.length ?? 0;
+}
+
+export function formatRequestValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") return String(value);
+  if (Array.isArray(value)) return value.map((item) => formatRequestValue(item)).join(", ");
+  if (typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    if (typeof record.display_value === "string" && record.display_value.trim()) {
+      const source = typeof record.source === "string" ? record.source : null;
+      const suffix = source === "master_request" ? "Pending approval" : source === "official_master" ? "Official" : "";
+      return suffix ? `${record.display_value} (${suffix})` : record.display_value;
+    }
+    for (const key of ["label", "name", "area", "code", "value"]) {
+      if (typeof record[key] === "string" && record[key]?.trim()) return String(record[key]);
+    }
+    return Object.entries(record)
+      .map(([key, item]) => `${key.replaceAll("_", " ")}: ${formatRequestValue(item)}`)
+      .join(", ");
+  }
+  return String(value);
 }
 
 export function DuplicateMatchList({ matches }: { matches: DuplicateMatch[] }) {
@@ -106,16 +127,15 @@ export function ValuesTable({ values }: { values: Array<{ field_key: string; fie
           </tr>
         </thead>
         <tbody>
-          {values.map((value) => (
-            <tr key={value.field_key} className="border-b border-slate-100/80 align-top">
-              <td className="py-3 pr-4 font-bold text-slate-700">{value.field_label || value.field_key}</td>
-              <td className="py-3 text-slate-600">
-                {value.value_json !== undefined && value.value_json !== null
-                  ? <pre className="whitespace-pre-wrap break-words text-xs">{JSON.stringify(value.value_json, null, 2)}</pre>
-                  : value.value_text || "-"}
-              </td>
-            </tr>
-          ))}
+          {values.map((value) => {
+            const rendered = value.value_json !== undefined && value.value_json !== null ? formatRequestValue(value.value_json) : value.value_text || "-";
+            return (
+              <tr key={value.field_key} className="border-b border-slate-100/80 align-top">
+                <td className="py-3 pr-4 font-bold text-slate-700">{value.field_label || value.field_key}</td>
+                <td className="py-3 text-slate-600">{rendered}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>
@@ -176,11 +196,11 @@ export function TimelineList({
             {links.map((link) => (
               <div key={link.id} className="text-sm text-slate-600">
                 <span className="font-bold text-slate-700">{link.link_type.replaceAll("_", " ")}</span>
-                {" · "}
+                {" ? "}
                 {link.target_entity_type}
                 {link.target_entity_id ? (
                   <>
-                    {" · "}
+                    {" ? "}
                     <Link className="text-brand-700 underline" href={link.target_entity_type === "survey_entry" ? `/admin/survey-entries` : "#"}>
                       {link.target_label || link.target_entity_id.slice(0, 8)}
                     </Link>

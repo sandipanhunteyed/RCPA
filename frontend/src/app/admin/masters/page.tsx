@@ -80,7 +80,7 @@ export default function MastersPage() {
       queryKey: ["master-lookups", master, source],
       queryFn: () => {
         const relation = getMasterRelationConfig(source);
-        return api(`${relation.endpoint}?size=500&is_active=true`);
+        return api(`${relation.endpoint}?size=200&is_active=true`);
       },
       enabled: relationSources.length > 0,
     })),
@@ -166,7 +166,6 @@ export default function MastersPage() {
         <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace.</p></div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
-          <Button variant="secondary" onClick={() => downloadMasterFile(master, "sample").then(() => toast({ title: "Sample downloaded", tone: "success" })).catch((error) => toast({ title: "Sample download failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Sample CSV</Button>
           <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
           <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
         </div>

@@ -6,6 +6,14 @@ backend/.env
 
 # Local PostgreSQL fallback
 .local_pg/
+.local-postgres/
+
+# Scratch/temp files
+tmp_*.log
+tmp_*.txt
+tmp_*.py
+tmp_*.xlsx
+*.patch
 
 # Python
 __pycache__/

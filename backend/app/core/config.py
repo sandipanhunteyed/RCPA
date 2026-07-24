@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     secret_key: str = "dev-secret"
     access_token_minutes: int = 60
     refresh_token_days: int = 14
-    backend_cors_origins: list[str] = ["http://localhost:3000"]
+    backend_cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
     notification_email_enabled: bool = False
     notification_push_enabled: bool = False
     notification_outbox_batch_size: int = 25

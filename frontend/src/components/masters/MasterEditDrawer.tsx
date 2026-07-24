@@ -63,6 +63,20 @@ function applyTerritorySnapshot(values: Record<string, string>, territory?: Mast
   return values;
 }
 
+function hasTerritorySnapshotChanges(current: Record<string, string>, next: Record<string, string>) {
+  const keys: Array<keyof Record<string, string>> = [
+    "pincode",
+    "area",
+    "city",
+    "district",
+    "state",
+    "zone_name",
+    "region_name",
+  ];
+
+  return keys.some((key) => (current[key] ?? "") !== (next[key] ?? ""));
+}
+
 function sectionGroups(fields: MasterFormField[]) {
   return fields.reduce<Record<string, MasterFormField[]>>((acc, field) => {
     acc[field.section] = [...(acc[field.section] ?? []), field];
@@ -102,7 +116,7 @@ export function MasterEditDrawer({
       queryKey: ["master-edit-relations", master, source, open ? "open" : "closed"],
       queryFn: () => {
         const relation = getMasterRelationConfig(source);
-        return api(`${relation.endpoint}?size=500&is_active=true`);
+        return api(`${relation.endpoint}?size=200&is_active=true`);
       },
       enabled: open && relationSources.length > 0,
       refetchOnMount: "always",
@@ -140,7 +154,10 @@ export function MasterEditDrawer({
     if (!territoryId) return;
     const territory = relationMaps.territories?.[territoryId];
     if (territory) {
-      setValues((current) => applyTerritorySnapshot(current, territory));
+      setValues((current) => {
+        const next = applyTerritorySnapshot(current, territory);
+        return hasTerritorySnapshotChanges(current, next) ? next : current;
+      });
     }
   }, [open, values.territory_id, relationMaps.territories]);
 
@@ -171,7 +188,10 @@ export function MasterEditDrawer({
         const options = result.options ?? [];
         setLookupOptions(options);
         if (options.length > 0) {
-          setValues((current) => applyTerritorySnapshot(current, undefined, options[0]));
+          setValues((current) => {
+            const next = applyTerritorySnapshot(current, undefined, options[0]);
+            return hasTerritorySnapshotChanges(current, next) ? next : current;
+          });
         }
       } catch (error) {
         setLookupOptions([]);
@@ -298,7 +318,19 @@ export function MasterEditDrawer({
                   {lookupOptions.length > 1 ? (
                     <div>
                       <label>Post office match</label>
-                      <select onChange={(event) => setValues((current) => applyTerritorySnapshot(current, undefined, lookupOptions[Number(event.target.value)]))} defaultValue="0">
+                      <select
+                        onChange={(event) =>
+                          setValues((current) => {
+                            const next = applyTerritorySnapshot(
+                              current,
+                              undefined,
+                              lookupOptions[Number(event.target.value)],
+                            );
+                            return hasTerritorySnapshotChanges(current, next) ? next : current;
+                          })
+                        }
+                        defaultValue="0"
+                      >
                         {lookupOptions.map((option, index) => <option key={`${option.area}-${option.pincode}-${index}`} value={index}>{[option.area, option.city].filter(Boolean).join(", ")} - {option.pincode}</option>)}
                       </select>
                     </div>

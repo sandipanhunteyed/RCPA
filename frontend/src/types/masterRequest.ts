@@ -1,4 +1,4 @@
-export type MasterRequestType = "doctor" | "retailer" | "hospital" | "competitor" | "territory";
+export type MasterRequestType = "doctor" | "retailer" | "hospital" | "competitor" | "territory" | "retailer_location_update" | "beat" | "practice_location";
 
 export type MasterRequestStatus =
   | "draft"
@@ -154,12 +154,48 @@ export type TerritoryRequestValues = {
   area?: string | null;
 };
 
+export type RetailerLocationUpdateRequestValues = {
+  retailer_id: string;
+  retailer_name?: string | null;
+  latitude: number;
+  longitude: number;
+  location_accuracy_meters?: number | null;
+  location_source: string;
+};
+
+export type BeatRequestValues = {
+  name: string;
+  territory_id: string;
+  code?: string | null;
+  description?: string | null;
+};
+
+export type PracticeLocationRequestValues = {
+  doctor_id: string;
+  location_type?: string | null;
+  clinic_name?: string | null;
+  hospital_id?: string | null;
+  retailer_id?: string | null;
+  address?: string | null;
+  territory_id?: string | null;
+  pincode?: string | null;
+  city?: string | null;
+  district?: string | null;
+  state?: string | null;
+  contact_number?: string | null;
+  appointment_required?: boolean | null;
+  consultation_fee?: string | number | null;
+};
+
 export type MasterRequestValuesByType = {
   doctor: DoctorRequestValues;
   retailer: RetailerRequestValues;
   hospital: HospitalRequestValues;
   competitor: CompetitorRequestValues;
   territory: TerritoryRequestValues;
+  retailer_location_update: RetailerLocationUpdateRequestValues;
+  beat: BeatRequestValues;
+  practice_location: PracticeLocationRequestValues;
 };
 
 export type MasterRequestValues = MasterRequestValuesByType[MasterRequestType];

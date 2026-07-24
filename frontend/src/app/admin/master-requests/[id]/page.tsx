@@ -18,12 +18,14 @@ import { CommentsList, DuplicateMatchList, formatDateTime, MasterRequestStatusBa
 import type { MasterRecord, Page } from "@/types/master";
 import type { MasterRequestType } from "@/types/masterRequest";
 
-const mergeSearchEndpoints: Record<MasterRequestType, string> = {
+const mergeSearchEndpoints: Partial<Record<MasterRequestType, string>> = {
   doctor: "/doctors",
   retailer: "/retailers",
   hospital: "/hospitals",
   competitor: "/competitors",
   territory: "/territories",
+  beat: "/beats",
+  practice_location: "/doctor-practice-locations",
 };
 
 function formatMasterLabel(type: MasterRequestType, item: MasterRecord) {
@@ -38,6 +40,10 @@ function formatMasterLabel(type: MasterRequestType, item: MasterRecord) {
       return [item.name, item.product_name || item.product, item.brand].filter(Boolean).join(" - ");
     case "territory":
       return [item.name, item.area, item.city, item.pincode].filter(Boolean).join(" - ");
+    case "beat":
+      return [item.name, item.code].filter(Boolean).join(" - ");
+    case "practice_location":
+      return [item.clinic_name, item.location_type, item.city].filter(Boolean).join(" - ");
     default:
       return item.name;
   }
@@ -71,11 +77,13 @@ export default function MasterRequestDetailPage() {
 
   const request = detail.data;
 
+  const canMergeThisType = Boolean(request && mergeSearchEndpoints[request.master_type]);
+
   const mergeTargets = useQuery({
     queryKey: ["master-request-merge-targets", request?.master_type, mergeSearch],
-    enabled: !!request && canMerge,
+    enabled: !!request && canMerge && canMergeThisType,
     queryFn: async () => {
-      const endpoint = mergeSearchEndpoints[request!.master_type];
+      const endpoint = mergeSearchEndpoints[request!.master_type]!;
       const response = await api<Page<MasterRecord>>(pageUrl(endpoint, { size: 50, is_active: true, search: mergeSearch || undefined }));
       return normalizeApiList<MasterRecord>(response);
     },
@@ -288,6 +296,7 @@ export default function MasterRequestDetailPage() {
                       </Button>
                     </div>
 
+                    {canMergeThisType ? (
                     <div className="border-t border-slate-100 pt-5">
                       <h4 className="font-black text-brand-900">Merge</h4>
                       <p className="mt-1 text-sm text-slate-500">Link this request to an existing official master instead of creating a duplicate.</p>
@@ -306,6 +315,7 @@ export default function MasterRequestDetailPage() {
                         {mergeMutation.isPending ? "Merging..." : "Merge"}
                       </Button>
                     </div>
+                    ) : null}
 
                     <div className="border-t border-slate-100 pt-5">
                       <h4 className="font-black text-brand-900">Return</h4>

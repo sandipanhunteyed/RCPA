@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CompetitorObservationSection } from "@/components/retailer-visits/sections/CompetitorObservationSection";
 import { makeSection, makeVisit } from "@/test/fixtures";
@@ -15,6 +15,22 @@ vi.mock("@/lib/visitMasterOptions", () => ({
   useCompetitors: () => ({ data: [{ id: "comp-1", name: "Rival Brand X" }] }),
   useProducts: () => ({ data: [{ id: "prod-1", name: "Our Product" }] }),
   useCompanies: () => ({ data: [{ id: "company-2", name: "Rival Pharma Co" }] }),
+  useTerritories: () => ({ data: [] }),
+  useHospitals: () => ({ data: [] }),
+}));
+
+const duplicateCheckMock = vi.fn().mockResolvedValue({ matches: [] });
+const createRequestMock = vi.fn().mockResolvedValue({ id: "req-1", requested_name: "New Rival" });
+const submitRequestMock = vi.fn().mockResolvedValue({
+  message: "Master request submitted",
+  request: { id: "req-1", requested_name: "New Rival", master_type: "competitor", status: "submitted", created_master_id: null },
+});
+
+vi.mock("@/lib/masterRequestsApi", () => ({
+  listMyMasterRequests: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 20 }),
+  createMasterRequest: (...args: unknown[]) => createRequestMock(...args),
+  duplicateCheckMasterRequest: (...args: unknown[]) => duplicateCheckMock(...args),
+  submitMasterRequest: (...args: unknown[]) => submitRequestMock(...args),
 }));
 
 describe("CompetitorObservationSection", () => {
@@ -38,10 +54,25 @@ describe("CompetitorObservationSection", () => {
     expect(createMock).toHaveBeenCalledWith("visit-1", expect.objectContaining({ competitor_product_id: "comp-1" }));
   });
 
-  it("shows the Phase 6 messaging instead of a live master-request button", () => {
+  it("requesting a new competitor submits the master request and adds a pending row using the requested name as brand_name", async () => {
     const visit = makeVisit({ competitors: [] });
     const section = makeSection({ section_key: "competitor_observation", fields: [] });
     renderWithClient(<CompetitorObservationSection visit={visit} section={section} readOnly={false} />);
-    expect(screen.getByText(/phase 6/i)).toBeInTheDocument();
+
+    await userEvent.type(screen.getByLabelText(/manual brand name/i), "New Rival");
+    await userEvent.click(screen.getByRole("button", { name: /request new/i }));
+
+    const dialogNameInput = await screen.findByPlaceholderText("Competitor Name");
+    expect(dialogNameInput).toHaveValue("New Rival");
+    await userEvent.click(screen.getByRole("button", { name: /submit request/i }));
+
+    await waitFor(() => expect(screen.queryByPlaceholderText("Competitor Name")).not.toBeInTheDocument());
+    expect(duplicateCheckMock).toHaveBeenCalled();
+    expect(createRequestMock).toHaveBeenCalled();
+    expect(submitRequestMock).toHaveBeenCalledWith("req-1");
+    expect(createMock).toHaveBeenCalledWith(
+      "visit-1",
+      expect.objectContaining({ brand_name: "New Rival", custom_values: { pending_competitor_request_id: "req-1" } })
+    );
   });
 });

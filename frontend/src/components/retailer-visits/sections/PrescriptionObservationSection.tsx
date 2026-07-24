@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
+import { DoctorPicker } from "@/components/retailer-visits/DoctorPicker";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
+import { PracticeLocationPicker } from "@/components/retailer-visits/PracticeLocationPicker";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
 import { prescriptionRowApi } from "@/lib/retailerVisitApi";
-import { useCompetitors, useDoctorPracticeLocations, useDoctors, useProducts } from "@/lib/visitMasterOptions";
+import { useCompetitors, useDoctors, useProducts } from "@/lib/visitMasterOptions";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
 import type { ConfidenceLevel, PeriodType, RetailerVisitDetail, RetailerVisitPrescription } from "@/types/retailerVisit";
 import type { VisitTemplateSection } from "@/types/visitTemplate";
@@ -78,7 +80,6 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
   const [count, setCount] = useState("");
   const [period, setPeriod] = useState<PeriodType>("weekly");
   const [confidence, setConfidence] = useState<ConfidenceLevel | "">("");
-  const locations = useDoctorPracticeLocations(doctorId || undefined);
 
   useEffect(() => setLocationId(""), [doctorId]);
 
@@ -124,25 +125,11 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block text-sm" htmlFor="rx-doctor">
               <span className="text-xs text-slate-500">Doctor</span>
-              <select id="rx-doctor" value={doctorId} onChange={(event) => setDoctorId(event.target.value)}>
-                <option value="">Select doctor...</option>
-                {doctors.data?.map((doctor) => (
-                  <option key={doctor.id} value={doctor.id}>
-                    {doctor.name}
-                  </option>
-                ))}
-              </select>
+              <DoctorPicker id="rx-doctor" value={doctorId} onChange={setDoctorId} />
             </label>
             <label className="block text-sm" htmlFor="rx-location">
               <span className="text-xs text-slate-500">Practice location</span>
-              <select id="rx-location" value={locationId} onChange={(event) => setLocationId(event.target.value)} disabled={!doctorId}>
-                <option value="">{doctorId ? "Optional" : "Select a doctor first"}</option>
-                {locations.data?.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {String(location.clinic_name ?? location.location_type ?? "Practice location")}
-                  </option>
-                ))}
-              </select>
+              <PracticeLocationPicker id="rx-location" doctorId={doctorId} value={locationId} onChange={setLocationId} />
             </label>
             <label className="block text-sm" htmlFor="rx-product">
               <span className="text-xs text-slate-500">Company product</span>

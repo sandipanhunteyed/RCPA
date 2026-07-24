@@ -11,11 +11,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.security import utcnow
+from app.models.beat import Beat
+from app.models.doctor_practice import DoctorPracticeLocation
 from app.models.master import Competitor, Doctor, Hospital, Product, Retailer, Territory
 from app.models.master_request import MasterRequest, MasterRequestComment, MasterRequestLink, MasterRequestStatus, MasterRequestType, MasterRequestValue
 from app.models.survey import SurveyEntry, SurveyEntryValue
 from app.models.user import Company, Role, RoleCode, User
 from app.repositories.master_requests import master_request_repo
+from app.schemas.beat import BeatCreate
+from app.schemas.doctor_practice import DoctorPracticeLocationCreate
 from app.schemas.master import CompetitorCreate, DoctorCreate, HospitalCreate, RetailerCreate, TerritoryCreate
 from app.schemas.master_request import (
     DuplicateMatchRead,
@@ -77,6 +81,23 @@ MASTER_VALUE_ORDER = {
     MasterRequestType.COMPETITOR: ["name", "product_id", "brand", "company_master_id", "competitor_code", "pack", "strength", "category", "mrp", "ptr", "pts"],
     MasterRequestType.TERRITORY: ["name", "area", "pincode", "zone_id", "region_id", "beat", "city", "district", "state"],
     MasterRequestType.RETAILER_LOCATION_UPDATE: ["retailer_id", "retailer_name", "latitude", "longitude", "location_accuracy_meters", "location_source"],
+    MasterRequestType.BEAT: ["name", "territory_id", "code", "description"],
+    MasterRequestType.PRACTICE_LOCATION: [
+        "doctor_id",
+        "location_type",
+        "clinic_name",
+        "hospital_id",
+        "retailer_id",
+        "address",
+        "territory_id",
+        "pincode",
+        "city",
+        "district",
+        "state",
+        "contact_number",
+        "appointment_required",
+        "consultation_fee",
+    ],
 }
 
 DISPLAY_LABELS = {
@@ -124,6 +145,14 @@ DISPLAY_LABELS = {
     "longitude": "Longitude",
     "location_accuracy_meters": "GPS Accuracy (meters)",
     "location_source": "Location Source",
+    "code": "Code",
+    "description": "Description",
+    "doctor_id": "Doctor",
+    "location_type": "Location Type",
+    "clinic_name": "Clinic / Location Name",
+    "contact_number": "Contact Number",
+    "appointment_required": "Appointment Required",
+    "consultation_fee": "Consultation Fee",
 }
 
 
@@ -256,8 +285,10 @@ async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestTyp
                 normalized[field] = normalize_pincode(raw) if raw not in (None, "") else None
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
-        elif field in {"mrp", "ptr", "pts"}:
+        elif field in {"mrp", "ptr", "pts", "consultation_fee"}:
             normalized[field] = _decimal(raw)
+        elif field == "appointment_required":
+            normalized[field] = bool(raw) if raw not in (None, "") else False
         elif field == "latitude":
             try:
                 normalized[field] = geo_service.validate_latitude(raw) if raw not in (None, "") else None
@@ -297,6 +328,10 @@ async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestTyp
             raise HTTPException(422, "latitude and longitude are required")
         if not normalized.get("location_source"):
             raise HTTPException(422, "location_source is required")
+    if master_type == MasterRequestType.BEAT and not normalized.get("name"):
+        raise HTTPException(422, "Beat name is required")
+    if master_type == MasterRequestType.PRACTICE_LOCATION and not normalized.get("doctor_id"):
+        raise HTTPException(422, "doctor_id is required")
     return normalized
 
 
@@ -353,6 +388,28 @@ async def _validate_relation_inputs(db: AsyncSession, company_id: uuid.UUID, mas
             raise HTTPException(404, "Retailer not found for this company")
         resolved["retailer_id"] = retailer.id
         resolved["retailer_name"] = retailer.name
+    elif master_type == MasterRequestType.BEAT:
+        territory = await _resolve_linked_row(db, Territory, company_id, normalized.get("territory_id"), code_field="name")
+        if not territory:
+            raise HTTPException(422, "A valid territory is required for a beat request")
+        resolved["territory_id"] = territory.id
+    elif master_type == MasterRequestType.PRACTICE_LOCATION:
+        doctor = await _resolve_linked_row(db, Doctor, company_id, normalized.get("doctor_id"))
+        if not doctor:
+            raise HTTPException(404, "Doctor not found for this company")
+        resolved["doctor_id"] = doctor.id
+        hospital = await _resolve_linked_row(db, Hospital, company_id, normalized.get("hospital_id"), code_field="hospital_code")
+        if normalized.get("hospital_id") and not hospital:
+            raise HTTPException(422, "Invalid hospital")
+        resolved["hospital_id"] = hospital.id if hospital else None
+        retailer = await _resolve_linked_row(db, Retailer, company_id, normalized.get("retailer_id"))
+        if normalized.get("retailer_id") and not retailer:
+            raise HTTPException(422, "Invalid retailer")
+        resolved["retailer_id"] = retailer.id if retailer else None
+        territory = await _resolve_linked_row(db, Territory, company_id, normalized.get("territory_id"), code_field="name")
+        if normalized.get("territory_id") and not territory:
+            raise HTTPException(422, "Invalid territory")
+        resolved["territory_id"] = territory.id if territory else None
     return resolved
 
 
@@ -361,6 +418,8 @@ def _requested_name(master_type: MasterRequestType, values: dict[str, Any]) -> s
         return _string(values.get("name")) or _string(values.get("area")) or "Untitled territory request"
     if master_type == MasterRequestType.RETAILER_LOCATION_UPDATE:
         return f"Location update: {_string(values.get('retailer_name')) or 'Retailer'}"
+    if master_type == MasterRequestType.PRACTICE_LOCATION:
+        return _string(values.get("clinic_name")) or f"Practice location ({_string(values.get('location_type')) or 'clinic'})"
     return _string(values.get("name")) or "Untitled request"
 
 
@@ -641,6 +700,40 @@ async def _official_duplicates(db: AsyncSession, *, company_id: uuid.UUID, maste
             stmt = stmt.where(Territory.area.ilike(values["area"]))
         rows = list((await db.scalars(stmt)).all())
         matches.extend([DuplicateMatchRead(source="official_master", entity_type="territory", entity_id=row.id, label=row.name, reason="Matching pincode and area", score=90) for row in rows])
+    elif master_type == MasterRequestType.BEAT:
+        if values.get("name") and values.get("territory_id"):
+            rows = list(
+                (
+                    await db.scalars(
+                        select(Beat).where(Beat.company_id == company_id, Beat.territory_id == values["territory_id"], Beat.is_deleted.is_(False))
+                    )
+                ).all()
+            )
+            target = normalize_name(values["name"])
+            matches.extend(
+                DuplicateMatchRead(source="official_master", entity_type="beat", entity_id=row.id, label=row.name, reason="Matching name within territory", score=90)
+                for row in rows
+                if normalize_name(row.name) == target
+            )
+    elif master_type == MasterRequestType.PRACTICE_LOCATION:
+        if values.get("doctor_id") and values.get("clinic_name"):
+            rows = list(
+                (
+                    await db.scalars(
+                        select(DoctorPracticeLocation).where(
+                            DoctorPracticeLocation.company_id == company_id,
+                            DoctorPracticeLocation.doctor_id == values["doctor_id"],
+                            DoctorPracticeLocation.is_deleted.is_(False),
+                        )
+                    )
+                ).all()
+            )
+            target = normalize_name(values["clinic_name"])
+            matches.extend(
+                DuplicateMatchRead(source="official_master", entity_type="practice_location", entity_id=row.id, label=row.clinic_name or "Practice location", reason="Matching location name for this doctor", score=90)
+                for row in rows
+                if row.clinic_name and normalize_name(row.clinic_name) == target
+            )
     unique: dict[tuple[str, uuid.UUID | None, str], DuplicateMatchRead] = {}
     for match in matches:
         unique[(match.entity_type, match.entity_id, match.reason)] = match
@@ -673,6 +766,10 @@ async def _pending_duplicates(
             matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request competitor", score=85))
         elif master_type == MasterRequestType.TERRITORY and values.get("pincode") and row_values.get("pincode") == values.get("pincode") and normalize_name(row_values.get("area")) == normalize_name(values.get("area")):
             matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request territory", score=85))
+        elif master_type == MasterRequestType.BEAT and values.get("territory_id") and row_values.get("territory_id") == str(values.get("territory_id")):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request beat in this territory", score=85))
+        elif master_type == MasterRequestType.PRACTICE_LOCATION and values.get("doctor_id") and str(row_values.get("doctor_id")) == str(values.get("doctor_id")):
+            matches.append(DuplicateMatchRead(source="pending_request", entity_type="master_request", entity_id=row.id, label=row.requested_name, reason="Matching pending request for this doctor", score=80))
     return matches
 
 
@@ -1134,10 +1231,20 @@ async def _create_official_master(
         db.add(retailer)
         await db.flush()
         return MasterRequestType.RETAILER.value, retailer.id, retailer.name
+    elif master_type == MasterRequestType.BEAT:
+        validated = BeatCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        row = Beat(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.PRACTICE_LOCATION:
+        validated = DoctorPracticeLocationCreate(**values)
+        payload = validated.model_dump(exclude_none=True)
+        row = DoctorPracticeLocation(company_id=company_id, **payload)
     else:
         raise HTTPException(422, "Unsupported master type")
     db.add(row)
     await db.flush()
+    if master_type == MasterRequestType.PRACTICE_LOCATION:
+        return master_type.value, row.id, getattr(row, "clinic_name", None) or f"Practice location ({row.location_type})"
     return master_type.value, row.id, getattr(row, "name", getattr(row, "area", str(row.id)))
 
 
@@ -1194,6 +1301,8 @@ async def merge_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID,
         MasterRequestType.HOSPITAL: Hospital,
         MasterRequestType.COMPETITOR: Competitor,
         MasterRequestType.TERRITORY: Territory,
+        MasterRequestType.BEAT: Beat,
+        MasterRequestType.PRACTICE_LOCATION: DoctorPracticeLocation,
     }
     model = model_map[MasterRequestType(row.master_type)]
     target = await db.get(model, data.existing_master_id)

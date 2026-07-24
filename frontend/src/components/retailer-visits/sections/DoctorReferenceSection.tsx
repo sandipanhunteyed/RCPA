@@ -4,10 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
+import { DoctorPicker } from "@/components/retailer-visits/DoctorPicker";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
+import { PracticeLocationPicker } from "@/components/retailer-visits/PracticeLocationPicker";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
 import { doctorReferenceRowApi } from "@/lib/retailerVisitApi";
-import { useDoctorPracticeLocations, useDoctors } from "@/lib/visitMasterOptions";
+import { useDoctors } from "@/lib/visitMasterOptions";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
 import type { RetailerVisitDetail, RetailerVisitDoctorReference } from "@/types/retailerVisit";
 import type { VisitTemplateSection } from "@/types/visitTemplate";
@@ -61,7 +63,6 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
   const doctors = useDoctors();
   const [newDoctorId, setNewDoctorId] = useState("");
   const [newLocationId, setNewLocationId] = useState("");
-  const newDoctorLocations = useDoctorPracticeLocations(newDoctorId || undefined);
 
   useEffect(() => {
     setNewLocationId(""); // reset practice location whenever the doctor changes
@@ -95,31 +96,14 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
       {!readOnly && (
         <div className="rounded-xl border border-dashed border-slate-300 p-3">
           <p className="mb-2 text-xs font-black uppercase tracking-wide text-slate-500">Add doctor reference</p>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             <label className="block text-sm" htmlFor="doctor-select">
               <span className="text-xs text-slate-500">Doctor</span>
-              <select id="doctor-select" value={newDoctorId} onChange={(event) => setNewDoctorId(event.target.value)}>
-                <option value="">Select doctor...</option>
-                {doctors.data?.map((doctor) => (
-                  <option key={doctor.id} value={doctor.id}>
-                    {doctor.name}
-                  </option>
-                ))}
-              </select>
+              <DoctorPicker id="doctor-select" value={newDoctorId} onChange={setNewDoctorId} />
             </label>
             <label className="block text-sm" htmlFor="practice-location-select">
               <span className="text-xs text-slate-500">Practice location</span>
-              <select id="practice-location-select" value={newLocationId} onChange={(event) => setNewLocationId(event.target.value)} disabled={!newDoctorId}>
-                <option value="">{newDoctorId ? "Select practice location..." : "Select a doctor first"}</option>
-                {newDoctorLocations.data?.map((location) => (
-                  <option key={location.id} value={location.id}>
-                    {String(location.clinic_name ?? location.location_type ?? "Practice location")}
-                  </option>
-                ))}
-              </select>
-              {newDoctorId && !newDoctorLocations.isLoading && !newDoctorLocations.data?.length && (
-                <span className="mt-1 block text-xs text-slate-400">This doctor has no practice locations on file yet. You may still add the reference without one.</span>
-              )}
+              <PracticeLocationPicker id="practice-location-select" doctorId={newDoctorId} value={newLocationId} onChange={setNewLocationId} />
             </label>
           </div>
           <Button type="button" variant="secondary" className="mt-2" disabled={!newDoctorId || create.isPending} onClick={handleAdd}>

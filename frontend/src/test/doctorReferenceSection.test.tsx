@@ -24,6 +24,15 @@ vi.mock("@/lib/visitMasterOptions", () => ({
     ],
   }),
   useDoctorPracticeLocations: (doctorId?: string) => ({ data: doctorId ? locationsByDoctor[doctorId] ?? [] : [], isLoading: false }),
+  useTerritories: () => ({ data: [] }),
+  useHospitals: () => ({ data: [] }),
+}));
+
+vi.mock("@/lib/masterRequestsApi", () => ({
+  listMyMasterRequests: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 20 }),
+  createMasterRequest: vi.fn(),
+  duplicateCheckMasterRequest: vi.fn(),
+  submitMasterRequest: vi.fn(),
 }));
 
 describe("DoctorReferenceSection", () => {

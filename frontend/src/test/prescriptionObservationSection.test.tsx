@@ -16,6 +16,15 @@ vi.mock("@/lib/visitMasterOptions", () => ({
   useProducts: () => ({ data: [{ id: "prod-1", name: "Absovit LC" }] }),
   useCompetitors: () => ({ data: [{ id: "comp-1", name: "Rival Brand" }] }),
   useDoctorPracticeLocations: () => ({ data: [], isLoading: false }),
+  useTerritories: () => ({ data: [] }),
+  useHospitals: () => ({ data: [] }),
+}));
+
+vi.mock("@/lib/masterRequestsApi", () => ({
+  listMyMasterRequests: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 20 }),
+  createMasterRequest: vi.fn(),
+  duplicateCheckMasterRequest: vi.fn(),
+  submitMasterRequest: vi.fn(),
 }));
 
 async function fillCommonFields() {

@@ -1,11 +1,15 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { toast } from "@/components/ui/toast";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
+import { MasterRequestCreateDialog, type MasterRequestDialogConfig } from "@/components/master-requests/MasterRequestCreateDialog";
+import { MasterRequestStatusBadge } from "@/components/master-requests/ui";
+import { useMyMasterRequests } from "@/lib/masterRequestPending";
 import { competitorRowApi } from "@/lib/retailerVisitApi";
 import { useCompanies, useCompetitors, useProducts } from "@/lib/visitMasterOptions";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
@@ -13,6 +17,7 @@ import type { RetailerVisitCompetitor, RetailerVisitDetail } from "@/types/retai
 import type { VisitTemplateSection } from "@/types/visitTemplate";
 
 const IDENTITY_KEYS = ["competitor_product_id", "brand_name", "mapped_product_id", "competitor_company_id"];
+const PENDING_REQUEST_KEY = "pending_competitor_request_id";
 
 function rowValues(row: RetailerVisitCompetitor): Record<string, unknown> {
   return {
@@ -35,6 +40,7 @@ function CompetitorRow({
   fields,
   readOnly,
   competitorName,
+  pendingRequest,
   update,
   remove,
 }: {
@@ -42,6 +48,7 @@ function CompetitorRow({
   fields: ReturnType<typeof effectiveFields>;
   readOnly: boolean;
   competitorName: string;
+  pendingRequest: ReturnType<typeof useMyMasterRequests>["items"][number] | undefined;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitCompetitor>>["update"];
   remove: ReturnType<typeof useChildRowMutations<RetailerVisitCompetitor>>["remove"];
 }) {
@@ -56,8 +63,25 @@ function CompetitorRow({
     update.mutate({ rowId: row.id, payload: { ...typed, custom_values: custom } });
   }
 
+  function handleReplaceWithOfficial() {
+    if (!pendingRequest?.created_master_id) return;
+    const { [PENDING_REQUEST_KEY]: _dropped, ...restCustomValues } = row.custom_values ?? {};
+    update.mutate({ rowId: row.id, payload: { competitor_product_id: pendingRequest.created_master_id, brand_name: null, custom_values: restCustomValues } });
+  }
+
   return (
     <ObservationRowShell title={competitorName} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)}>
+      {pendingRequest ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 sm:col-span-2">
+          <span className="text-xs font-bold text-slate-500">Master request:</span>
+          <MasterRequestStatusBadge status={pendingRequest.status} />
+          {pendingRequest.status === "approved" && pendingRequest.created_master_id && !row.competitor_product_id && !readOnly ? (
+            <Button type="button" variant="secondary" onClick={handleReplaceWithOfficial}>
+              Replace with official master
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {fields.map((field) => (
         <ConfiguredField key={field.id} field={field} value={draft[field.field_key]} onChange={(value) => setDraft((prev) => ({ ...prev, [field.field_key]: value }))} disabled={readOnly} />
       ))}
@@ -76,11 +100,19 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
   const [brandName, setBrandName] = useState("");
   const [mappedProductId, setMappedProductId] = useState("");
   const [competitorCompanyId, setCompetitorCompanyId] = useState("");
+  const [dialogConfig, setDialogConfig] = useState<MasterRequestDialogConfig | null>(null);
+  const myCompetitorRequests = useMyMasterRequests("competitor");
 
   const nameFor = (row: RetailerVisitCompetitor) => {
     if (row.brand_name) return row.brand_name;
     const found = competitors.data?.find((item) => item.id === row.competitor_product_id);
     return found?.name ?? "Competitor";
+  };
+
+  const pendingRequestFor = (row: RetailerVisitCompetitor) => {
+    const requestId = row.custom_values?.[PENDING_REQUEST_KEY];
+    if (!requestId) return undefined;
+    return myCompetitorRequests.items.find((item) => item.id === requestId);
   };
 
   function handleAdd() {
@@ -100,7 +132,7 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
   return (
     <div className="space-y-3">
       {visit.competitors.map((row) => (
-        <CompetitorRow key={row.id} row={row} fields={fields} readOnly={readOnly} competitorName={nameFor(row)} update={update} remove={remove} />
+        <CompetitorRow key={row.id} row={row} fields={fields} readOnly={readOnly} competitorName={nameFor(row)} pendingRequest={pendingRequestFor(row)} update={update} remove={remove} />
       ))}
       {!visit.competitors.length && <p className="text-sm text-slate-500">No competitor observations added yet.</p>}
 
@@ -121,7 +153,16 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
             </label>
             <label className="block text-sm" htmlFor="brand-name">
               <span className="text-xs text-slate-500">Or manual brand name</span>
-              <input id="brand-name" value={brandName} onChange={(event) => setBrandName(event.target.value)} placeholder="Brand name" />
+              <div className="flex items-center gap-2">
+                <input id="brand-name" className="flex-1" value={brandName} onChange={(event) => setBrandName(event.target.value)} placeholder="Brand name" />
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setDialogConfig({ masterType: "competitor", title: "Request New Competitor", initialName: brandName })}
+                >
+                  <UserPlus size={14} /> Request New
+                </Button>
+              </div>
             </label>
             <label className="block text-sm" htmlFor="mapped-product">
               <span className="text-xs text-slate-500">Mapped company product (optional)</span>
@@ -153,7 +194,17 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
         </div>
       )}
 
-      <p className="text-xs text-slate-400">New competitor master requests will be added in Phase 6.</p>
+      <MasterRequestCreateDialog
+        config={dialogConfig}
+        onClose={() => setDialogConfig(null)}
+        onSubmitted={(request) => {
+          myCompetitorRequests.refetch();
+          if (!readOnly) {
+            create.mutate({ brand_name: request.requested_name, custom_values: { [PENDING_REQUEST_KEY]: request.id } });
+          }
+          toast({ title: "Competitor observation added", description: "It will use the official master once the request is approved.", tone: "success" });
+        }}
+      />
     </div>
   );
 }

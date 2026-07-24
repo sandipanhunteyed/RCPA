@@ -20,4 +20,19 @@ describe("Legacy Survey regression", () => {
     expect(typeof apiModule.downloadSurveyWorkbookExport).toBe("function");
     expect(typeof apiModule.downloadSurveyWorkbookSample).toBe("function");
   });
+
+  it("keeps the new My Requests nav entry additive, alongside the untouched Survey and Retailer Visits entries", async () => {
+    const source = readFileSync(join(process.cwd(), "src/components/layout/AppShell.tsx"), "utf-8");
+    expect(source).toMatch(/href:\s*"\/survey"/);
+    expect(source).toMatch(/label:\s*"Field Survey"/);
+    expect(source).toMatch(/href:\s*"\/retailer-visits"/);
+    expect(source).toMatch(/href:\s*"\/master-requests"/);
+  });
+
+  it("still exports the Survey master-request modal, scoped to its original five request types", async () => {
+    const surveyModalModule = await import("@/components/survey/SurveyMasterRequestModal");
+    expect(typeof surveyModalModule.SurveyMasterRequestModal).toBe("function");
+    const source = readFileSync(join(process.cwd(), "src/components/survey/SurveyMasterRequestModal.tsx"), "utf-8");
+    expect(source).toMatch(/"doctor"\s*\|\s*"retailer"\s*\|\s*"hospital"\s*\|\s*"competitor"\s*\|\s*"territory"/);
+  });
 });

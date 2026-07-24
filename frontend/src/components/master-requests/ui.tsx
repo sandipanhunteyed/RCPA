@@ -42,6 +42,9 @@ export function masterTypeLabel(type: MasterRequestType) {
     hospital: "Hospital / Clinic",
     competitor: "Competitor",
     territory: "Territory / Area",
+    retailer_location_update: "Retailer Location Update",
+    beat: "Beat",
+    practice_location: "Doctor Practice Location",
   }[type] ?? type;
 }
 

@@ -8,20 +8,25 @@ import { toast } from "@/components/ui/toast";
 import { duplicateCheckMasterRequest, createMasterRequest, submitMasterRequest } from "@/lib/masterRequestsApi";
 import { buildMasterOption } from "@/lib/masterSourceRegistry";
 import type { MasterRecord } from "@/types/master";
-import type { DuplicateMatch, MasterRequestType, MasterRequestValuesByType } from "@/types/masterRequest";
+import type { DuplicateMatch, MasterRequestValuesByType } from "@/types/masterRequest";
 import type { OptionsSource } from "@/types/template";
+
+// Survey has only ever supported these five request types (see FIELD_CONFIGS below). Kept as a
+// local alias -- rather than the shared MasterRequestType -- so Phase 6 additions elsewhere
+// (Beat, Practice Location, ...) don't ripple into this module's exhaustive type mappings.
+export type SurveyMasterRequestType = "doctor" | "retailer" | "hospital" | "competitor" | "territory";
 
 export type SurveyRequestModalConfig = {
   fieldKey: string;
   title: string;
   button: string;
-  masterType: MasterRequestType;
+  masterType: SurveyMasterRequestType;
   initialName: string;
 };
 
 export type SurveySubmittedMasterRequest = {
   requestId: string;
-  masterType: MasterRequestType;
+  masterType: SurveyMasterRequestType;
   requestedName: string;
   status: "submitted";
 };
@@ -34,7 +39,7 @@ type FieldConfig = {
   source?: OptionsSource;
 };
 
-const FIELD_CONFIGS: Record<MasterRequestType, FieldConfig[]> = {
+const FIELD_CONFIGS: Record<SurveyMasterRequestType, FieldConfig[]> = {
   doctor: [
     { key: "name", label: "Doctor Name", required: true },
     { key: "phone", label: "Phone" },
@@ -85,7 +90,7 @@ const FIELD_CONFIGS: Record<MasterRequestType, FieldConfig[]> = {
   ],
 };
 
-function emptyValues(masterType: MasterRequestType, initialName: string) {
+function emptyValues(masterType: SurveyMasterRequestType, initialName: string) {
   const values: Record<string, string> = {};
   FIELD_CONFIGS[masterType].forEach((field) => {
     values[field.key] = field.key === "name" ? initialName : "";
@@ -93,7 +98,7 @@ function emptyValues(masterType: MasterRequestType, initialName: string) {
   return values;
 }
 
-function normalizeValues<T extends MasterRequestType>(masterType: T, values: Record<string, string>): MasterRequestValuesByType[T] {
+function normalizeValues<T extends SurveyMasterRequestType>(masterType: T, values: Record<string, string>): MasterRequestValuesByType[T] {
   const output: Record<string, string | null> = {};
   for (const field of FIELD_CONFIGS[masterType]) {
     const value = (values[field.key] ?? "").trim();
@@ -103,7 +108,7 @@ function normalizeValues<T extends MasterRequestType>(masterType: T, values: Rec
   return output as MasterRequestValuesByType[T];
 }
 
-function validate(masterType: MasterRequestType, values: Record<string, string>) {
+function validate(masterType: SurveyMasterRequestType, values: Record<string, string>) {
   const required = FIELD_CONFIGS[masterType].filter((field) => field.required);
   const missing = required.filter((field) => !(values[field.key] ?? "").trim());
   if (missing.length) {
@@ -170,7 +175,7 @@ export function SurveyMasterRequestModal({
       const submitted = await submitMasterRequest(created.id);
       onRequestSubmitted({
         requestId: submitted.request.id,
-        masterType: submitted.request.master_type,
+        masterType: submitted.request.master_type as SurveyMasterRequestType,
         requestedName: submitted.request.requested_name,
         status: "submitted",
       });

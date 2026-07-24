@@ -16,6 +16,8 @@ class MasterRequestType(str, enum.Enum):
     COMPETITOR = "competitor"
     TERRITORY = "territory"
     RETAILER_LOCATION_UPDATE = "retailer_location_update"
+    BEAT = "beat"
+    PRACTICE_LOCATION = "practice_location"
 
 
 class MasterRequestStatus(str, enum.Enum):

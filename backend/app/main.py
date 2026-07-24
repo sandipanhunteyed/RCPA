@@ -6,6 +6,8 @@ from app.api.routers import auth, companies, competitors, dashboard, degrees, de
 from app.api.routers import audit_logs
 from app.api.routers import beats
 from app.api.routers import doctor_practice
+from app.api.routers import retailer_visit_children
+from app.api.routers import retailer_visits
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.request_context import reset_current_request, set_current_request
@@ -44,6 +46,11 @@ for router in [
     doctors.router,
     doctor_practice.locations_router,
     doctor_practice.schedules_router,
+    retailer_visits.router,
+    retailer_visit_children.products_router,
+    retailer_visit_children.competitors_router,
+    retailer_visit_children.doctor_references_router,
+    retailer_visit_children.prescriptions_router,
     hospitals.router,
     territories.router,
     beats.router,

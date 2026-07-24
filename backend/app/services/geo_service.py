@@ -13,6 +13,7 @@ EARTH_RADIUS_METERS = 6_371_000.0
 
 VALID_LOCATION_SOURCES = {"gps", "network", "manual", "imported", "admin_corrected"}
 VALID_VERIFICATION_STATUSES = {"unverified", "gps_verified", "manually_verified", "disputed"}
+VALID_PERMISSION_STATES = {"granted", "denied", "unavailable", "prompt"}
 
 
 def _to_float(value: Any, label: str) -> float:
@@ -58,6 +59,13 @@ def validate_verification_status(value: Any) -> str:
     text = str(value or "").strip().lower()
     if text not in VALID_VERIFICATION_STATUSES:
         raise ValueError(f"location_verification_status must be one of {sorted(VALID_VERIFICATION_STATUSES)}")
+    return text
+
+
+def validate_permission_state(value: Any) -> str:
+    text = str(value or "").strip().lower()
+    if text not in VALID_PERMISSION_STATES:
+        raise ValueError(f"permission_state must be one of {sorted(VALID_PERMISSION_STATES)}")
     return text
 
 

@@ -12,6 +12,14 @@ from app.models.master_request import (
 )
 from app.models.notification import DeviceToken, Notification, NotificationOutbox, NotificationPreference
 from app.models.reminder import Reminder, ReminderAssignment, ReminderDeliveryLog, ReminderRecipient
+from app.models.retailer_visit import (
+    RetailerVisit,
+    RetailerVisitCompetitor,
+    RetailerVisitDoctorReference,
+    RetailerVisitPrescription,
+    RetailerVisitProduct,
+    VisitStatus,
+)
 from app.models.survey import SurveyEntry, SurveyEntryCompetitor, SurveyEntryValue, SurveyTemplate, SurveyTemplateField
 from app.models.user import Company, Permission, RefreshSession, Role, User
 from app.models.workforce import Designation, Division, EmployeeManagerAssignment, EmployeeTerritoryAssignment, Region, Zone
@@ -50,6 +58,11 @@ __all__ = [
     "RefreshSession",
     "Region",
     "Retailer",
+    "RetailerVisit",
+    "RetailerVisitCompetitor",
+    "RetailerVisitDoctorReference",
+    "RetailerVisitPrescription",
+    "RetailerVisitProduct",
     "Role",
     "ScheduleFrequency",
     "Speciality",
@@ -60,5 +73,6 @@ __all__ = [
     "SurveyTemplateField",
     "Territory",
     "User",
+    "VisitStatus",
     "Zone",
 ]

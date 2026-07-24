@@ -1,5 +1,7 @@
 ﻿import csv
 import uuid
+from collections.abc import Awaitable, Callable
+from datetime import date, time
 from decimal import Decimal
 from io import StringIO
 from typing import Any
@@ -13,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
 from app.models.audit import AuditLog
+from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule
 from app.models.master import Competitor, Doctor, Hospital, Retailer, Territory
 from app.models.user import RoleCode, User
 from app.repositories.base import Repository
@@ -71,6 +74,13 @@ def _prepare_values(model: type, payload: dict[str, Any], user: User, partial: b
         password = values.pop("password", None)
         if password:
             values["hashed_password"] = hash_password(password)
+    if model is DoctorPracticeSchedule:
+        for key in ("start_time", "end_time"):
+            if isinstance(values.get(key), str):
+                values[key] = time.fromisoformat(values[key])
+        for key in ("valid_from", "valid_to"):
+            if isinstance(values.get(key), str):
+                values[key] = date.fromisoformat(values[key])
     values.pop("password", None)
     return values
 
@@ -120,6 +130,35 @@ async def _find_existing(model: type, db: AsyncSession, user: User, payload: dic
     if hasattr(model, "sku") and payload.get("sku"):
         return await db.scalar(stmt.where(model.sku == str(payload["sku"]).strip()))
 
+    if model is DoctorPracticeLocation:
+        doctor_id = payload.get("doctor_id")
+        if not doctor_id:
+            return None
+        location_stmt = stmt.where(model.doctor_id == doctor_id, model.location_type == payload.get("location_type"))
+        if payload.get("hospital_id"):
+            location_stmt = location_stmt.where(model.hospital_id == payload["hospital_id"])
+        if payload.get("retailer_id"):
+            location_stmt = location_stmt.where(model.retailer_id == payload["retailer_id"])
+        if payload.get("clinic_name"):
+            location_stmt = location_stmt.where(model.clinic_name.ilike(str(payload["clinic_name"]).strip()))
+        return await db.scalar(location_stmt)
+
+    if model is DoctorPracticeSchedule:
+        practice_location_id = payload.get("practice_location_id")
+        start_raw = payload.get("start_time")
+        end_raw = payload.get("end_time")
+        if practice_location_id is None or payload.get("day_of_week") is None or start_raw is None or end_raw is None:
+            return None
+        start_val = time.fromisoformat(start_raw) if isinstance(start_raw, str) else start_raw
+        end_val = time.fromisoformat(end_raw) if isinstance(end_raw, str) else end_raw
+        schedule_stmt = stmt.where(
+            model.practice_location_id == practice_location_id,
+            model.day_of_week == payload.get("day_of_week"),
+            model.start_time == start_val,
+            model.end_time == end_val,
+        )
+        return await db.scalar(schedule_stmt)
+
     if not hasattr(model, "name"):
         return None
     name = str(payload.get("name") or "").strip()
@@ -165,7 +204,17 @@ async def _prepare_doctor_payload(db: AsyncSession, user: User, payload: dict[st
     return payload
 
 
-def crud_router(path: str, tag: str, model: type, repo: Repository, create_schema: type, update_schema: type, read_schema: type) -> APIRouter:
+def crud_router(
+    path: str,
+    tag: str,
+    model: type,
+    repo: Repository,
+    create_schema: type,
+    update_schema: type,
+    read_schema: type,
+    extra_validate: Callable[[AsyncSession, User, dict[str, Any]], Awaitable[None]] | None = None,
+    after_create: Callable[[AsyncSession, User, Any], Awaitable[None]] | None = None,
+) -> APIRouter:
     router = APIRouter(prefix=path, tags=[tag])
     entity_code = model.__name__.lower()
 
@@ -205,6 +254,8 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
                 schema_cls = update_schema if existing else create_schema
                 validated = schema_cls.model_validate(payload).model_dump(exclude_unset=bool(existing), mode="json")
                 values = _prepare_values(model, validated, user, partial=bool(existing))
+                if extra_validate:
+                    await extra_validate(db, user, values)
             except (ValidationError, HTTPException, ValueError) as exc:
                 failed += 1
                 message = exc.detail if isinstance(exc, HTTPException) else str(exc)
@@ -304,6 +355,8 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         payload = data.model_dump(mode="json")
         if model is Doctor:
             payload = await _prepare_doctor_payload(db, user, payload)
+        if extra_validate:
+            await extra_validate(db, user, payload)
         duplicate = await _find_existing(model, db, user, payload)
         if duplicate:
             raise HTTPException(409, f"A matching {entity_code} record already exists")
@@ -314,6 +367,8 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.created", after=payload)
         await db.commit()
         await db.refresh(item)
+        if after_create:
+            await after_create(db, user, item)
         return item
 
     @router.get("/{item_id}", response_model=read_schema)
@@ -332,7 +387,10 @@ def crud_router(path: str, tag: str, model: type, repo: Repository, create_schem
         payload = data.model_dump(exclude_unset=True, mode="json")
         if model is Doctor:
             payload = await _prepare_doctor_payload(db, user, payload, item.id)
-        duplicate = await _find_existing(model, db, user, {**_read_item(read_schema, item), **payload})
+        merged = {**_read_item(read_schema, item), **payload}
+        if extra_validate:
+            await extra_validate(db, user, merged)
+        duplicate = await _find_existing(model, db, user, merged)
         if duplicate and duplicate.id != item.id:
             raise HTTPException(409, f"A matching {entity_code} record already exists")
         values = _prepare_values(model, payload, user, partial=True)

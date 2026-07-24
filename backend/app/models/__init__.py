@@ -1,4 +1,5 @@
 from app.models.audit import AuditLog
+from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
 from app.models.master_request import (
     MasterRequest,
@@ -23,6 +24,8 @@ __all__ = [
     "DeviceToken",
     "Doctor",
     "Division",
+    "DoctorPracticeLocation",
+    "DoctorPracticeSchedule",
     "EmployeeManagerAssignment",
     "EmployeeTerritoryAssignment",
     "Hospital",
@@ -40,11 +43,13 @@ __all__ = [
     "ReminderDeliveryLog",
     "ReminderRecipient",
     "Permission",
+    "PracticeLocationType",
     "Product",
     "RefreshSession",
     "Region",
     "Retailer",
     "Role",
+    "ScheduleFrequency",
     "Speciality",
     "SurveyEntry",
     "SurveyEntryCompetitor",

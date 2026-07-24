@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
 from app.models.audit import AuditLog
+from app.models.beat import Beat
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule
 from app.models.master import Competitor, Doctor, Hospital, Retailer, Territory
 from app.models.user import RoleCode, User
@@ -171,6 +172,13 @@ async def _find_existing(model: type, db: AsyncSession, user: User, payload: dic
         if area:
             territory_stmt = territory_stmt.where(model.area.ilike(str(area)))
         return await db.scalar(territory_stmt)
+
+    if model is Beat:
+        beat_stmt = stmt.where(model.name.ilike(name))
+        territory_id = payload.get("territory_id")
+        if territory_id:
+            beat_stmt = beat_stmt.where(model.territory_id == territory_id)
+        return await db.scalar(beat_stmt)
 
     if model is Doctor:
         normalized_name = normalize_name(name)

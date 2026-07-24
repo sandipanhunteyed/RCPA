@@ -1,4 +1,5 @@
 from app.models.audit import AuditLog
+from app.models.beat import Beat
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
 from app.models.master_request import (
@@ -17,6 +18,7 @@ from app.models.workforce import Designation, Division, EmployeeManagerAssignmen
 
 __all__ = [
     "AuditLog",
+    "Beat",
     "Company",
     "Competitor",
     "Degree",

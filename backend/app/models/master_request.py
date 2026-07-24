@@ -15,6 +15,7 @@ class MasterRequestType(str, enum.Enum):
     HOSPITAL = "hospital"
     COMPETITOR = "competitor"
     TERRITORY = "territory"
+    RETAILER_LOCATION_UPDATE = "retailer_location_update"
 
 
 class MasterRequestStatus(str, enum.Enum):

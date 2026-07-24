@@ -1,7 +1,8 @@
 ﻿import uuid
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -80,10 +81,27 @@ class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     gst: Mapped[str | None] = mapped_column(String(60))
     drug_license: Mapped[str | None] = mapped_column(String(80))
     extra: Mapped[dict | None] = mapped_column(JSONB, default=dict)
+
+    # Retailer GPS foundation (Phase 2). These columns are the verified master location and
+    # must only ever be changed through the Retailer Location Update request/approval workflow
+    # (see services/retailer_location_service.py) -- never from a normal create/update edit.
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    location_accuracy_meters: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    location_source: Mapped[str | None] = mapped_column(String(20))
+    location_captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    location_captured_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    location_verification_status: Mapped[str | None] = mapped_column(String(20), default="unverified")
+    city: Mapped[str | None] = mapped_column(String(120))
+    district: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(120))
+    beat_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("beats.id", ondelete="SET NULL"), index=True)
+
     __table_args__ = (
         UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_retailer_normal_area_deleted"),
         Index("ix_retailers_company_phone_area", "company_id", "phone", "territory_id"),
         Index("ix_retailers_company_active", "company_id", "is_active", "is_deleted"),
+        Index("ix_retailers_company_beat", "company_id", "beat_id"),
     )
 
 

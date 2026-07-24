@@ -1,4 +1,5 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -134,6 +135,10 @@ class RetailerCreate(BaseModel):
     pincode: str | None = Field(default=None, min_length=6, max_length=6)
     gst: str | None = None
     drug_license: str | None = None
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    beat_id: uuid.UUID | None = None
     is_active: bool = True
 
     @field_validator("retailer_code", "gst", "drug_license")
@@ -170,6 +175,10 @@ class RetailerUpdate(BaseModel):
     pincode: str | None = Field(default=None, min_length=6, max_length=6)
     gst: str | None = None
     drug_license: str | None = None
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    beat_id: uuid.UUID | None = None
     is_active: bool | None = None
 
     @field_validator("retailer_code", "gst", "drug_license")
@@ -207,6 +216,17 @@ class RetailerRead(BaseRead):
     pincode: str | None = None
     gst: str | None = None
     drug_license: str | None = None
+    city: str | None = None
+    district: str | None = None
+    state: str | None = None
+    beat_id: uuid.UUID | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    location_accuracy_meters: Decimal | None = None
+    location_source: str | None = None
+    location_captured_at: datetime | None = None
+    location_captured_by: uuid.UUID | None = None
+    location_verification_status: str | None = None
 
 
 class CompetitorCreate(BaseModel):

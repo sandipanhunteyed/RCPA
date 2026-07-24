@@ -36,6 +36,7 @@ from app.schemas.master_request import (
     MasterRequestValueRead,
 )
 from app.schemas.notification import NotificationCreate
+from app.services import geo_service
 from app.services.audit_service import audit
 from app.services.master_csv_service import next_doctor_code, normalize_indian_phone, normalize_pincode
 from app.services.master_request_survey_support import FK_ATTR_BY_MASTER_TYPE, build_master_reference_value, master_reference_payload
@@ -75,6 +76,7 @@ MASTER_VALUE_ORDER = {
     MasterRequestType.HOSPITAL: ["name", "phone", "territory_id", "hospital_code", "hospital_type", "ownership", "alternate_phone", "email", "address", "departments"],
     MasterRequestType.COMPETITOR: ["name", "product_id", "brand", "company_master_id", "competitor_code", "pack", "strength", "category", "mrp", "ptr", "pts"],
     MasterRequestType.TERRITORY: ["name", "area", "pincode", "zone_id", "region_id", "beat", "city", "district", "state"],
+    MasterRequestType.RETAILER_LOCATION_UPDATE: ["retailer_id", "retailer_name", "latitude", "longitude", "location_accuracy_meters", "location_source"],
 }
 
 DISPLAY_LABELS = {
@@ -116,6 +118,12 @@ DISPLAY_LABELS = {
     "zone_id": "Zone",
     "region_id": "Region",
     "beat": "Beat",
+    "retailer_id": "Retailer",
+    "retailer_name": "Retailer",
+    "latitude": "Latitude",
+    "longitude": "Longitude",
+    "location_accuracy_meters": "GPS Accuracy (meters)",
+    "location_source": "Location Source",
 }
 
 
@@ -250,6 +258,26 @@ async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestTyp
                 raise HTTPException(422, str(exc)) from exc
         elif field in {"mrp", "ptr", "pts"}:
             normalized[field] = _decimal(raw)
+        elif field == "latitude":
+            try:
+                normalized[field] = geo_service.validate_latitude(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        elif field == "longitude":
+            try:
+                normalized[field] = geo_service.validate_longitude(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        elif field == "location_accuracy_meters":
+            try:
+                normalized[field] = geo_service.validate_accuracy_meters(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        elif field == "location_source":
+            try:
+                normalized[field] = geo_service.validate_location_source(raw) if raw not in (None, "") else None
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         else:
             normalized[field] = _string(raw) if not field.endswith("_id") else raw
     if master_type == MasterRequestType.DOCTOR and not normalized.get("name"):
@@ -262,6 +290,13 @@ async def _normalize_values(company_id: uuid.UUID, master_type: MasterRequestTyp
         raise HTTPException(422, "Competitor name is required")
     if master_type == MasterRequestType.TERRITORY and not normalized.get("name") and not normalized.get("area"):
         raise HTTPException(422, "Territory name or area is required")
+    if master_type == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        if not normalized.get("retailer_id"):
+            raise HTTPException(422, "retailer_id is required")
+        if normalized.get("latitude") is None or normalized.get("longitude") is None:
+            raise HTTPException(422, "latitude and longitude are required")
+        if not normalized.get("location_source"):
+            raise HTTPException(422, "location_source is required")
     return normalized
 
 
@@ -312,12 +347,20 @@ async def _validate_relation_inputs(db: AsyncSession, company_id: uuid.UUID, mas
             raise HTTPException(422, "Invalid region")
         resolved["zone_id"] = zone_row.id if zone_row else None
         resolved["region_id"] = region_row.id if region_row else None
+    elif master_type == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        retailer = await _resolve_linked_row(db, Retailer, company_id, normalized.get("retailer_id"))
+        if not retailer:
+            raise HTTPException(404, "Retailer not found for this company")
+        resolved["retailer_id"] = retailer.id
+        resolved["retailer_name"] = retailer.name
     return resolved
 
 
 def _requested_name(master_type: MasterRequestType, values: dict[str, Any]) -> str:
     if master_type == MasterRequestType.TERRITORY:
         return _string(values.get("name")) or _string(values.get("area")) or "Untitled territory request"
+    if master_type == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        return f"Location update: {_string(values.get('retailer_name')) or 'Retailer'}"
     return _string(values.get("name")) or "Untitled request"
 
 
@@ -1044,7 +1087,14 @@ async def reject_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID
     return MasterRequestActionResult(request=_detail(row), message="Master request rejected")
 
 
-async def _create_official_master(db: AsyncSession, *, company_id: uuid.UUID, master_type: MasterRequestType, values: dict[str, Any]) -> tuple[str, uuid.UUID, str]:
+async def _create_official_master(
+    db: AsyncSession,
+    *,
+    company_id: uuid.UUID,
+    master_type: MasterRequestType,
+    values: dict[str, Any],
+    requester_user_id: uuid.UUID | None = None,
+) -> tuple[str, uuid.UUID, str]:
     if master_type == MasterRequestType.DOCTOR:
         validated = DoctorCreate(**values)
         payload = validated.model_dump(exclude_none=True)
@@ -1070,6 +1120,20 @@ async def _create_official_master(db: AsyncSession, *, company_id: uuid.UUID, ma
         validated = TerritoryCreate(**values)
         payload = validated.model_dump(exclude_none=True)
         row = Territory(company_id=company_id, **payload)
+    elif master_type == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        retailer = await db.get(Retailer, values.get("retailer_id"))
+        if not retailer or retailer.company_id != company_id or retailer.is_deleted:
+            raise HTTPException(404, "Target retailer not found")
+        retailer.latitude = values.get("latitude")
+        retailer.longitude = values.get("longitude")
+        retailer.location_accuracy_meters = values.get("location_accuracy_meters")
+        retailer.location_source = values.get("location_source")
+        retailer.location_captured_at = utcnow()
+        retailer.location_captured_by = requester_user_id
+        retailer.location_verification_status = "gps_verified" if values.get("location_source") == "gps" else "manually_verified"
+        db.add(retailer)
+        await db.flush()
+        return MasterRequestType.RETAILER.value, retailer.id, retailer.name
     else:
         raise HTTPException(422, "Unsupported master type")
     db.add(row)
@@ -1091,7 +1155,9 @@ async def approve_request(db: AsyncSession, *, actor: User, request_id: uuid.UUI
         raise HTTPException(409, "Duplicate official master exists; use merge instead")
     nested = await db.begin_nested()
     try:
-        entity_type, created_id, label = await _create_official_master(db, company_id=actor.company_id, master_type=MasterRequestType(row.master_type), values=values)
+        entity_type, created_id, label = await _create_official_master(
+            db, company_id=actor.company_id, master_type=MasterRequestType(row.master_type), values=values, requester_user_id=row.requester_user_id
+        )
         row.status = MasterRequestStatus.APPROVED.value
         row.created_master_type = entity_type
         row.created_master_id = created_id
@@ -1104,7 +1170,11 @@ async def approve_request(db: AsyncSession, *, actor: User, request_id: uuid.UUI
     except Exception:
         await nested.rollback()
         raise
-    await _notify_requester(db, row=row, event_type="master_request_approved", title="Master request approved", message=f"{row.requested_name} was approved and created as an official master.")
+    if MasterRequestType(row.master_type) == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        approved_message = f"{row.requested_name} was approved and the retailer location was updated."
+    else:
+        approved_message = f"{row.requested_name} was approved and created as an official master."
+    await _notify_requester(db, row=row, event_type="master_request_approved", title="Master request approved", message=approved_message)
     return MasterRequestActionResult(request=_detail(row), message="Master request approved")
 
 
@@ -1116,6 +1186,8 @@ async def merge_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID,
     await _ensure_visible(db, actor, row)
     if _request_status(row) != MasterRequestStatus.UNDER_REVIEW:
         raise HTTPException(422, "Only requests under review can be merged")
+    if MasterRequestType(row.master_type) == MasterRequestType.RETAILER_LOCATION_UPDATE:
+        raise HTTPException(422, "Location update requests cannot be merged; approve or reject instead")
     model_map = {
         MasterRequestType.DOCTOR: Doctor,
         MasterRequestType.RETAILER: Retailer,

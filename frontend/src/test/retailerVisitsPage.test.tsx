@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import RetailerVisitsPage from "@/app/retailer-visits/page";
+import { ApiError } from "@/lib/api";
 import { renderWithClient } from "@/test/testUtils";
 
 const fetchVisitsMock = vi.fn();
@@ -13,10 +14,14 @@ vi.mock("@/lib/retailerVisitApi", () => ({
   cancelVisit: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
-  api: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 200 }),
-  pageUrl: (path: string) => path,
-}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 200 }),
+    pageUrl: (path: string) => path,
+  };
+});
 
 vi.mock("@/lib/visitMasterOptions", () => ({
   useTerritories: () => ({ data: [{ id: "territory-1", name: "North Zone" }] }),
@@ -87,5 +92,27 @@ describe("RetailerVisitsPage", () => {
     fetchVisitsMock.mockRejectedValue(new Error("network error"));
     renderWithClient(<RetailerVisitsPage />);
     await waitFor(() => expect(screen.getByText(/could not load retailer visits/i)).toBeInTheDocument());
+  });
+
+  it("shows a distinct 'service unavailable' message for a 404 (e.g. a stale backend without the route registered), not the generic error", async () => {
+    fetchVisitsMock.mockRejectedValue(new ApiError(404, "Not Found"));
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(screen.getByText(/retailer visit service is unavailable/i)).toBeInTheDocument());
+  });
+
+  it("shows a session-expired message for a 401 instead of the generic error", async () => {
+    fetchVisitsMock.mockRejectedValue(new ApiError(401, "Unauthorized"));
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(screen.getByText(/session has expired/i)).toBeInTheDocument());
+  });
+
+  it("logs the raw error to the console without rendering it", async () => {
+    const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = new ApiError(500, "Internal Server Error");
+    fetchVisitsMock.mockRejectedValue(error);
+    renderWithClient(<RetailerVisitsPage />);
+    await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining("failed to load"), error));
+    expect(screen.queryByText(/internal server error/i)).not.toBeInTheDocument();
+    consoleSpy.mockRestore();
   });
 });

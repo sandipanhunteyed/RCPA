@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus, Search, XCircle } from "lucide-react";
@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
-import { api, pageUrl } from "@/lib/api";
+import { api, ApiError, pageUrl } from "@/lib/api";
 import { cancelVisit, fetchRetailerVisits } from "@/lib/retailerVisitApi";
 import { useEmployees, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
 import { useAuthStore } from "@/stores/authStore";
@@ -41,6 +41,22 @@ function formatDateTime(value: string | null) {
 function formatDistance(value: string | number | null) {
   if (value === null || value === undefined) return "-";
   return `${Number(value).toFixed(0)} m`;
+}
+
+// Surfaces a safe, actionable reason instead of a bare "something went wrong" -- the raw
+// error (which may include a stack trace) is logged to the console for developers, never rendered.
+function describeVisitsError(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.status === 401) return "Your session has expired. Please sign in again.";
+    if (error.status === 403) return "You do not have permission to view retailer visits.";
+    if (error.status === 404) return "The Retailer Visit service is unavailable. Please contact support.";
+    if (error.status === 422) return "One of the selected filters is invalid. Please adjust them and try again.";
+    if (error.status >= 500) return "The server could not complete the request. Please try again.";
+  }
+  if (error instanceof TypeError && /fetch/i.test(error.message)) {
+    return "Could not reach the backend service. Please confirm the API is running.";
+  }
+  return "Could not load retailer visits. Please refresh and try again.";
 }
 
 export default function RetailerVisitsPage() {
@@ -80,6 +96,10 @@ export default function RetailerVisitsPage() {
   );
 
   const visits = useQuery({ queryKey: ["retailer-visits", filters], queryFn: () => fetchRetailerVisits(filters) });
+
+  useEffect(() => {
+    if (visits.error) console.error("Retailer visits list failed to load:", visits.error);
+  }, [visits.error]);
   // Beats aren't part of the filter bar's master list yet in this phase, but are shown per row via a lightweight lookup.
   const beatNames = useQuery({ queryKey: ["beats-lookup"], queryFn: () => api<PageType<MasterRecord>>(pageUrl("/beats", { size: 200 })) });
 
@@ -246,7 +266,7 @@ export default function RetailerVisitsPage() {
           </div>
         )}
 
-        {visits.isError && <div className="p-8 text-center text-sm text-rose-600">Could not load retailer visits. Please refresh and try again.</div>}
+        {visits.isError && <div className="p-8 text-center text-sm text-rose-600">{describeVisitsError(visits.error)}</div>}
 
         {!visits.isLoading && !visits.isError && !items.length && <div className="p-12 text-center text-slate-500">No retailer visits match the current filters.</div>}
 

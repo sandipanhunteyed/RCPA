@@ -3,13 +3,15 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Plus, Search, XCircle } from "lucide-react";
+import { ArrowRight, MapPin, Plus, Search, XCircle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialog";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
+import { VisitsDashboardSummary } from "@/components/retailer-visits/VisitsDashboardSummary";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
+import { PageHelp } from "@/components/shared/PageHelp";
 import { api, ApiError, pageUrl } from "@/lib/api";
 import { cancelVisit, fetchRetailerVisits } from "@/lib/retailerVisitApi";
 import { useEmployees, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
@@ -124,6 +126,12 @@ export default function RetailerVisitsPage() {
 
   const canCancelRow = (visit: RetailerVisitListItem) => (visit.status === "draft" || visit.status === "checked_in" || visit.status === "in_progress") && (user?.id === visit.mr_user_id || canFilterByMr);
 
+  const latestDraft = useQuery({
+    queryKey: ["retailer-visits", "latest-draft"],
+    queryFn: () => fetchRetailerVisits({ status: "draft", size: 1 }),
+  });
+  const draftToContinue = latestDraft.data?.items[0];
+
   return (
     <AppShell>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
@@ -134,11 +142,30 @@ export default function RetailerVisitsPage() {
           <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Retailer Visits</h2>
           <p className="muted-copy">Plan, capture, and submit retailer visits with GPS check-in/out, product and doctor observations.</p>
         </div>
-        <Link href="/retailer-visits/new">
-          <Button>
-            <Plus size={16} /> Create Visit
-          </Button>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          {draftToContinue && (
+            <Link href={`/retailer-visits/${draftToContinue.id}`}>
+              <Button variant="secondary">
+                <ArrowRight size={16} /> Continue Draft ({draftToContinue.visit_reference})
+              </Button>
+            </Link>
+          )}
+          <Link href="/retailer-visits/new">
+            <Button>
+              <Plus size={16} /> Create Visit
+            </Button>
+          </Link>
+        </div>
+      </div>
+
+      <PageHelp
+        purpose="Your starting point for the Retailer Visit workflow -- plan, track, and submit field visits with GPS check-in/out and product/competitor/doctor/prescription observations."
+        workflow={["Review today's activity and any configuration warnings below", "Create Visit to start a new visit, or Continue Draft to resume one", "Open any visit to work through GPS check-in, observations, outcome, and submission"]}
+        nextStep={draftToContinue ? `Continue your draft visit ${draftToContinue.visit_reference}, or create a new one.` : "Create Visit to start your next Retailer Visit."}
+      />
+
+      <div className="my-4">
+        <VisitsDashboardSummary user={user} />
       </div>
 
       <Card className="overflow-hidden">

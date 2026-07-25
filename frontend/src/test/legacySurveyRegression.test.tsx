@@ -35,4 +35,17 @@ describe("Legacy Survey regression", () => {
     const source = readFileSync(join(process.cwd(), "src/components/survey/SurveyMasterRequestModal.tsx"), "utf-8");
     expect(source).toMatch(/"doctor"\s*\|\s*"retailer"\s*\|\s*"hospital"\s*\|\s*"competitor"\s*\|\s*"territory"/);
   });
+
+  it("keeps the new admin onboarding nav entries (Setup Wizard, System Readiness, Visit Templates) additive, alongside every previously existing entry", async () => {
+    const source = readFileSync(join(process.cwd(), "src/components/layout/AppShell.tsx"), "utf-8");
+    expect(source).toMatch(/href:\s*"\/survey"/);
+    expect(source).toMatch(/href:\s*"\/retailer-visits"/);
+    expect(source).toMatch(/href:\s*"\/master-requests"/);
+    expect(source).toMatch(/href:\s*"\/admin\/masters"/);
+    expect(source).toMatch(/href:\s*"\/admin\/templates"/);
+    expect(source).toMatch(/href:\s*"\/admin\/users"/);
+    expect(source).toMatch(/href:\s*"\/admin\/setup-wizard"/);
+    expect(source).toMatch(/href:\s*"\/admin\/system-readiness"/);
+    expect(source).toMatch(/href:\s*"\/admin\/visit-templates"/);
+  });
 });

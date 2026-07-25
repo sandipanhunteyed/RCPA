@@ -35,6 +35,7 @@ const ADMIN_ROLES = new Set(["admin", "super_admin"]);
 const SECTION_STATUS_STYLES: Record<SectionStatus, { label: string; dot: string; text: string }> = {
   complete: { label: "Complete", dot: "bg-emerald-500", text: "text-emerald-700" },
   required: { label: "Required", dot: "bg-rose-500", text: "text-rose-700" },
+  in_progress: { label: "In progress", dot: "bg-amber-500", text: "text-amber-700" },
   not_started: { label: "Not started", dot: "bg-slate-300", text: "text-slate-500" },
 };
 
@@ -156,6 +157,12 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
   if (!template) return <ConfigurationErrorState />;
 
   const sections = orderedSections(template);
+  const sectionStatuses = sections
+    .filter((section) => section.section_key !== "attachments")
+    .map((section) => ({ section, status: computeSectionStatus(template, visit, section.section_key) }));
+  const completedSectionCount = sectionStatuses.filter((item) => item.status === "complete").length;
+  const overallCompletionPercent = sectionStatuses.length ? Math.round((completedSectionCount / sectionStatuses.length) * 100) : 100;
+  const outstandingRequiredLabels = sectionStatuses.filter((item) => item.status === "required").map((item) => item.section.label);
 
   return (
     <AppShell>
@@ -186,6 +193,19 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
             <p className="mt-3 rounded-lg border border-slate-200 bg-slate-50 p-2 text-xs font-semibold text-slate-500">
               {statusLocksEdit ? `This visit is ${visit.status} and is read-only.` : "You have read-only access to this visit."}
             </p>
+          )}
+        </Card>
+
+        <Card className="p-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs font-black uppercase tracking-wide text-slate-400">Visit progress</p>
+            <span className="text-sm font-black text-brand-800">{overallCompletionPercent}%</span>
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${overallCompletionPercent}%` }} />
+          </div>
+          {outstandingRequiredLabels.length > 0 && (
+            <p className="mt-2 text-xs font-semibold text-rose-700">Still required before submission: {outstandingRequiredLabels.join(", ")}</p>
           )}
         </Card>
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
@@ -132,6 +133,15 @@ export function CreateVisitForm() {
                 </option>
               ))}
             </select>
+            {territoryId && !filteredBeats.length && (
+              <p className="mt-1 text-xs text-slate-400">
+                No Beats configured for this Territory. Beat is optional, so you can continue without one, or{" "}
+                <Link href="/master-requests" className="font-bold text-brand-700 underline">
+                  request a new Beat
+                </Link>
+                .
+              </p>
+            )}
           </label>
 
           <label className="block text-sm sm:col-span-2" htmlFor="retailer_id">
@@ -145,7 +155,15 @@ export function CreateVisitForm() {
               ))}
             </select>
             {form.formState.errors.retailer_id && <p className="mt-1 text-xs text-rose-600">{form.formState.errors.retailer_id.message}</p>}
-            {territoryId && !filteredRetailers.length && <p className="mt-1 text-xs text-slate-400">No retailers found for this territory/beat.</p>}
+            {territoryId && !filteredRetailers.length && (
+              <p className="mt-1 text-xs text-slate-400">
+                No retailers found for this territory/beat. Ask an administrator to configure retailers, or{" "}
+                <Link href="/master-requests" className="font-bold text-brand-700 underline">
+                  request a new Retailer
+                </Link>
+                .
+              </p>
+            )}
           </label>
 
           <label className="block text-sm" htmlFor="visit_purpose">

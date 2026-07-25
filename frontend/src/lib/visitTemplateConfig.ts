@@ -167,29 +167,39 @@ export function shouldAutoStart(template: VisitTemplateDetail, visitStatusAfterC
   return Boolean(template.auto_start_after_checkin) && visitStatusAfterCheckIn === "checked_in";
 }
 
-/** Per-section completion state shown in the workspace's progress nav (Task 7). Only three
- * states are genuinely distinguishable from the data this app tracks -- a section either has
- * content, is empty and required for submission, or is empty and optional. A fourth
- * "incomplete" state is deliberately not modeled: nothing here has a real partial-fill concept
- * (each child row is either saved or not), so a distinct label for it would carry no signal. */
-export type SectionStatus = "complete" | "required" | "not_started";
+/** Per-section completion state shown in the workspace's progress nav. Four states, each
+ * grounded in real data rather than fabricated for appearances:
+ *  - "complete": the section has content (a row, or outcome remarks).
+ *  - "required": empty, and the template requires it before submission -- always wins over
+ *    in_progress/not_started so a blocking gap is never masked.
+ *  - "in_progress": empty and optional, but the visit has actively begun (checked in or
+ *    further) -- the user is mid-visit and simply hasn't touched this section yet.
+ *  - "not_started": empty and optional, and the visit hasn't begun yet (still draft) or has
+ *    already ended (submitted/cancelled) without this section ever being filled in.
+ * visit_context is always complete -- its fields are set at creation and enforced server-side. */
+export type SectionStatus = "complete" | "required" | "in_progress" | "not_started";
+
+function emptySectionStatus(required: boolean, visit: RetailerVisitDetail): SectionStatus {
+  if (required) return "required";
+  const activelyOngoing = visit.status === "checked_in" || visit.status === "in_progress";
+  return activelyOngoing ? "in_progress" : "not_started";
+}
 
 export function computeSectionStatus(template: VisitTemplateDetail, visit: RetailerVisitDetail, sectionKey: VisitSectionKey): SectionStatus {
   switch (sectionKey) {
     case "visit_context":
-      // Set at creation and enforced server-side -- always satisfied once a visit exists.
       return "complete";
     case "product_observation":
-      return visit.products.length > 0 ? "complete" : template.require_product ? "required" : "not_started";
+      return visit.products.length > 0 ? "complete" : emptySectionStatus(template.require_product, visit);
     case "competitor_observation":
-      return visit.competitors.length > 0 ? "complete" : "not_started";
+      return visit.competitors.length > 0 ? "complete" : emptySectionStatus(false, visit);
     case "doctor_references":
-      return visit.doctor_references.length > 0 ? "complete" : template.require_doctor_reference ? "required" : "not_started";
+      return visit.doctor_references.length > 0 ? "complete" : emptySectionStatus(template.require_doctor_reference, visit);
     case "prescription_observation":
-      return visit.prescriptions.length > 0 ? "complete" : template.require_prescription ? "required" : "not_started";
+      return visit.prescriptions.length > 0 ? "complete" : emptySectionStatus(template.require_prescription, visit);
     case "visit_outcome": {
       const filled = Boolean((visit.remarks ?? "").trim());
-      return filled ? "complete" : template.require_visit_outcome ? "required" : "not_started";
+      return filled ? "complete" : emptySectionStatus(template.require_visit_outcome, visit);
     }
     default:
       return "not_started";

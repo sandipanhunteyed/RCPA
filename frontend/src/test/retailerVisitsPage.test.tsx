@@ -30,7 +30,17 @@ vi.mock("@/lib/visitMasterOptions", () => ({
 }));
 
 vi.mock("@/stores/authStore", () => ({
-  useAuthStore: (selector: (state: { user: { id: string; role: string } }) => unknown) => selector({ user: { id: "user-1", role: "field_staff" } }),
+  useAuthStore: (selector: (state: { user: { id: string; role: string; permissions: string[] } }) => unknown) =>
+    selector({ user: { id: "user-1", role: "field_staff", permissions: [] } }),
+}));
+
+vi.mock("@/lib/masterRequestsApi", () => ({
+  listMyMasterRequests: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 50 }),
+  listAdminMasterRequests: vi.fn().mockResolvedValue({ items: [], total: 0, page: 1, size: 1 }),
+}));
+
+vi.mock("@/lib/systemReadiness", () => ({
+  useSystemReadiness: () => ({ isLoading: false, overallReady: true, blockingIssues: [], items: [], warningCount: 0 }),
 }));
 
 const sampleVisits = {
@@ -86,6 +96,18 @@ describe("RetailerVisitsPage", () => {
     fetchVisitsMock.mockResolvedValue({ items: [], total: 0, page: 1, size: 20 });
     renderWithClient(<RetailerVisitsPage />);
     await waitFor(() => expect(screen.getByText(/no retailer visits match/i)).toBeInTheDocument());
+  });
+
+  it("shows the business dashboard summary and a Continue Draft quick action when the user has a draft visit", async () => {
+    fetchVisitsMock.mockImplementation(async (filters: Record<string, unknown>) => {
+      if (filters.status === "draft" && filters.size === 1) return { items: [{ id: "draft-visit-1", visit_reference: "RV-202607-00099", status: "draft" }], total: 1, page: 1, size: 1 };
+      return { items: [], total: 0, page: 1, size: 20 };
+    });
+    renderWithClient(<RetailerVisitsPage />);
+
+    expect(await screen.findByText(/continue draft \(rv-202607-00099\)/i)).toBeInTheDocument();
+    expect(screen.getByText("Today's Visits")).toBeInTheDocument();
+    expect(screen.getByText(/what is this page/i)).toBeInTheDocument();
   });
 
   it("shows an error state when the backend request fails", async () => {

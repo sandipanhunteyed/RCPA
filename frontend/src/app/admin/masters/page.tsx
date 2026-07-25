@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -51,9 +52,11 @@ function parseError(error: unknown) {
   return "Could not complete the request.";
 }
 
-export default function MastersPage() {
+function MastersPageContent() {
   const qc = useQueryClient();
-  const [master, setMaster] = useState<MasterKey>("products");
+  const searchParams = useSearchParams();
+  const requestedMaster = searchParams.get("master") as MasterKey | null;
+  const [master, setMaster] = useState<MasterKey>(requestedMaster && (MASTER_KEYS as readonly string[]).includes(requestedMaster) ? requestedMaster : "products");
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<MasterRecord | undefined>();
   const [drawer, setDrawer] = useState(false);
@@ -206,5 +209,13 @@ export default function MastersPage() {
       />
       <ConfirmDialog open={Boolean(deleteRow)} title="Soft delete record?" description={`The ${config.singularLabel.toLowerCase()} can be restored later, and historical survey data remains intact.`} confirmLabel="Delete" tone="danger" onCancel={() => setDeleteRow(undefined)} onConfirm={() => { if (deleteRow) remove.mutate(deleteRow); setDeleteRow(undefined); setSelectedIds((current) => current.filter((id) => id !== deleteRow?.id)); }} />
     </AppShell>
+  );
+}
+
+export default function MastersPage() {
+  return (
+    <Suspense fallback={<AppShell><Card className="p-6 text-sm text-slate-500">Loading masters workspace...</Card></AppShell>}>
+      <MastersPageContent />
+    </Suspense>
   );
 }

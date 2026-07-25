@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, BellRing, ChevronRight, ChevronsLeft, ChevronsRight, ClipboardList, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, LogOut, MapPin, Menu, Search, Users } from "lucide-react";
+import { BarChart3, BellRing, CheckSquare, ChevronRight, ChevronsLeft, ChevronsRight, ClipboardList, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, MapPin, Menu, Search, Users } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
@@ -21,8 +21,11 @@ const nav = [
   { href: "/reminders", label: "Reminders", icon: BellRing, group: "Management", permission: "reminders.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Management", permission: "reports.view" },
   { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, group: "Configuration" },
+  { href: "/admin/visit-templates", label: "Visit Templates", icon: ListChecks, group: "Configuration" },
   { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" },
-  { href: "/admin/master-requests", label: "Master Requests", icon: Files, group: "Configuration", permission: "master_requests.review" }
+  { href: "/admin/master-requests", label: "Master Requests", icon: Files, group: "Configuration", permission: "master_requests.review" },
+  { href: "/admin/setup-wizard", label: "Setup Wizard", icon: CheckSquare, group: "Configuration" },
+  { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration" }
 ];
 
 function ShellSkeleton() {

@@ -291,6 +291,23 @@ describe("computeSectionStatus", () => {
     expect(computeSectionStatus(tpl, visit({ remarks: "  " }), "visit_outcome")).toBe("required");
     expect(computeSectionStatus(tpl, visit({ remarks: "Good visit" }), "visit_outcome")).toBe("complete");
   });
+
+  it("marks an optional, empty section as in_progress once the visit has actively begun (checked in or further)", () => {
+    const tpl = template({});
+    expect(computeSectionStatus(tpl, visit({ status: "checked_in", competitors: [] }), "competitor_observation")).toBe("in_progress");
+    expect(computeSectionStatus(tpl, visit({ status: "in_progress", competitors: [] }), "competitor_observation")).toBe("in_progress");
+  });
+
+  it("falls back to not_started for an optional, empty section once the visit has ended (submitted/cancelled)", () => {
+    const tpl = template({});
+    expect(computeSectionStatus(tpl, visit({ status: "submitted", competitors: [] }), "competitor_observation")).toBe("not_started");
+    expect(computeSectionStatus(tpl, visit({ status: "cancelled", competitors: [] }), "competitor_observation")).toBe("not_started");
+  });
+
+  it("still reports required over in_progress for an empty, required section on an active visit", () => {
+    const tpl = template({ require_product: true });
+    expect(computeSectionStatus(tpl, visit({ status: "in_progress", products: [] }), "product_observation")).toBe("required");
+  });
 });
 
 describe("shouldAutoStart", () => {

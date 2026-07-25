@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { MasterRequestCreateDialog, type MasterRequestDialogConfig } from "@/components/master-requests/MasterRequestCreateDialog";
 import { MyRequestsList } from "@/components/master-requests/MyRequestsList";
+import { EmptyStateNotice } from "@/components/shared/EmptyStateNotice";
 import { useMyMasterRequests } from "@/lib/masterRequestPending";
 import { useDoctorPracticeLocations } from "@/lib/visitMasterOptions";
 
@@ -47,6 +48,12 @@ export function PracticeLocationPicker({ id, doctorId, value, onChange }: { id: 
           </Button>
         )}
       </div>
+      {doctorId && !locations.isLoading && !locations.data?.length && (
+        <EmptyStateNotice
+          reason="This doctor has no practice locations on file yet."
+          fix="Use the Request New button above to submit one for admin review -- you can still add this doctor reference without one in the meantime."
+        />
+      )}
       {doctorId && (
         <MyRequestsList
           items={myRequestsForDoctor}

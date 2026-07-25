@@ -1,9 +1,15 @@
 "use client";
 
+import { AlertTriangle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { Card } from "@/components/ui/card";
 import { CreateVisitForm } from "@/components/retailer-visits/CreateVisitForm";
+import { ReadinessChecklist } from "@/components/shared/ReadinessChecklist";
+import { useCanCreateVisit } from "@/lib/systemReadiness";
 
 export default function NewRetailerVisitPage() {
+  const { isLoading, canCreate, blockingIssues } = useCanCreateVisit();
+
   return (
     <AppShell>
       <div className="mb-5">
@@ -14,7 +20,23 @@ export default function NewRetailerVisitPage() {
           observations, doctor references, prescriptions and visit outcome.
         </p>
       </div>
-      <CreateVisitForm />
+
+      {isLoading ? (
+        <Card className="p-6 text-sm text-slate-500">Checking that the system is ready for a new visit...</Card>
+      ) : !canCreate ? (
+        <Card className="space-y-4 border-rose-200 bg-rose-50 p-6">
+          <div className="flex items-center gap-2 text-rose-700">
+            <AlertTriangle size={18} aria-hidden="true" />
+            <h2 className="text-lg font-black">Retailer Visits cannot be created yet</h2>
+          </div>
+          <p className="text-sm text-rose-700">
+            Required configuration is missing, so a new visit would not have a valid workflow to follow. Ask an administrator to resolve the items below.
+          </p>
+          <ReadinessChecklist items={blockingIssues} />
+        </Card>
+      ) : (
+        <CreateVisitForm />
+      )}
     </AppShell>
   );
 }

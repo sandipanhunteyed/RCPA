@@ -21,3 +21,26 @@ export async function fetchDefaultVisitTemplate(): Promise<VisitTemplateDetail |
   if (!active) return null;
   return fetchVisitTemplateDetail(active.id);
 }
+
+export type VisitTemplateListItem = { id: string; name: string; is_default: boolean; is_active: boolean; updated_at: string };
+
+export async function listVisitTemplates() {
+  const list = await api<Page<VisitTemplateListItem>>(pageUrl(BASE, { size: 100 }));
+  return normalizeApiList<VisitTemplateListItem>(list);
+}
+
+/** Admin-only: create a new Visit Template. Sections auto-seed server-side (Phase 4 behavior,
+ * unchanged) -- this just calls the existing endpoint, it never invents sections client-side. */
+export function createVisitTemplate(name: string) {
+  return api<VisitTemplateDetail>(BASE, { method: "POST", body: JSON.stringify({ name }) });
+}
+
+/** Admin-only: makes this template the company's single default + active template, reusing the
+ * existing activate endpoint (which already handles clearing any other default). */
+export function activateVisitTemplate(id: string) {
+  return api<VisitTemplateDetail>(`${BASE}/${id}/activate`, { method: "POST" });
+}
+
+export function setVisitTemplateActiveProducts(id: string, productIds: string[]) {
+  return api<VisitTemplateDetail>(`${BASE}/${id}/active-products`, { method: "PUT", body: JSON.stringify({ product_ids: productIds }) });
+}

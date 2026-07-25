@@ -150,6 +150,9 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
                   </option>
                 ))}
               </select>
+              {!competitors.isLoading && !competitors.data?.length && (
+                <p className="mt-1 text-xs text-slate-400">No official competitor products are configured yet -- use the manual brand name field or Request New instead.</p>
+              )}
             </label>
             <label className="block text-sm" htmlFor="brand-name">
               <span className="text-xs text-slate-500">Or manual brand name</span>

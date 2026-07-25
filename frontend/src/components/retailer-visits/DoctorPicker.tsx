@@ -33,6 +33,9 @@ export function DoctorPicker({ id, value, onChange, disabled }: { id: string; va
           </Button>
         )}
       </div>
+      {!doctors.isLoading && !doctors.data?.length && (
+        <p className="text-xs text-slate-400">No official doctors are available. Use Request New Doctor.</p>
+      )}
       <MyRequestsList
         items={myRequests.items}
         isFetching={myRequests.isFetching}

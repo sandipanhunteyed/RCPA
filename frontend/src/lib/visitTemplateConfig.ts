@@ -166,3 +166,32 @@ export function computeReadOnly(params: { statusLocksEdit: boolean; backendAllow
 export function shouldAutoStart(template: VisitTemplateDetail, visitStatusAfterCheckIn: string): boolean {
   return Boolean(template.auto_start_after_checkin) && visitStatusAfterCheckIn === "checked_in";
 }
+
+/** Per-section completion state shown in the workspace's progress nav (Task 7). Only three
+ * states are genuinely distinguishable from the data this app tracks -- a section either has
+ * content, is empty and required for submission, or is empty and optional. A fourth
+ * "incomplete" state is deliberately not modeled: nothing here has a real partial-fill concept
+ * (each child row is either saved or not), so a distinct label for it would carry no signal. */
+export type SectionStatus = "complete" | "required" | "not_started";
+
+export function computeSectionStatus(template: VisitTemplateDetail, visit: RetailerVisitDetail, sectionKey: VisitSectionKey): SectionStatus {
+  switch (sectionKey) {
+    case "visit_context":
+      // Set at creation and enforced server-side -- always satisfied once a visit exists.
+      return "complete";
+    case "product_observation":
+      return visit.products.length > 0 ? "complete" : template.require_product ? "required" : "not_started";
+    case "competitor_observation":
+      return visit.competitors.length > 0 ? "complete" : "not_started";
+    case "doctor_references":
+      return visit.doctor_references.length > 0 ? "complete" : template.require_doctor_reference ? "required" : "not_started";
+    case "prescription_observation":
+      return visit.prescriptions.length > 0 ? "complete" : template.require_prescription ? "required" : "not_started";
+    case "visit_outcome": {
+      const filled = Boolean((visit.remarks ?? "").trim());
+      return filled ? "complete" : template.require_visit_outcome ? "required" : "not_started";
+    }
+    default:
+      return "not_started";
+  }
+}

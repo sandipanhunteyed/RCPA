@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { DoctorPicker } from "@/components/retailer-visits/DoctorPicker";
 import { renderWithClient } from "@/test/testUtils";
 
+const useDoctorsMock = vi.fn(() => ({ data: [{ id: "doctor-1", name: "Dr. Asha Rao" }], isLoading: false }));
+
 vi.mock("@/lib/visitMasterOptions", () => ({
-  useDoctors: () => ({ data: [{ id: "doctor-1", name: "Dr. Asha Rao" }] }),
+  useDoctors: () => useDoctorsMock(),
   useTerritories: () => ({ data: [] }),
   useHospitals: () => ({ data: [] }),
 }));
@@ -43,5 +45,13 @@ describe("DoctorPicker", () => {
   it("hides the Request New button when the picker is disabled (read-only visit)", () => {
     renderWithClient(<DoctorPicker id="doctor-select" value="" onChange={vi.fn()} disabled />);
     expect(screen.queryByRole("button", { name: /request new/i })).not.toBeInTheDocument();
+  });
+
+  it("shows a clear message instead of hiding the section when no official doctors exist", () => {
+    useDoctorsMock.mockReturnValueOnce({ data: [], isLoading: false });
+    renderWithClient(<DoctorPicker id="doctor-select" value="" onChange={vi.fn()} />);
+    expect(screen.getByText(/no official doctors are available\. use request new doctor/i)).toBeInTheDocument();
+    expect(screen.getByRole("combobox")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /request new/i })).toBeInTheDocument();
   });
 });

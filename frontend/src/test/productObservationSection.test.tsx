@@ -75,4 +75,12 @@ describe("ProductObservationSection", () => {
     renderWithClient(<ProductObservationSection visit={visit} section={section} activeProducts={[{ id: "ap-1", product_id: "product-1", product_name: "Absovit LC" }]} readOnly />);
     expect(screen.queryByRole("button", { name: /add product/i })).not.toBeInTheDocument();
   });
+
+  it("explains the empty state instead of showing an unexplained blank section when no active products are configured", () => {
+    const visit = makeVisit({ products: [] });
+    const section = makeSection({ section_key: "product_observation", fields: [] });
+    renderWithClient(<ProductObservationSection visit={visit} section={section} activeProducts={[]} readOnly={false} />);
+    expect(screen.getByText(/no active products are configured for this visit template\. ask an administrator/i)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/select a product to add/i)).not.toBeInTheDocument();
+  });
 });

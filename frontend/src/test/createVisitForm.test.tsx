@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CreateVisitForm } from "@/components/retailer-visits/CreateVisitForm";
@@ -37,6 +37,11 @@ vi.mock("@/lib/visitMasterOptions", () => ({
 }));
 
 describe("CreateVisitForm", () => {
+  beforeEach(() => {
+    pushMock.mockReset();
+    createMock.mockReset();
+  });
+
   it("only shows beats and retailers belonging to the selected territory", async () => {
     renderWithClient(<CreateVisitForm />);
 
@@ -61,10 +66,34 @@ describe("CreateVisitForm", () => {
 
     await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
     await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
-    await userEvent.click(screen.getByRole("button", { name: /create draft visit/i }));
+    await userEvent.click(screen.getByRole("button", { name: /create visit & continue/i }));
 
     await waitFor(() => expect(createMock).toHaveBeenCalled());
     expect(createMock.mock.calls[0]?.[0]).toEqual(expect.objectContaining({ territory_id: "territory-1", retailer_id: "retailer-1" }));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/retailer-visits/visit-9"));
+  });
+
+  it("shows the precise backend validation message when creation fails, and does not redirect", async () => {
+    createMock.mockRejectedValueOnce(new Error("Visit territory does not match the retailer's assigned territory"));
+    const toastEvents: string[] = [];
+    const listener = (event: Event) => toastEvents.push((event as CustomEvent).detail.description);
+    window.addEventListener("rcpa-toast", listener);
+
+    renderWithClient(<CreateVisitForm />);
+    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
+    await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
+    await userEvent.click(screen.getByRole("button", { name: /create visit & continue/i }));
+
+    await waitFor(() => expect(toastEvents).toContain("Visit territory does not match the retailer's assigned territory"));
+    expect(pushMock).not.toHaveBeenCalled();
+    window.removeEventListener("rcpa-toast", listener);
+  });
+
+  it("explains that this is the first of two steps and previews the rest of the workflow", () => {
+    renderWithClient(<CreateVisitForm />);
+    expect(screen.getByText(/what happens next/i)).toBeInTheDocument();
+    ["Visit Context", "GPS Check-In", "Products", "Competitors", "Doctors", "Prescriptions", "Outcome", "Check-Out and Submit"].forEach((step) => {
+      expect(screen.getByText(step)).toBeInTheDocument();
+    });
   });
 });

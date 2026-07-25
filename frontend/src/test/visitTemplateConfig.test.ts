@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   computeReadOnly,
+  computeSectionStatus,
   computeSubmissionRequirements,
   effectiveFields,
   orderedSections,
@@ -256,6 +257,39 @@ describe("computeReadOnly", () => {
 
   it("allows editing only when every gate passes", () => {
     expect(computeReadOnly({ statusLocksEdit: false, backendAllowsEdit: true, roleAllowsEdit: true })).toBe(false);
+  });
+});
+
+describe("computeSectionStatus", () => {
+  it("treats visit context as always complete once the visit exists", () => {
+    expect(computeSectionStatus(template({}), visit({}), "visit_context")).toBe("complete");
+  });
+
+  it("marks an optional, empty section as not_started rather than required", () => {
+    const tpl = template({ require_product: false });
+    expect(computeSectionStatus(tpl, visit({ products: [] }), "product_observation")).toBe("not_started");
+  });
+
+  it("marks a required, empty section as required", () => {
+    const tpl = template({ require_doctor_reference: true });
+    expect(computeSectionStatus(tpl, visit({ doctor_references: [] }), "doctor_references")).toBe("required");
+  });
+
+  it("marks a section complete once it has at least one row, even if the template requires it", () => {
+    const tpl = template({ require_prescription: true });
+    expect(computeSectionStatus(tpl, visit({ prescriptions: [{ id: "rx-1" } as never] }), "prescription_observation")).toBe("complete");
+  });
+
+  it("has no required concept for competitor observation (no template flag exists for it)", () => {
+    expect(computeSectionStatus(template({}), visit({ competitors: [] }), "competitor_observation")).toBe("not_started");
+    expect(computeSectionStatus(template({}), visit({ competitors: [{ id: "c1" } as never] }), "competitor_observation")).toBe("complete");
+  });
+
+  it("treats visit outcome as complete only once remarks are actually filled in", () => {
+    const tpl = template({ require_visit_outcome: true });
+    expect(computeSectionStatus(tpl, visit({ remarks: null }), "visit_outcome")).toBe("required");
+    expect(computeSectionStatus(tpl, visit({ remarks: "  " }), "visit_outcome")).toBe("required");
+    expect(computeSectionStatus(tpl, visit({ remarks: "Good visit" }), "visit_outcome")).toBe("complete");
   });
 });
 

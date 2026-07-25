@@ -86,7 +86,11 @@ export function ProductObservationSection({
 
   return (
     <div className="space-y-3">
-      {!activeProducts.length && <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-500">No active products are configured for this visit template yet.</p>}
+      {!activeProducts.length && (
+        <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-500">
+          No active products are configured for this visit template. Ask an administrator to configure products.
+        </p>
+      )}
 
       {visit.products.map((row) => (
         <ProductRow key={row.id} row={row} productName={nameFor(row.product_id)} fields={fields} readOnly={readOnly} update={update} remove={remove} />

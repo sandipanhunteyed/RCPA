@@ -16,6 +16,17 @@ import { useAuthStore } from "@/stores/authStore";
 
 const ADMIN_ROLES = new Set(["admin", "super_admin", "manager"]);
 
+const WORKFLOW_PREVIEW = [
+  "Visit Context",
+  "GPS Check-In",
+  "Products",
+  "Competitors",
+  "Doctors",
+  "Prescriptions",
+  "Outcome",
+  "Check-Out and Submit",
+];
+
 function today() {
   return new Date().toLocaleDateString("en-CA");
 }
@@ -155,10 +166,22 @@ export function CreateVisitForm() {
 
         <div className="flex justify-end gap-2 pt-2">
           <Button type="submit" disabled={createMutation.isPending}>
-            {createMutation.isPending ? "Creating..." : "Create Draft Visit"}
+            {createMutation.isPending ? "Creating..." : "Create Visit & Continue"}
           </Button>
         </div>
       </form>
+
+      <div className="mt-6 border-t border-slate-100 pt-4">
+        <p className="text-xs font-black uppercase tracking-wide text-slate-400">What happens next</p>
+        <ol className="mt-2 grid gap-x-6 gap-y-1 text-sm text-slate-600 sm:grid-cols-2">
+          {WORKFLOW_PREVIEW.map((step, index) => (
+            <li key={step} className="flex items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-brand-50 text-[11px] font-black text-brand-700">{index + 1}</span>
+              {step}
+            </li>
+          ))}
+        </ol>
+      </div>
     </Card>
   );
 }

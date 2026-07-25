@@ -26,11 +26,17 @@ import { VisitOutcomeSection } from "@/components/retailer-visits/sections/Visit
 import { cancelVisit, fetchRetailerVisit, startVisit, submitVisit } from "@/lib/retailerVisitApi";
 import { fetchDefaultVisitTemplate } from "@/lib/visitTemplateApi";
 import { useBeat, useRetailer, useTerritory, useUserById } from "@/lib/visitMasterOptions";
-import { computeReadOnly, computeSubmissionRequirements, orderedSections, roleCanSeeAction, shouldAutoStart } from "@/lib/visitTemplateConfig";
+import { computeReadOnly, computeSectionStatus, computeSubmissionRequirements, orderedSections, roleCanSeeAction, shouldAutoStart, type SectionStatus } from "@/lib/visitTemplateConfig";
 import { useAuthStore } from "@/stores/authStore";
 import type { RetailerVisitDetail } from "@/types/retailerVisit";
 
 const ADMIN_ROLES = new Set(["admin", "super_admin"]);
+
+const SECTION_STATUS_STYLES: Record<SectionStatus, { label: string; dot: string; text: string }> = {
+  complete: { label: "Complete", dot: "bg-emerald-500", text: "text-emerald-700" },
+  required: { label: "Required", dot: "bg-rose-500", text: "text-rose-700" },
+  not_started: { label: "Not started", dot: "bg-slate-300", text: "text-slate-500" },
+};
 
 function ConfigurationErrorState() {
   return (
@@ -184,11 +190,22 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
         </Card>
 
         <nav className="flex flex-wrap gap-2" aria-label="Visit sections">
-          {sections.map((section) => (
-            <a key={section.id} href={`#visit-section-${section.section_key}`} className="rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm hover:text-brand-700">
-              {section.label}
-            </a>
-          ))}
+          {sections.map((section) => {
+            const status = computeSectionStatus(template, visit, section.section_key);
+            const style = SECTION_STATUS_STYLES[status];
+            return (
+              <a
+                key={section.id}
+                href={`#visit-section-${section.section_key}`}
+                className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm hover:text-brand-700"
+                title={`${section.label}: ${style.label}`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
+                {section.label}
+                <span className={`text-[10px] font-black uppercase tracking-wide ${style.text}`}>{style.label}</span>
+              </a>
+            );
+          })}
         </nav>
 
         <Card className="space-y-4 p-4">

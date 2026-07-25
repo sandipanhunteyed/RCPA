@@ -1,5 +1,5 @@
 import type { RetailerVisitDetail } from "@/types/retailerVisit";
-import type { VisitTemplateField, VisitTemplateSection } from "@/types/visitTemplate";
+import type { VisitTemplateDetail, VisitTemplateField, VisitTemplateSection } from "@/types/visitTemplate";
 
 export function makeField(overrides: Partial<VisitTemplateField>): VisitTemplateField {
   return {
@@ -36,6 +36,52 @@ export function makeSection(overrides: Partial<VisitTemplateSection>): VisitTemp
     is_enabled: true,
     is_collapsible: true,
     fields: [],
+    created_at: "",
+    updated_at: "",
+    ...overrides,
+  };
+}
+
+export function makeTemplate(overrides: Partial<VisitTemplateDetail>): VisitTemplateDetail {
+  return {
+    id: "template-1",
+    company_id: "company-1",
+    name: "Default",
+    description: null,
+    is_default: true,
+    is_active: true,
+    version: 1,
+    gps_required: false,
+    checkin_required: false,
+    checkout_required: false,
+    minimum_accuracy: null,
+    allowed_radius: null,
+    radius_behavior: "warn",
+    manual_override_allowed: true,
+    manual_override_reason_required: false,
+    draft_enabled: true,
+    auto_start_after_checkin: false,
+    allow_cancel: true,
+    allow_duplicate_visit_same_day: true,
+    require_visit_outcome: false,
+    require_product: false,
+    require_doctor_reference: false,
+    require_prescription: false,
+    attachments_enabled: false,
+    max_files: null,
+    allowed_extensions: null,
+    maximum_size: null,
+    photo_required: false,
+    notify_manager_submit: true,
+    notify_admin_submit: false,
+    notify_mr_approval: false,
+    show_product_report: true,
+    show_doctor_report: true,
+    show_competitor_report: true,
+    show_gps_report: true,
+    role_visibility: {},
+    sections: [],
+    active_products: [],
     created_at: "",
     updated_at: "",
     ...overrides,

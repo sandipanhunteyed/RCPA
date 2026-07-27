@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -54,10 +54,26 @@ function parseError(error: unknown) {
 
 function MastersPageContent() {
   const qc = useQueryClient();
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedMaster = searchParams.get("master") as MasterKey | null;
   const [master, setMaster] = useState<MasterKey>(requestedMaster && (MASTER_KEYS as readonly string[]).includes(requestedMaster) ? requestedMaster : "products");
   const [search, setSearch] = useState("");
+
+  // The page doesn't remount when the sidebar links to a different ?master= value (same
+  // route, just a new query string), so the active master has to stay in sync with the URL
+  // explicitly instead of only reading it once via useState's initializer.
+  useEffect(() => {
+    if (requestedMaster && (MASTER_KEYS as readonly string[]).includes(requestedMaster) && requestedMaster !== master) {
+      setMaster(requestedMaster);
+    }
+  }, [requestedMaster, master]);
+
+  function selectMaster(key: MasterKey) {
+    setMaster(key);
+    router.replace(`${pathname}?master=${key}`, { scroll: false });
+  }
   const [editing, setEditing] = useState<MasterRecord | undefined>();
   const [drawer, setDrawer] = useState(false);
   const [deleteRow, setDeleteRow] = useState<MasterRecord>();
@@ -173,7 +189,7 @@ function MastersPageContent() {
           <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
         </div>
       </div>
-      <Card className="mb-5 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => setMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
+      <Card className="mb-5 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => selectMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
       <div className="mb-4 grid gap-3 md:grid-cols-3"><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-1 text-xl font-black text-brand-900">{LABELS[master]}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-1 text-xl font-black text-brand-900">{totalRecords}</p></Card><Card className="flex items-center justify-between p-4"><div><p className="text-xs font-black uppercase text-slate-400">Duplicate identity</p><p className="mt-1 text-sm font-bold text-emerald-700">{config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection"}</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
       <MasterDataTable
         masterKey={master}

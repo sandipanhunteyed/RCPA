@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import MastersPage from "@/app/admin/masters/page";
 import { renderWithClient } from "@/test/testUtils";
 
@@ -19,8 +21,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 let searchParamValue = "";
+const routerReplaceMock = vi.fn();
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(searchParamValue),
+  usePathname: () => "/admin/masters",
+  useRouter: () => ({ replace: routerReplaceMock }),
 }));
 
 function activeMasterLabel() {
@@ -47,5 +52,36 @@ describe("MastersPage deep-linking", () => {
     renderWithClient(<MastersPage />);
     await screen.findByText("Active master");
     expect(activeMasterLabel()).toContain("Product");
+  });
+
+  it("switches the active master when the ?master= query changes without the page remounting (sidebar navigation)", async () => {
+    searchParamValue = "master=territories";
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <MastersPage />
+      </QueryClientProvider>,
+    );
+    await screen.findByText("Active master");
+    expect(activeMasterLabel()).toContain("Territory");
+
+    searchParamValue = "master=hospitals";
+    rerender(
+      <QueryClientProvider client={client}>
+        <MastersPage />
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(activeMasterLabel()).toContain("Hospital"));
+  });
+
+  it("updates the URL when a tab inside the page is clicked", async () => {
+    searchParamValue = "master=territories";
+    renderWithClient(<MastersPage />);
+    await screen.findByText("Active master");
+
+    await userEvent.click(screen.getByRole("button", { name: /doctor/i }));
+
+    expect(routerReplaceMock).toHaveBeenCalledWith("/admin/masters?master=doctors", { scroll: false });
   });
 });

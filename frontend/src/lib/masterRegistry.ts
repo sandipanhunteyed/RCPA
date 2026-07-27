@@ -5,6 +5,8 @@ export type MasterKey =
   | "doctors"
   | "hospitals"
   | "territories"
+  | "beats"
+  | "practice_locations"
   | "specialities"
   | "degrees"
   | "companies"
@@ -22,7 +24,9 @@ export type RelationSource =
   | "degrees"
   | "hospitals"
   | "zones"
-  | "regions";
+  | "regions"
+  | "doctors"
+  | "retailers";
 
 export type MasterFormField = {
   name: string;
@@ -225,6 +229,47 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "state", label: "State", section: "Location" },
       { name: "zone_id", label: "Zone", section: "Location", type: "select", relationSource: "zones" },
       { name: "region_id", label: "Region", section: "Location", type: "select", relationSource: "regions" },
+    ],
+  },
+  beats: {
+    key: "beats",
+    label: "Beats",
+    singularLabel: "Beat",
+    endpoint: "/beats",
+    primaryField: "name",
+    codeField: "code",
+    relationFields: ["territory_id"],
+    searchableFields: ["name", "code", "description"],
+    duplicateIdentityRules: ["Normalized beat name per territory per company"],
+    formFields: [
+      { name: "name", label: "Beat Name", section: "Identity", required: true },
+      { name: "code", label: "Beat Code", section: "Identity" },
+      { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories", required: true },
+      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+    ],
+  },
+  practice_locations: {
+    key: "practice_locations",
+    label: "Practice Locations",
+    singularLabel: "Practice Location",
+    endpoint: "/doctor-practice-locations",
+    primaryField: "clinic_name",
+    relationFields: ["doctor_id", "hospital_id", "retailer_id", "territory_id"],
+    searchableFields: ["clinic_name", "address", "city", "pincode"],
+    duplicateIdentityRules: ["Doctor plus clinic name per company"],
+    formFields: [
+      { name: "doctor_id", label: "Doctor", section: "Identity", type: "select", relationSource: "doctors", required: true },
+      { name: "clinic_name", label: "Clinic / Location Name", section: "Identity" },
+      { name: "location_type", label: "Location Type", section: "Identity", placeholder: "clinic, hospital, nursing_home, diagnostic_centre, personal_chamber, retailer_chamber, other", helperText: "Defaults to clinic when left blank." },
+      { name: "hospital_id", label: "Hospital (when Location Type is hospital)", section: "Identity", type: "select", relationSource: "hospitals" },
+      { name: "retailer_id", label: "Retailer (when Location Type is retailer_chamber)", section: "Identity", type: "select", relationSource: "retailers" },
+      { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "address", label: "Address", section: "Location", type: "textarea" },
+      { name: "city", label: "City", section: "Location" },
+      { name: "district", label: "District", section: "Location" },
+      { name: "state", label: "State", section: "Location" },
+      { name: "pincode", label: "Pincode", section: "Location", inputMode: "numeric" },
+      { name: "contact_number", label: "Contact Number", section: "Contact", inputMode: "tel" },
     ],
   },
   specialities: simpleMaster("Specialities", "Speciality", "/specialities"),

@@ -41,7 +41,7 @@ describe("Legacy Survey regression", () => {
     expect(source).toMatch(/href:\s*"\/survey"/);
     expect(source).toMatch(/href:\s*"\/retailer-visits"/);
     expect(source).toMatch(/href:\s*"\/master-requests"/);
-    expect(source).toMatch(/href:\s*"\/admin\/masters"/);
+    expect(source).toMatch(/href:\s*"\/admin\/masters\?master=/);
     expect(source).toMatch(/href:\s*"\/admin\/templates"/);
     expect(source).toMatch(/href:\s*"\/admin\/users"/);
     expect(source).toMatch(/href:\s*"\/admin\/setup-wizard"/);

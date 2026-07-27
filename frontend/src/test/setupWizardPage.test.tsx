@@ -30,11 +30,12 @@ describe("SetupWizardPage", () => {
         readinessItem("competitors", "Competitors", "warning"),
         readinessItem("visit_template", "Default Visit Template", "missing"),
         readinessItem("active_products", "Active Products", "not_configured"),
+        readinessItem("users", "Users", "warning"),
       ],
     });
 
     renderWithClient(<SetupWizardPage />);
-    expect(screen.getByText("10%")).toBeInTheDocument();
+    expect(screen.getByText("9%")).toBeInTheDocument();
     expect(screen.getByText(/setup is not complete/i)).toBeInTheDocument();
     expect(screen.getAllByText("Pending").length).toBeGreaterThan(0);
     // Company Information is always considered done (the tenant company already exists).
@@ -56,12 +57,13 @@ describe("SetupWizardPage", () => {
         readinessItem("competitors", "Competitors", "ready", "4 competitors"),
         readinessItem("visit_template", "Default Visit Template", "ready", "Configured"),
         readinessItem("active_products", "Active Products", "ready", "12 active products"),
+        readinessItem("users", "Users", "ready", "5 users"),
       ],
     });
 
     renderWithClient(<SetupWizardPage />);
     expect(screen.getByText("100%")).toBeInTheDocument();
     expect(screen.queryByText(/setup is not complete/i)).not.toBeInTheDocument();
-    expect(screen.getAllByText("Done").length).toBe(10); // 8 mapped steps + Company Information + Ready
+    expect(screen.getAllByText("Done").length).toBe(11); // 8 mapped steps + Users + Company Information + Ready
   });
 });

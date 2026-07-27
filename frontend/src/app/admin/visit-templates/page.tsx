@@ -1,42 +1,41 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PageHelp } from "@/components/shared/PageHelp";
-import { TabBar, type TabBarItem } from "@/components/shared/TabBar";
+import { Stepper, type StepperStep } from "@/components/shared/Stepper";
 import { GeneralTab } from "@/components/visit-templates/GeneralTab";
 import { SectionsTab } from "@/components/visit-templates/SectionsTab";
-import { FieldsTab } from "@/components/visit-templates/FieldsTab";
 import { ActiveProductsTab } from "@/components/visit-templates/ActiveProductsTab";
-import { GpsRulesTab } from "@/components/visit-templates/GpsRulesTab";
-import { WorkflowTab } from "@/components/visit-templates/WorkflowTab";
-import { RoleVisibilityTab } from "@/components/visit-templates/RoleVisibilityTab";
-import { NotificationsTab } from "@/components/visit-templates/NotificationsTab";
+import { RecommendedFieldsChecklist } from "@/components/visit-templates/RecommendedFieldsChecklist";
+import { SectionFieldsManager } from "@/components/visit-templates/SectionFieldsManager";
+import { RulesStep } from "@/components/visit-templates/RulesStep";
 import { LivePreviewTab } from "@/components/visit-templates/LivePreviewTab";
 import { activateVisitTemplate, createVisitTemplate, fetchVisitTemplateDetail, listVisitTemplates } from "@/lib/visitTemplateApi";
 
-const TABS: TabBarItem[] = [
-  { key: "general", label: "General" },
-  { key: "sections", label: "Sections" },
-  { key: "fields", label: "Fields" },
-  { key: "active_products", label: "Active Products" },
-  { key: "gps_rules", label: "GPS Rules" },
-  { key: "workflow", label: "Workflow" },
-  { key: "role_visibility", label: "Role Visibility" },
-  { key: "notifications", label: "Notifications" },
-  { key: "live_preview", label: "Live Preview" },
+const STEPS: StepperStep[] = [
+  { key: "details", label: "Template Details" },
+  { key: "sections", label: "Visit Sections" },
+  { key: "products", label: "Products" },
+  { key: "competitors", label: "Competitors" },
+  { key: "doctors", label: "Doctors" },
+  { key: "prescription", label: "Prescription" },
+  { key: "outcome", label: "Outcome" },
+  { key: "rules", label: "Rules" },
+  { key: "preview", label: "Preview" },
 ];
 
 export default function VisitTemplatesAdminPage() {
   const qc = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<string>("general");
+  const [stepIndex, setStepIndex] = useState(0);
+  const [visited, setVisited] = useState<Set<string>>(new Set(["details"]));
 
   const templates = useQuery({ queryKey: ["admin-visit-templates"], queryFn: listVisitTemplates });
 
@@ -63,25 +62,33 @@ export default function VisitTemplatesAdminPage() {
     onError: (error) => toast({ title: "Could not create the template", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
+  useEffect(() => {
+    setStepIndex(0);
+    setVisited(new Set(["details"]));
+  }, [activeId]);
+
+  function goTo(index: number) {
+    setStepIndex(index);
+    setVisited((current) => new Set([...current, STEPS[index].key]));
+  }
+
   return (
     <AppShell>
       <div className="space-y-5">
         <div>
           <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Configuration</p>
           <h2 className="text-2xl font-black tracking-tight text-brand-900">Visit Templates</h2>
-          <p className="text-sm text-slate-500">The single place to configure everything about how Retailer Visits behave: sections, fields, GPS rules, workflow requirements, role visibility and notifications.</p>
+          <p className="text-sm text-slate-500">Configure the Retailer Visit form in the same order field staff perform a visit -- from the basics through to what they see on submission.</p>
         </div>
 
         <PageHelp
           purpose="Configures the complete Retailer Visit form and its behavior -- which sections and fields field staff see, GPS strictness, what's required before submission, who can do what, and which notifications fire."
           workflow={[
             "Pick or create the template on the left",
-            "General: name it and make it the company default",
-            "Sections & Fields: shape the actual form",
-            "Active Products, GPS Rules, Workflow, Role Visibility, Notifications: configure behavior",
-            "Live Preview: check it looks right on Desktop and Mobile before field staff see it",
+            "Walk the steps in order: Details, Sections, Products, Competitors, Doctors, Prescription, Outcome, Rules",
+            "Finish on Preview to check it looks right on Desktop and Mobile before field staff see it",
           ]}
-          nextStep="Changes save per tab and take effect immediately for new and in-progress visits."
+          nextStep="Changes save per step and take effect immediately for new and in-progress visits."
         />
 
         {templates.isLoading ? (
@@ -95,7 +102,7 @@ export default function VisitTemplatesAdminPage() {
             </Button>
           </Card>
         ) : (
-          <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
+          <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
             <Card className="divide-y divide-slate-100 p-0">
               {templates.data.map((template) => (
                 <button
@@ -120,26 +127,45 @@ export default function VisitTemplatesAdminPage() {
                 <Card className="p-5 text-sm text-slate-500">Select a template to manage it.</Card>
               ) : (
                 <>
-                  <TabBar items={TABS} activeKey={activeTab} onChange={setActiveTab} />
+                  <Card className="sticky top-[76px] z-10 p-3">
+                    <Stepper steps={STEPS} activeIndex={stepIndex} completedKeys={visited} onStepClick={goTo} allowJumpToAny />
+                  </Card>
+
                   <Card className="p-5">
-                    {activeTab === "general" && (
+                    {STEPS[stepIndex].key === "details" && (
                       <GeneralTab
                         template={detail.data}
                         onCloned={(id) => {
                           setSelectedId(id);
-                          setActiveTab("general");
+                          setStepIndex(0);
                         }}
                       />
                     )}
-                    {activeTab === "sections" && <SectionsTab template={detail.data} />}
-                    {activeTab === "fields" && <FieldsTab template={detail.data} />}
-                    {activeTab === "active_products" && <ActiveProductsTab template={detail.data} />}
-                    {activeTab === "gps_rules" && <GpsRulesTab template={detail.data} />}
-                    {activeTab === "workflow" && <WorkflowTab template={detail.data} />}
-                    {activeTab === "role_visibility" && <RoleVisibilityTab template={detail.data} />}
-                    {activeTab === "notifications" && <NotificationsTab template={detail.data} />}
-                    {activeTab === "live_preview" && <LivePreviewTab template={detail.data} />}
+                    {STEPS[stepIndex].key === "sections" && <SectionsTab template={detail.data} />}
+                    {STEPS[stepIndex].key === "products" && (
+                      <div className="space-y-6">
+                        <ActiveProductsTab template={detail.data} />
+                        <div className="border-t border-slate-100 pt-5">
+                          <RecommendedFieldsChecklist template={detail.data} sectionKey="product_observation" />
+                        </div>
+                      </div>
+                    )}
+                    {STEPS[stepIndex].key === "competitors" && <RecommendedFieldsChecklist template={detail.data} sectionKey="competitor_observation" />}
+                    {STEPS[stepIndex].key === "doctors" && <RecommendedFieldsChecklist template={detail.data} sectionKey="doctor_references" />}
+                    {STEPS[stepIndex].key === "prescription" && <RecommendedFieldsChecklist template={detail.data} sectionKey="prescription_observation" />}
+                    {STEPS[stepIndex].key === "outcome" && <SectionFieldsManager template={detail.data} sectionKey="visit_outcome" />}
+                    {STEPS[stepIndex].key === "rules" && <RulesStep template={detail.data} />}
+                    {STEPS[stepIndex].key === "preview" && <LivePreviewTab template={detail.data} />}
                   </Card>
+
+                  <div className="sticky bottom-4 z-10 flex justify-between rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-soft backdrop-blur">
+                    <Button type="button" variant="secondary" disabled={stepIndex === 0} onClick={() => goTo(Math.max(0, stepIndex - 1))}>
+                      <ArrowLeft size={15} /> Back
+                    </Button>
+                    <Button type="button" disabled={stepIndex === STEPS.length - 1} onClick={() => goTo(Math.min(STEPS.length - 1, stepIndex + 1))}>
+                      Next <ArrowRight size={15} />
+                    </Button>
+                  </div>
                 </>
               )}
             </div>

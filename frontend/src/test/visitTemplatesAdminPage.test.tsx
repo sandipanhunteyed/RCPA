@@ -105,7 +105,7 @@ describe("VisitTemplatesAdminPage", () => {
     await waitFor(() => expect(detailMock).toHaveBeenCalledWith("tpl-2"));
   });
 
-  it("navigates between tabs and lets an admin save Active Products", async () => {
+  it("navigates between wizard steps and lets an admin save Active Products", async () => {
     listTemplatesMock.mockResolvedValue([{ id: "tpl-1", name: "Default Visit Template", is_default: true, is_active: true, updated_at: "" }]);
     detailMock.mockResolvedValue(fullTemplate());
     setActiveProductsMock.mockResolvedValue({});
@@ -113,7 +113,7 @@ describe("VisitTemplatesAdminPage", () => {
     renderWithClient(<VisitTemplatesAdminPage />);
     await screen.findByText("Company Default");
 
-    await userEvent.click(screen.getByRole("tab", { name: "Active Products" }));
+    await userEvent.click(screen.getByRole("button", { name: /products/i }));
     expect(await screen.findByText(/field staff can only log product observations/i)).toBeInTheDocument();
 
     await userEvent.click(screen.getByLabelText("Absoliv"));
@@ -122,7 +122,7 @@ describe("VisitTemplatesAdminPage", () => {
     await waitFor(() => expect(setActiveProductsMock).toHaveBeenCalledWith("tpl-1", ["prod-1"]));
   });
 
-  it("saves GPS Rules from their own tab", async () => {
+  it("saves GPS Rules from the Rules step", async () => {
     listTemplatesMock.mockResolvedValue([{ id: "tpl-1", name: "Default Visit Template", is_default: true, is_active: true, updated_at: "" }]);
     detailMock.mockResolvedValue(fullTemplate());
     updateTemplateMock.mockResolvedValue({});
@@ -130,7 +130,7 @@ describe("VisitTemplatesAdminPage", () => {
     renderWithClient(<VisitTemplatesAdminPage />);
     await screen.findByText("Company Default");
 
-    await userEvent.click(screen.getByRole("tab", { name: "GPS Rules" }));
+    await userEvent.click(screen.getByRole("button", { name: /rules/i }));
     await userEvent.click(await screen.findByLabelText(/gps required for this visit type/i));
     await userEvent.click(screen.getByRole("button", { name: /save gps rules/i }));
 

@@ -15,7 +15,9 @@ export type MasterRelationKey =
   | "roles"
   | "employees"
   | "divisions"
-  | "designations";
+  | "designations"
+  | "doctors"
+  | "retailers";
 
 export type MasterRelationConfig = {
   key: MasterRelationKey;
@@ -122,6 +124,22 @@ export const MASTER_RELATION_REGISTRY: Record<MasterRelationKey, MasterRelationC
     sourceKey: "designation_master",
     emptyMessage: "No active designations found.",
     toOption: (record) => buildMasterOption("designation_master", record),
+  },
+  doctors: {
+    key: "doctors",
+    endpoint: getMasterConfig("doctors").endpoint,
+    label: "Doctor Master",
+    sourceKey: "doctor_master",
+    emptyMessage: "No active doctors found. Create a Doctor master first.",
+    toOption: (record) => buildMasterOption("doctor_master", record),
+  },
+  retailers: {
+    key: "retailers",
+    endpoint: getMasterConfig("retailers").endpoint,
+    label: "Retailer Master",
+    sourceKey: "retailer_master",
+    emptyMessage: "No active retailers found. Create a Retailer master first.",
+    toOption: (record) => buildMasterOption("retailer_master", record),
   },
 };
 

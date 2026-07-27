@@ -24,6 +24,8 @@ const RELATION_SOURCE_TO_OPTIONS_SOURCE: Record<RelationSource, Parameters<typeo
   hospitals: "hospital_master",
   zones: "zone_master",
   regions: "region_master",
+  doctors: "doctor_master",
+  retailers: "retailer_master",
 };
 
 function createInitialValues(fields: MasterFormField[], record?: MasterRecord) {

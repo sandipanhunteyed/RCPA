@@ -8,6 +8,7 @@ import { AppShell } from "@/components/layout/AppShell";
 import { AuditLogsWorkspace } from "@/components/users/AuditLogsWorkspace";
 import { HierarchyWorkspace } from "@/components/users/HierarchyWorkspace";
 import { LegacyUsersWorkspace, type LegacyRoleRecord, type LegacyUserRecord } from "@/components/users/LegacyUsersWorkspace";
+import { PermissionMatrix } from "@/components/users/PermissionMatrix";
 import { WorkforceUsersWorkspace } from "@/components/users/WorkforceUsersWorkspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,32 +40,6 @@ type SessionRecord = {
 
 type TabKey = "users" | "roles" | "matrix" | "hierarchy" | "sessions" | "audit-logs";
 type EmployeeAction = "edit" | "assign-manager" | "assign-territory" | "history";
-
-const matrixModules = [
-  { label: "Dashboard", actions: ["view"] },
-  { label: "Survey", actions: ["view", "create", "edit", "delete", "manage", "import", "export"] },
-  { label: "Products", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Retailers", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Doctors", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Hospitals", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Competitors", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Territories", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Specialities", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Degrees", actions: ["view", "create", "edit", "delete", "import", "export", "manage"] },
-  { label: "Templates", actions: ["view", "create", "edit", "delete", "manage"] },
-  { label: "Users", actions: ["view", "create", "edit", "delete", "manage"] },
-  { label: "Roles", actions: ["view", "create", "edit", "delete", "manage"] },
-  { label: "Imports", actions: ["view", "import", "manage"] },
-  { label: "Exports", actions: ["view", "export", "manage"] },
-  { label: "Reports", actions: ["view", "export", "manage"] },
-  { label: "Notifications", actions: ["view", "manage"] },
-  { label: "Settings", actions: ["view", "edit", "manage"] },
-  { label: "Profile", actions: ["view", "edit"] },
-] as const;
-
-function permissionCode(module: string, action: string) {
-  return `${module.toLowerCase().replaceAll(" / ", ".").replaceAll(" ", "_")}.${action}`;
-}
 
 function humanPermission(code: string) {
   return code.replaceAll(".", " ").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -266,12 +241,10 @@ function UsersPageContent() {
     const items = usersForAudit.data?.items ?? [];
     return items.reduce<Record<string, number>>((acc, user) => ({ ...acc, [user.role_id]: (acc[user.role_id] ?? 0) + 1 }), {});
   }, [usersForAudit.data?.items]);
-  const selectedPermissionCodes = new Set((rolePermissions.data ?? []).map((permission) => permission.code));
-  const availablePermissionCodes = useMemo(() => {
-    const builtIn = matrixModules.flatMap((module) => module.actions.map((action) => permissionCode(module.label, action)));
-    const existing = (permissions.data ?? []).map((permission) => permission.code);
-    return Array.from(new Set([...builtIn, ...existing]));
-  }, [permissions.data]);
+  const [matrixCodes, setMatrixCodes] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    setMatrixCodes(new Set((rolePermissions.data ?? []).map((permission) => permission.code)));
+  }, [rolePermissions.data]);
 
   const saveRole = useMutation({
     mutationFn: (values: Partial<LegacyRoleRecord>) =>
@@ -428,73 +401,17 @@ function UsersPageContent() {
       ) : null}
 
       {tab === "matrix" ? (
-        <div className="grid gap-5 xl:grid-cols-[320px_1fr]">
-          <Card className="p-4">
-            <h2 className="section-title">Role Selector</h2>
-            <p className="muted-copy mt-1">Choose a role to review and save module permissions.</p>
-            <div className="mt-4 space-y-2">
-              {roleItems.map((role) => (
-                <button key={role.id} onClick={() => setSelectedRoleId(role.id)} className={`w-full rounded-2xl border px-4 py-3 text-left transition ${selectedRoleId === role.id ? "border-brand-200 bg-brand-50" : "border-slate-100 bg-white hover:bg-slate-50"}`}>
-                  <p className="font-black text-brand-900">{role.name}</p>
-                  <p className="text-xs text-slate-500">{role.description || humanPermission(role.code)}</p>
-                </button>
-              ))}
-            </div>
-          </Card>
-          <Card className="overflow-hidden">
-            <div className="border-b border-slate-100 p-4">
-              <h2 className="section-title">Permissions Matrix</h2>
-              <p className="muted-copy mt-1">Rows are business modules. Columns are allowed actions for the selected role.</p>
-            </div>
-            {!selectedRoleId ? <div className="p-6 text-sm text-slate-500">Select a role to load its permissions.</div> : (
-              <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[960px] text-sm">
-                    <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400">
-                      <tr><th className="p-4">Module</th>{Array.from(new Set(matrixModules.flatMap((module) => module.actions))).map((action) => <th key={action} className="p-4 text-center">{action}</th>)}</tr>
-                    </thead>
-                    <tbody>
-                      {matrixModules.map((module) => (
-                        <tr key={module.label} className="border-t border-slate-100">
-                          <td className="p-4 font-bold text-slate-900">{module.label}</td>
-                          {Array.from(new Set(matrixModules.flatMap((item) => item.actions))).map((action) => {
-                            const code = permissionCode(module.label, action);
-                            const checked = selectedPermissionCodes.has(code);
-                            const disabled = !module.actions.includes(action as never);
-                            return (
-                              <td key={code} className="p-4 text-center">
-                                <input
-                                  type="checkbox"
-                                  className="size-5"
-                                  disabled={disabled}
-                                  checked={disabled ? false : checked}
-                                  onChange={(event) => {
-                                    const next = new Set(selectedPermissionCodes);
-                                    if (event.target.checked) next.add(code);
-                                    else next.delete(code);
-                                    queryClient.setQueryData(["role-permissions", selectedRoleId], Array.from(next).map((item) => ({ id: item, code: item, description: humanPermission(item) })));
-                                  }}
-                                />
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="border-t border-slate-100 p-4">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm text-slate-500">Available permission codes: {availablePermissionCodes.length}</p>
-                    <Button onClick={() => saveRolePermissions.mutate(Array.from(((queryClient.getQueryData(["role-permissions", selectedRoleId]) as PermissionRecord[] | undefined) ?? rolePermissions.data ?? []).map((permission) => permission.code)))}>
-                      Save Permissions
-                    </Button>
-                  </div>
-                </div>
-              </>
-            )}
-          </Card>
-        </div>
+        <PermissionMatrix
+          roles={roleItems.map((role) => ({ id: role.id, name: role.name, description: role.description || humanPermission(role.code) }))}
+          selectedRoleId={selectedRoleId}
+          onSelectRole={setSelectedRoleId}
+          allPermissions={permissions.data ?? []}
+          selectedCodes={matrixCodes}
+          onChange={setMatrixCodes}
+          onSave={() => saveRolePermissions.mutate(Array.from(matrixCodes))}
+          saving={saveRolePermissions.isPending}
+          loading={rolePermissions.isLoading}
+        />
       ) : null}
 
       {tab === "hierarchy" && canViewHierarchy ? (

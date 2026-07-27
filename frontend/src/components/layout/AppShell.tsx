@@ -4,28 +4,80 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, BellRing, CheckSquare, ChevronRight, ChevronsLeft, ChevronsRight, ClipboardList, Database, FileCheck2, Files, LayoutDashboard, LayoutTemplate, ListChecks, LogOut, MapPin, Menu, Search, Users } from "lucide-react";
+import {
+  BarChart3,
+  BellRing,
+  Building2,
+  CheckSquare,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  ClipboardList,
+  Database,
+  FileCheck2,
+  Files,
+  Grid3x3,
+  LayoutDashboard,
+  LayoutTemplate,
+  ListChecks,
+  LogOut,
+  MapPin,
+  MapPinned,
+  Menu,
+  Search,
+  ShieldCheck,
+  Stethoscope,
+  Store,
+  Swords,
+  UserCircle2,
+  Users,
+} from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
 
+const NAV_GROUPS = ["Dashboard", "Configuration", "Masters", "Operations", "Reports", "Settings"];
+
 const nav = [
-  { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Field force" },
-  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Field force" },
-  { href: "/master-requests", label: "My Requests", icon: ClipboardList, group: "Field force", permission: "master_requests.create" },
-  { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Management" },
-  { href: "/admin/masters", label: "Masters", icon: Database, group: "Management" },
-  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Management" },
-  { href: "/reminders", label: "Reminders", icon: BellRing, group: "Management", permission: "reminders.view" },
-  { href: "/reports", label: "Reports", icon: BarChart3, group: "Management", permission: "reports.view" },
-  { href: "/admin/templates", label: "Templates", icon: LayoutTemplate, group: "Configuration" },
-  { href: "/admin/visit-templates", label: "Visit Templates", icon: ListChecks, group: "Configuration" },
-  { href: "/admin/users", label: "Users", icon: Users, group: "Configuration" },
-  { href: "/admin/master-requests", label: "Master Requests", icon: Files, group: "Configuration", permission: "master_requests.review" },
+  { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Dashboard" },
+
+  { href: "/admin/company", label: "Company", icon: Building2, group: "Configuration" },
   { href: "/admin/setup-wizard", label: "Setup Wizard", icon: CheckSquare, group: "Configuration" },
-  { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration" }
+  { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration" },
+  { href: "/admin/visit-templates", label: "Visit Templates", icon: ListChecks, group: "Configuration" },
+  { href: "/admin/templates", label: "Survey Templates", icon: LayoutTemplate, group: "Configuration" },
+
+  { href: "/admin/masters?master=territories", label: "Territories", icon: MapPinned, group: "Masters" },
+  { href: "/admin/masters?master=beats", label: "Beats", icon: MapPin, group: "Masters" },
+  { href: "/admin/masters?master=retailers", label: "Retailers", icon: Store, group: "Masters" },
+  { href: "/admin/masters?master=doctors", label: "Doctors", icon: Stethoscope, group: "Masters" },
+  { href: "/admin/masters?master=practice_locations", label: "Practice Locations", icon: MapPin, group: "Masters" },
+  { href: "/admin/masters?master=hospitals", label: "Hospitals", icon: Building2, group: "Masters" },
+  { href: "/admin/masters?master=products", label: "Products", icon: Database, group: "Masters" },
+  { href: "/admin/masters?master=competitors", label: "Competitors", icon: Swords, group: "Masters" },
+  { href: "/admin/users", label: "Users", icon: Users, group: "Masters" },
+
+  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Operations" },
+  { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Operations" },
+  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Operations" },
+  { href: "/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.create" },
+  { href: "/admin/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.review" },
+  { href: "/notifications", label: "Notifications", icon: BellRing, group: "Operations" },
+  { href: "/reminders", label: "Reminders", icon: BellRing, group: "Operations", permission: "reminders.view" },
+
+  { href: "/reports?category=Retailer%20Visit%20Reports", label: "Retail Visit Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Survey%20Reports", label: "Survey Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Doctor%20Reports", label: "Doctor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Competitor%20Reports", label: "Competitor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Product%20Reports", label: "Product Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=GPS%20Reports", label: "GPS Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+
+  { href: "/admin/users?tab=roles", label: "Roles", icon: ShieldCheck, group: "Settings" },
+  { href: "/admin/users?tab=matrix", label: "Permission Matrix", icon: Grid3x3, group: "Settings" },
+  { href: "/admin/users?tab=audit-logs", label: "Audit Logs", icon: Files, group: "Settings" },
+  { href: "/profile", label: "Profile", icon: UserCircle2, group: "Settings" },
 ];
 
 function ShellSkeleton() {
@@ -89,7 +141,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Button>
         </div>
         <div className="mt-5 space-y-5">
-          {["Field force", "Management", "Configuration"].map((group) => (
+          {NAV_GROUPS.filter((group) => visibleNav.some((item) => item.group === group)).map((group) => (
             <div key={group}>
               {!desktopCollapsed && <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>}
               <div className="space-y-1">

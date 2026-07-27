@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { FieldsTab } from "@/components/visit-templates/FieldsTab";
+import { SectionFieldsManager } from "@/components/visit-templates/SectionFieldsManager";
 import { renderWithClient } from "@/test/testUtils";
 import type { VisitTemplateDetail } from "@/types/visitTemplate";
 
@@ -79,7 +79,7 @@ function makeTemplate(fields = [makeField()]): VisitTemplateDetail {
     show_gps_report: true,
     role_visibility: {},
     sections: [
-      { id: "sec-1", visit_template_id: "tpl-1", section_key: "product_observation", label: "Product Observation", description: null, icon: null, sort_order: 1, is_enabled: true, is_collapsible: true, fields, created_at: "", updated_at: "" },
+      { id: "sec-1", visit_template_id: "tpl-1", section_key: "visit_outcome", label: "Visit Outcome", description: null, icon: null, sort_order: 1, is_enabled: true, is_collapsible: true, fields, created_at: "", updated_at: "" },
     ],
     active_products: [],
     created_at: "",
@@ -87,10 +87,10 @@ function makeTemplate(fields = [makeField()]): VisitTemplateDetail {
   };
 }
 
-describe("FieldsTab", () => {
-  it("opens the Add Field drawer and creates a field scoped to the active section", async () => {
+describe("SectionFieldsManager", () => {
+  it("opens the Add Field drawer and creates a field scoped to the section", async () => {
     createFieldMock.mockResolvedValue({});
-    renderWithClient(<FieldsTab template={makeTemplate([])} />);
+    renderWithClient(<SectionFieldsManager template={makeTemplate([])} sectionKey="visit_outcome" />);
 
     await userEvent.click(screen.getByRole("button", { name: /add field/i }));
     await userEvent.type(screen.getByLabelText("Label"), "Stock Available");
@@ -104,7 +104,7 @@ describe("FieldsTab", () => {
 
   it("opens Edit prefilled with the existing field's values and saves an update", async () => {
     updateFieldMock.mockResolvedValue({});
-    renderWithClient(<FieldsTab template={makeTemplate([makeField({ label: "Scheme", field_key: "scheme", required: true })])} />);
+    renderWithClient(<SectionFieldsManager template={makeTemplate([makeField({ label: "Scheme", field_key: "scheme", required: true })])} sectionKey="visit_outcome" />);
 
     await userEvent.click(screen.getByRole("button", { name: /edit/i }));
     expect(screen.getByDisplayValue("Scheme")).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("FieldsTab", () => {
 
   it("duplicates a field with a derived unique field_key", async () => {
     createFieldMock.mockResolvedValue({});
-    renderWithClient(<FieldsTab template={makeTemplate([makeField({ label: "Scheme", field_key: "scheme" })])} />);
+    renderWithClient(<SectionFieldsManager template={makeTemplate([makeField({ label: "Scheme", field_key: "scheme" })])} sectionKey="visit_outcome" />);
 
     await userEvent.click(screen.getByRole("button", { name: /duplicate/i }));
 
@@ -128,7 +128,7 @@ describe("FieldsTab", () => {
 
   it("deletes a field after confirming", async () => {
     deleteFieldMock.mockResolvedValue({ ok: true });
-    renderWithClient(<FieldsTab template={makeTemplate([makeField({ label: "Scheme" })])} />);
+    renderWithClient(<SectionFieldsManager template={makeTemplate([makeField({ label: "Scheme" })])} sectionKey="visit_outcome" />);
 
     await userEvent.click(screen.getByRole("button", { name: /delete/i }));
     expect(await screen.findByText(/delete field\?/i)).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("FieldsTab", () => {
   it("moves a field up/down within its section via reorder", async () => {
     reorderFieldsMock.mockResolvedValue([]);
     const fields = [makeField({ id: "field-1", label: "First", sort_order: 1 }), makeField({ id: "field-2", label: "Second", field_key: "second", sort_order: 2 })];
-    renderWithClient(<FieldsTab template={makeTemplate(fields)} />);
+    renderWithClient(<SectionFieldsManager template={makeTemplate(fields)} sectionKey="visit_outcome" />);
 
     const downButtons = screen.getAllByLabelText(/move first down/i);
     await userEvent.click(downButtons[0]);
@@ -155,7 +155,7 @@ describe("FieldsTab", () => {
   });
 
   it("explains rather than showing a blank list when the section has no fields yet", () => {
-    renderWithClient(<FieldsTab template={makeTemplate([])} />);
-    expect(screen.getByText(/no fields configured for this section yet/i)).toBeInTheDocument();
+    renderWithClient(<SectionFieldsManager template={makeTemplate([])} sectionKey="visit_outcome" />);
+    expect(screen.getByText(/no fields configured yet/i)).toBeInTheDocument();
   });
 });

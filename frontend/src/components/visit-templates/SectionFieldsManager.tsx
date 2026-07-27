@@ -8,11 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
-import { TabBar } from "@/components/shared/TabBar";
 import { VisitFieldEditorDrawer } from "@/components/visit-templates/VisitFieldEditorDrawer";
 import { createVisitTemplateField, deleteVisitTemplateField, reorderVisitTemplateFields } from "@/lib/visitTemplateApi";
 import { VISIT_FIELD_TYPE_OPTIONS } from "@/lib/visitFieldOptionsSource";
-import type { VisitTemplateDetail, VisitTemplateField } from "@/types/visitTemplate";
+import type { VisitSectionKey, VisitTemplateDetail, VisitTemplateField } from "@/types/visitTemplate";
 
 function fieldTypeLabel(type: string) {
   return VISIT_FIELD_TYPE_OPTIONS.find((option) => option.key === type)?.label ?? type;
@@ -29,12 +28,13 @@ function nextFieldKey(baseKey: string, existingKeys: Set<string>) {
   return attempt;
 }
 
-export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
+/** A single-section field editor -- the same "add/edit/reorder/delete field" capability as the
+ * old multi-section Fields tab, scoped to one section so it can drop straight into a step of
+ * the wizard without needing its own internal section switcher. */
+export function SectionFieldsManager({ template, sectionKey }: { template: VisitTemplateDetail; sectionKey: VisitSectionKey }) {
   const qc = useQueryClient();
-  const sections = useMemo(() => [...template.sections].sort((a, b) => a.sort_order - b.sort_order), [template.sections]);
-  const [activeSectionId, setActiveSectionId] = useState(sections[0]?.id ?? "");
-  const activeSection = sections.find((section) => section.id === activeSectionId) ?? sections[0];
-  const fields = useMemo(() => [...(activeSection?.fields ?? [])].sort((a, b) => a.sort_order - b.sort_order), [activeSection]);
+  const section = template.sections.find((item) => item.section_key === sectionKey);
+  const fields = useMemo(() => [...(section?.fields ?? [])].sort((a, b) => a.sort_order - b.sort_order), [section]);
 
   const [editing, setEditing] = useState<VisitTemplateField | undefined>(undefined);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -51,10 +51,20 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
     onError: (error) => toast({ title: "Could not reorder fields", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
+  const remove = useMutation({
+    mutationFn: (fieldId: string) => deleteVisitTemplateField(fieldId),
+    onSuccess: () => {
+      invalidate();
+      toast({ title: "Field deleted", tone: "success" });
+      setDeleteTarget(undefined);
+    },
+    onError: (error) => toast({ title: "Could not delete the field", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
   const duplicate = useMutation({
     mutationFn: (source: VisitTemplateField) => {
       const existingKeys = new Set(fields.map((item) => item.field_key));
-      return createVisitTemplateField(template.id, activeSection!.id, {
+      return createVisitTemplateField(template.id, section!.id, {
         field_key: nextFieldKey(source.field_key, existingKeys),
         label: `${source.label} (Copy)`,
         field_type: source.field_type,
@@ -76,16 +86,6 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
     onError: (error) => toast({ title: "Could not duplicate the field", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
-  const remove = useMutation({
-    mutationFn: (fieldId: string) => deleteVisitTemplateField(fieldId),
-    onSuccess: () => {
-      invalidate();
-      toast({ title: "Field deleted", tone: "success" });
-      setDeleteTarget(undefined);
-    },
-    onError: (error) => toast({ title: "Could not delete the field", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
-  });
-
   function move(fieldId: string, direction: -1 | 1) {
     const index = fields.findIndex((item) => item.id === fieldId);
     const target = index + direction;
@@ -95,16 +95,14 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
     reorder.mutate(next);
   }
 
-  if (!sections.length) {
-    return <p className="text-sm text-slate-500">This template has no sections yet.</p>;
+  if (!section) {
+    return <p className="text-sm text-slate-500">This template does not have this section enabled yet. Enable it under Visit Sections first.</p>;
   }
 
   return (
     <div className="space-y-4">
-      <TabBar items={sections.map((section) => ({ key: section.id, label: section.label, badge: String(section.fields.length) }))} activeKey={activeSection?.id ?? ""} onChange={setActiveSectionId} />
-
       <div className="flex items-center justify-between">
-        <p className="text-sm text-slate-500">Fields configured for the &quot;{activeSection?.label}&quot; section.</p>
+        <p className="text-sm text-slate-500">Fields field staff fill in when they record the visit outcome.</p>
         <Button
           type="button"
           onClick={() => {
@@ -116,7 +114,7 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
         </Button>
       </div>
 
-      {!fields.length && <p className="text-sm text-slate-400">No fields configured for this section yet. Core identity fields are always shown to field staff regardless.</p>}
+      {!fields.length && <p className="text-sm text-slate-400">No fields configured yet.</p>}
 
       <div className="space-y-3">
         {fields.map((field, index) => (
@@ -129,7 +127,6 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
                   <Badge tone="slate">{fieldTypeLabel(field.field_type)}</Badge>
                   <Badge tone={field.required ? "amber" : "slate"}>{field.required ? "Required" : "Optional"}</Badge>
                   <Badge tone={field.visible ? "green" : "slate"}>{field.visible ? "Visible" : "Hidden"}</Badge>
-                  {field.readonly && <Badge tone="slate">Readonly</Badge>}
                 </div>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -161,15 +158,7 @@ export function FieldsTab({ template }: { template: VisitTemplateDetail }) {
         ))}
       </div>
 
-      {activeSection && (
-        <VisitFieldEditorDrawer
-          open={drawerOpen}
-          templateId={template.id}
-          sectionId={activeSection.id}
-          field={editing}
-          onClose={() => setDrawerOpen(false)}
-        />
-      )}
+      <VisitFieldEditorDrawer open={drawerOpen} templateId={template.id} sectionId={section.id} field={editing} onClose={() => setDrawerOpen(false)} />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}

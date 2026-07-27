@@ -104,7 +104,8 @@ export default function NotificationsPage() {
           <div className="border-b border-slate-100 p-4"><h3 className="section-title">Inbox</h3><p className="muted-copy mt-1">Showing {rows.length} of {total} notifications.</p></div>
           <div className="divide-y divide-slate-100">
             {notifications.isLoading && <div className="p-6 text-sm text-slate-500">Loading notifications...</div>}
-            {!notifications.isLoading && !rows.length && <div className="p-10 text-center text-sm text-slate-500">No notifications found for this filter.</div>}
+            {notifications.isError && <div className="p-6 text-sm text-rose-600">Could not load notifications right now. Please try again.</div>}
+            {!notifications.isLoading && !notifications.isError && !rows.length && <div className="p-10 text-center text-sm text-slate-500">No notifications found for this filter.</div>}
             {rows.map((item) => (
               <div key={item.id} className={`p-4 ${item.is_read ? "bg-white" : "bg-brand-50/40"}`}>
                 <div className="flex items-start gap-3">
@@ -136,6 +137,7 @@ export default function NotificationsPage() {
         <Card id="preferences" className="p-4">
           <h3 className="section-title">Notification Preferences</h3>
           <p className="muted-copy mt-1">Choose which updates should appear in-app now and which channels can be enabled later.</p>
+          {preferences.isError && <p className="mt-3 text-sm text-rose-600">Could not load your preferences right now.</p>}
           <div className="mt-4 space-y-3">
             {preferenceFields.map((field) => (
               <label key={field.key} className="flex items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-3 text-sm font-bold normal-case tracking-normal text-slate-700">

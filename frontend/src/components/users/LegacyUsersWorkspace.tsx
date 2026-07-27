@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { toast } from "@/components/ui/toast";
 import { api, pageUrl } from "@/lib/api";
+import { CreateUserWizard } from "@/components/users/CreateUserWizard";
 import type { MasterRecord, Page } from "@/types/master";
 
 export type LegacyUserRecord = MasterRecord & {
@@ -40,6 +41,8 @@ function formatDateTime(value?: string | null) {
   }).format(parsed);
 }
 
+/** Editing an existing user's profile, role, and assignment. Creating a new user goes through
+ * CreateUserWizard instead -- that's the only place a temporary password gets set. */
 function UserDrawer({
   open,
   user,
@@ -55,14 +58,14 @@ function UserDrawer({
   territories: MasterRecord[];
   managers: LegacyUserRecord[];
   onClose: () => void;
-  onSave: (values: Partial<LegacyUserRecord> & { password?: string }) => void;
+  onSave: (values: Partial<LegacyUserRecord>) => void;
 }) {
-  if (!open) return null;
+  if (!open || !user) return null;
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-sm">
       <aside className="ml-auto h-full w-full max-w-xl overflow-y-auto bg-white shadow-soft">
         <div className="border-b border-slate-100 p-5">
-          <h2 className="text-xl font-black text-brand-900">{user ? "Edit User" : "Add User"}</h2>
+          <h2 className="text-xl font-black text-brand-900">Edit User</h2>
           <p className="muted-copy">Assign role, territory, manager, and account status.</p>
         </div>
         <form
@@ -77,7 +80,6 @@ function UserDrawer({
               role_id: String(formData.get("role_id")),
               territory_id: String(formData.get("territory_id") || "") || undefined,
               manager_id: String(formData.get("manager_id") || "") || undefined,
-              password: String(formData.get("password") || "") || undefined,
               is_active: formData.get("is_active") === "on",
             });
           }}
@@ -87,20 +89,20 @@ function UserDrawer({
             <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <label>Name</label>
-                <input name="name" defaultValue={user?.name ?? ""} required />
+                <input name="name" defaultValue={user.name} required />
               </div>
               <div>
                 <label>Email</label>
-                <input name="email" type="email" defaultValue={user?.email ?? ""} required />
+                <input name="email" type="email" defaultValue={user.email} required />
               </div>
               <div>
                 <label>Phone</label>
-                <input name="phone" defaultValue={user?.phone ?? ""} />
-                <PhoneActions phone={user?.phone} entityType="User" entityName={user?.name} compact />
+                <input name="phone" defaultValue={user.phone ?? ""} />
+                <PhoneActions phone={user.phone} entityType="User" entityName={user.name} compact />
               </div>
               <div>
                 <label>Role</label>
-                <select name="role_id" defaultValue={user?.role_id ?? roles[0]?.id} required>
+                <select name="role_id" defaultValue={user.role_id ?? roles[0]?.id} required>
                   {roles.map((role) => (
                     <option key={role.id} value={role.id}>
                       {role.name}
@@ -116,7 +118,7 @@ function UserDrawer({
             <div className="grid gap-3 md:grid-cols-2">
               <div>
                 <label>Territory</label>
-                <select name="territory_id" defaultValue={user?.territory_id ?? ""}>
+                <select name="territory_id" defaultValue={user.territory_id ?? ""}>
                   <option value="">Unassigned</option>
                   {territories.map((territory) => (
                     <option key={territory.id} value={territory.id}>
@@ -127,10 +129,10 @@ function UserDrawer({
               </div>
               <div>
                 <label>Manager</label>
-                <select name="manager_id" defaultValue={user?.manager_id ?? ""}>
+                <select name="manager_id" defaultValue={user.manager_id ?? ""}>
                   <option value="">No manager</option>
                   {managers
-                    .filter((manager) => manager.id !== user?.id)
+                    .filter((manager) => manager.id !== user.id)
                     .map((manager) => (
                       <option key={manager.id} value={manager.id}>
                         {manager.name}
@@ -138,17 +140,11 @@ function UserDrawer({
                     ))}
                 </select>
               </div>
-              {!user ? (
-                <div className="md:col-span-2">
-                  <label>Temporary Password</label>
-                  <input name="password" type="password" minLength={8} required />
-                </div>
-              ) : null}
             </div>
           </section>
 
           <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal">
-            <input type="checkbox" name="is_active" defaultChecked={user?.is_active ?? true} className="size-5" />
+            <input type="checkbox" name="is_active" defaultChecked={user.is_active} className="size-5" />
             Active user
           </label>
 
@@ -209,6 +205,7 @@ export function LegacyUsersWorkspace({
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<LegacyUserRecord>();
   const [resetUser, setResetUser] = useState<LegacyUserRecord>();
   const [deleteUser, setDeleteUser] = useState<LegacyUserRecord>();
@@ -254,10 +251,7 @@ export function LegacyUsersWorkspace({
   };
 
   const saveUser = useMutation({
-    mutationFn: (values: Partial<LegacyUserRecord> & { password?: string }) =>
-      editingUser
-        ? api(`/users/${editingUser.id}`, { method: "PATCH", body: JSON.stringify(values) })
-        : api("/users", { method: "POST", body: JSON.stringify(values) }),
+    mutationFn: (values: Partial<LegacyUserRecord>) => api(`/users/${editingUser!.id}`, { method: "PATCH", body: JSON.stringify(values) }),
     onSuccess: () => {
       setDrawerOpen(false);
       setEditingUser(undefined);
@@ -308,7 +302,7 @@ export function LegacyUsersWorkspace({
               <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
               <input className="pl-9" placeholder="Search users" value={search} onChange={(event) => setSearch(event.target.value)} />
             </label>
-            <Button onClick={() => { setEditingUser(undefined); setDrawerOpen(true); }}>
+            <Button onClick={() => setCreateOpen(true)}>
               <Plus size={16} /> Add User
             </Button>
           </div>
@@ -386,6 +380,7 @@ export function LegacyUsersWorkspace({
         ) : null}
       </Card>
 
+      <CreateUserWizard open={createOpen} onClose={() => setCreateOpen(false)} />
       <UserDrawer
         open={drawerOpen}
         user={editingUser}

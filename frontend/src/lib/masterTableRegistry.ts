@@ -116,6 +116,22 @@ export const MASTER_TABLE_REGISTRY: Record<MasterKey, MasterColumn[]> = {
     { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
     { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
   ],
+  beats: [
+    { key: "beat", heading: "Beat", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.code, shortId(row)) },
+    { key: "territory", heading: "Territory", type: "text", getValue: (row, lookups) => territoryLabel(row, lookups) },
+    { key: "description", heading: "Description", type: "text", getValue: (row) => text(row.description) },
+    { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
+    { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
+  ],
+  practice_locations: [
+    { key: "location", heading: "Practice Location", type: "identity", required: true, getValue: (row) => text(row.clinic_name, "Practice location"), getSecondary: (row) => text(row.location_type, shortId(row)) },
+    { key: "doctor", heading: "Doctor", type: "text", getValue: (row, lookups) => lookupName(lookups, "doctors", row.doctor_id) },
+    { key: "territory", heading: "Territory", type: "text", getValue: (row, lookups) => territoryLabel(row, lookups) },
+    { key: "city", heading: "City", type: "text", getValue: (row) => text(row.city) },
+    { key: "contact", heading: "Contact", type: "phone", getValue: (row) => text(row.contact_number) },
+    { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
+    { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
+  ],
   specialities: [
     { key: "speciality", heading: "Speciality", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.code, shortId(row)) },
     { key: "code", heading: "Code", type: "text", getValue: (row) => text(row.code) },

@@ -103,7 +103,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const visibleNav = useMemo(() => nav.filter((item) => !item.permission || hasPermission(user, item.permission)), [user]);
   const breadcrumb = useMemo(() => {
     const current = visibleNav.find((item) => item.href === path) ?? nav.find((item) => item.href === path);
-    return current ? [current.group, current.label] : ["Workspace"];
+    if (!current) return ["Workspace"];
+    // Collapse to a single crumb when the group and label are the same (e.g. the
+    // top-level "Dashboard" item), instead of showing "Dashboard > Dashboard".
+    return current.group === current.label ? [current.label] : [current.group, current.label];
   }, [path, visibleNav]);
 
   useEffect(() => {
@@ -171,7 +174,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Button variant="ghost" className="px-3 lg:hidden"><Menu size={18} /></Button>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              {breadcrumb.map((item, index) => <span key={item} className="inline-flex items-center gap-1">{index > 0 && <ChevronRight size={13} />}{item}</span>)}
+              {breadcrumb.map((item, index) => <span key={`${index}-${item}`} className="inline-flex items-center gap-1">{index > 0 && <ChevronRight size={13} />}{item}</span>)}
             </div>
             <h1 className={`truncate font-black tracking-tight text-brand-900 ${isSurveyPage ? "text-base md:text-lg" : "text-lg md:text-2xl"}`}>{breadcrumb.at(-1)}</h1>
           </div>

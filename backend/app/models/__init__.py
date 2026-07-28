@@ -1,3 +1,4 @@
+from app.models.attendance import Attendance, AttendanceStatus
 from app.models.audit import AuditLog
 from app.models.beat import Beat
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
@@ -11,6 +12,7 @@ from app.models.master_request import (
     MasterRequestValue,
 )
 from app.models.notification import DeviceToken, Notification, NotificationOutbox, NotificationPreference
+from app.models.order import Order, OrderItem, OrderStatus
 from app.models.reminder import Reminder, ReminderAssignment, ReminderDeliveryLog, ReminderRecipient
 from app.models.retailer_visit import (
     RetailerVisit,
@@ -34,6 +36,8 @@ from app.models.visit_template import (
 from app.models.workforce import Designation, Division, EmployeeManagerAssignment, EmployeeTerritoryAssignment, Region, Zone
 
 __all__ = [
+    "Attendance",
+    "AttendanceStatus",
     "AuditLog",
     "Beat",
     "Company",
@@ -57,6 +61,9 @@ __all__ = [
     "Notification",
     "NotificationOutbox",
     "NotificationPreference",
+    "Order",
+    "OrderItem",
+    "OrderStatus",
     "Reminder",
     "ReminderAssignment",
     "ReminderDeliveryLog",

@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time
+from decimal import Decimal
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -10,7 +11,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.attendance import Attendance
 from app.models.master import Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
+from app.models.order import Order, OrderStatus
+from app.models.retailer_visit import RetailerVisit, VisitStatus
 from app.models.survey import SurveyEntry, SurveyTemplate
 from app.models.user import Role, User
 from app.schemas.report import ReportCatalogItem, ReportColumn, ReportResult, ReportSummaryCard
@@ -74,6 +78,11 @@ REPORT_DEFINITIONS: list[ReportDefinition] = [
     ReportDefinition("monthly_user_productivity", "Monthly User Productivity", "Month-wise productivity trend by user.", "User & Productivity Reports", ["date_from", "date_to", "user_id", "territory_id"], ["csv", "xlsx", "pdf"], "monthly_user_productivity"),
     ReportDefinition("role_wise_user_report", "Role-wise User Report", "Role-level user and activation distribution.", "User & Productivity Reports", ["search"], ["csv", "xlsx", "pdf"], "role_wise_user_report"),
     ReportDefinition("permission_assignment_report", "Permission Assignment Report", "Role-wise permission assignments from the live RBAC matrix.", "User & Productivity Reports", ["search"], ["csv", "xlsx", "pdf"], "permission_assignment_report"),
+    ReportDefinition("top_retailers_by_sales", "Top Retailers by Sales", "Retailers ranked by total order value from collected orders.", "Retailer Visit Reports", ["territory_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_retailers_by_sales"),
+    ReportDefinition("top_doctors_by_prescriptions", "Top Doctors by Prescriptions", "Doctors ranked by estimated prescription volume from submitted visits.", "Doctor Reports", ["territory_id", "product_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_doctors_by_prescriptions"),
+    ReportDefinition("top_employees_by_sales", "Top Employees (MRs) by Sales", "Field staff ranked by total order value collected.", "User & Productivity Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_employees_by_sales"),
+    ReportDefinition("attendance_report", "Attendance Report", "Daily attendance records with punch times and status.", "Attendance Reports", ["user_id", "territory_id", "status", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "attendance_report"),
+    ReportDefinition("orders_report", "Orders Report", "Every order collected from field visits and its current status.", "Order Reports", ["territory_id", "user_id", "status", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "orders_report"),
 ]
 REPORT_INDEX = {item.key: item for item in REPORT_DEFINITIONS}
 
@@ -599,6 +608,279 @@ async def _permission_assignment_report(db: AsyncSession, user: User, filters: d
     return columns, rows, summary
 
 
+async def _top_retailers_by_sales(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Order).options(selectinload(Order.items)).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value)
+    if user.role.code == "field_staff":
+        stmt = stmt.where(Order.mr_user_id == user.id)
+    if filters.get("territory_id"):
+        stmt = stmt.where(Order.territory_id == filters["territory_id"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Order.order_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Order.order_date <= filters["date_to"])
+    orders = list((await db.scalars(stmt)).all())
+
+    retailers = {retailer.id: retailer for retailer in await _retailers(db, user)}
+    territories = {territory.id: territory for territory in await _territories(db, user)}
+    buckets: dict[Any, dict[str, Any]] = {}
+    for order in orders:
+        retailer = retailers.get(order.retailer_id)
+        territory = territories.get(order.territory_id)
+        bucket = buckets.setdefault(order.retailer_id, {
+            "retailer": retailer.name if retailer else "Unknown",
+            "territory": (territory.area or territory.name) if territory else None,
+            "orders_count": 0,
+            "total_quantity": Decimal("0"),
+            "total_sales_amount": Decimal("0"),
+        })
+        bucket["orders_count"] += 1
+        bucket["total_quantity"] += sum((item.quantity for item in order.items), Decimal("0"))
+        bucket["total_sales_amount"] += order.total_amount or Decimal("0")
+
+    rows = [
+        {
+            "retailer": bucket["retailer"],
+            "territory": bucket["territory"],
+            "orders_count": bucket["orders_count"],
+            "total_quantity": float(bucket["total_quantity"]),
+            "total_sales_amount": float(bucket["total_sales_amount"]),
+        }
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "total_sales_amount", reverse=True)
+    columns = [
+        ReportColumn(key="retailer", label="Retailer"), ReportColumn(key="territory", label="Territory"),
+        ReportColumn(key="orders_count", label="Orders"), ReportColumn(key="total_quantity", label="Total Quantity"),
+        ReportColumn(key="total_sales_amount", label="Total Sales Amount"),
+    ]
+    summary = [
+        _summary_card("Retailers", len(rows)),
+        _summary_card("Total Orders", sum(row["orders_count"] for row in rows)),
+        _summary_card("Total Sales Amount", round(sum(row["total_sales_amount"] for row in rows), 2)),
+    ]
+    return columns, rows, summary
+
+
+async def _top_doctors_by_prescriptions(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id, RetailerVisit.status == VisitStatus.SUBMITTED.value)
+    if user.role.code == "field_staff":
+        stmt = stmt.where(RetailerVisit.mr_user_id == user.id)
+    if filters.get("territory_id"):
+        stmt = stmt.where(RetailerVisit.territory_id == filters["territory_id"])
+    if filters.get("date_from"):
+        stmt = stmt.where(RetailerVisit.visit_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(RetailerVisit.visit_date <= filters["date_to"])
+    visits = list((await db.scalars(stmt)).all())
+
+    doctors = {doctor.id: doctor for doctor in await _doctors(db, user)}
+    territories = {territory.id: territory for territory in await _territories(db, user)}
+    product_filter = filters.get("product_id")
+    buckets: dict[Any, dict[str, Any]] = {}
+    for visit in visits:
+        territory = territories.get(visit.territory_id)
+        for prescription in visit.prescriptions:
+            if product_filter and prescription.product_id != product_filter:
+                continue
+            doctor = doctors.get(prescription.doctor_id)
+            bucket = buckets.setdefault(prescription.doctor_id, {
+                "doctor": doctor.name if doctor else "Unknown",
+                "territory": (territory.area or territory.name) if territory else None,
+                "prescription_events": 0,
+                "total_estimated_prescriptions": 0,
+                "products": set(),
+            })
+            bucket["prescription_events"] += 1
+            bucket["total_estimated_prescriptions"] += prescription.estimated_prescription_count or 0
+            if prescription.product_id:
+                bucket["products"].add(prescription.product_id)
+
+    rows = [
+        {
+            "doctor": bucket["doctor"],
+            "territory": bucket["territory"],
+            "prescription_events": bucket["prescription_events"],
+            "total_estimated_prescriptions": bucket["total_estimated_prescriptions"],
+            "products_covered": len(bucket["products"]),
+        }
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "total_estimated_prescriptions", reverse=True)
+    columns = [
+        ReportColumn(key="doctor", label="Doctor"), ReportColumn(key="territory", label="Territory"),
+        ReportColumn(key="prescription_events", label="Prescription Events"),
+        ReportColumn(key="total_estimated_prescriptions", label="Total Estimated Prescriptions"),
+        ReportColumn(key="products_covered", label="Products Covered"),
+    ]
+    summary = [
+        _summary_card("Doctors Covered", len(rows)),
+        _summary_card("Total Estimated Prescriptions", sum(row["total_estimated_prescriptions"] for row in rows)),
+    ]
+    return columns, rows, summary
+
+
+async def _top_employees_by_sales(db: AsyncSession, user: User, filters: dict[str, Any]):
+    order_stmt = select(Order).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value)
+    visit_stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id, RetailerVisit.status == VisitStatus.SUBMITTED.value)
+    if user.role.code == "field_staff":
+        order_stmt = order_stmt.where(Order.mr_user_id == user.id)
+        visit_stmt = visit_stmt.where(RetailerVisit.mr_user_id == user.id)
+    if filters.get("territory_id"):
+        order_stmt = order_stmt.where(Order.territory_id == filters["territory_id"])
+        visit_stmt = visit_stmt.where(RetailerVisit.territory_id == filters["territory_id"])
+    if filters.get("user_id"):
+        order_stmt = order_stmt.where(Order.mr_user_id == filters["user_id"])
+        visit_stmt = visit_stmt.where(RetailerVisit.mr_user_id == filters["user_id"])
+    if filters.get("date_from"):
+        order_stmt = order_stmt.where(Order.order_date >= filters["date_from"])
+        visit_stmt = visit_stmt.where(RetailerVisit.visit_date >= filters["date_from"])
+    if filters.get("date_to"):
+        order_stmt = order_stmt.where(Order.order_date <= filters["date_to"])
+        visit_stmt = visit_stmt.where(RetailerVisit.visit_date <= filters["date_to"])
+
+    orders = list((await db.scalars(order_stmt)).all())
+    visit_counts: Counter = Counter(visit.mr_user_id for visit in (await db.scalars(visit_stmt)).all())
+
+    users_by_id = {item.id: item for item in await _users(db, user, filters.get("territory_id"))}
+    territories = {territory.id: territory for territory in await _territories(db, user)}
+    buckets: dict[Any, dict[str, Any]] = {}
+    for order in orders:
+        mr = users_by_id.get(order.mr_user_id)
+        territory = territories.get(order.territory_id)
+        bucket = buckets.setdefault(order.mr_user_id, {
+            "mr_name": mr.name if mr else "Unknown",
+            "role": mr.role.name if mr and mr.role else None,
+            "territory": (territory.area or territory.name) if territory else None,
+            "orders_count": 0,
+            "total_sales_amount": Decimal("0"),
+        })
+        bucket["orders_count"] += 1
+        bucket["total_sales_amount"] += order.total_amount or Decimal("0")
+
+    rows = [
+        {
+            "mr_name": bucket["mr_name"],
+            "role": bucket["role"],
+            "territory": bucket["territory"],
+            "orders_count": bucket["orders_count"],
+            "total_sales_amount": float(bucket["total_sales_amount"]),
+            "visits_submitted": visit_counts.get(mr_id, 0),
+        }
+        for mr_id, bucket in buckets.items()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "total_sales_amount", reverse=True)
+    columns = [
+        ReportColumn(key="mr_name", label="MR"), ReportColumn(key="role", label="Role"), ReportColumn(key="territory", label="Territory"),
+        ReportColumn(key="orders_count", label="Orders"), ReportColumn(key="total_sales_amount", label="Total Sales Amount"),
+        ReportColumn(key="visits_submitted", label="Visits Submitted"),
+    ]
+    summary = [
+        _summary_card("MRs", len(rows)),
+        _summary_card("Total Sales Amount", round(sum(row["total_sales_amount"] for row in rows), 2)),
+    ]
+    return columns, rows, summary
+
+
+async def _attendance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Attendance).where(Attendance.company_id == user.company_id)
+    if user.role.code == "field_staff":
+        stmt = stmt.where(Attendance.user_id == user.id)
+    if filters.get("user_id"):
+        stmt = stmt.where(Attendance.user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(Attendance.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Attendance.attendance_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Attendance.attendance_date <= filters["date_to"])
+    records = list((await db.scalars(stmt.order_by(Attendance.attendance_date.desc()))).all())
+
+    scoped_users = await _users(db, user, filters.get("territory_id"))
+    users_by_id = {item.id: item for item in scoped_users}
+    if filters.get("territory_id"):
+        records = [record for record in records if record.user_id in users_by_id]
+
+    rows = [
+        {
+            "employee": users_by_id[record.user_id].name if record.user_id in users_by_id else "Unknown",
+            "attendance_date": record.attendance_date.isoformat(),
+            "status": record.status,
+            "punch_in_at": record.punch_in_at.isoformat() if record.punch_in_at else None,
+            "punch_out_at": record.punch_out_at.isoformat() if record.punch_out_at else None,
+            "total_hours": float(record.total_hours) if record.total_hours is not None else None,
+            "is_late": record.is_late,
+        }
+        for record in records
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="employee", label="Employee"), ReportColumn(key="attendance_date", label="Date"),
+        ReportColumn(key="status", label="Status"), ReportColumn(key="punch_in_at", label="Punch In"),
+        ReportColumn(key="punch_out_at", label="Punch Out"), ReportColumn(key="total_hours", label="Total Hours"),
+        ReportColumn(key="is_late", label="Late"),
+    ]
+    summary = [
+        _summary_card("Present", sum(1 for row in rows if row["status"] == "present")),
+        _summary_card("Half Day", sum(1 for row in rows if row["status"] == "half_day")),
+        _summary_card("On Leave", sum(1 for row in rows if row["status"] == "on_leave")),
+        _summary_card("Marked Absent", sum(1 for row in rows if row["status"] == "absent")),
+        _summary_card("Late Arrivals", sum(1 for row in rows if row["is_late"])),
+        _summary_card("Scoped Employees", len(scoped_users), helper="Roster size for context -- rows only exist for users who have punched in or been marked"),
+    ]
+    return columns, rows, summary
+
+
+async def _orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Order).where(Order.company_id == user.company_id)
+    if user.role.code == "field_staff":
+        stmt = stmt.where(Order.mr_user_id == user.id)
+    if filters.get("territory_id"):
+        stmt = stmt.where(Order.territory_id == filters["territory_id"])
+    if filters.get("user_id"):
+        stmt = stmt.where(Order.mr_user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(Order.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Order.order_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Order.order_date <= filters["date_to"])
+    orders = list((await db.scalars(stmt.order_by(Order.order_date.desc()))).all())
+
+    retailers = {retailer.id: retailer for retailer in await _retailers(db, user)}
+    users_by_id = {item.id: item for item in await _users(db, user)}
+    territories = {territory.id: territory for territory in await _territories(db, user)}
+    rows = [
+        {
+            "order_reference": order.order_reference,
+            "retailer": retailers[order.retailer_id].name if order.retailer_id in retailers else "Unknown",
+            "mr": users_by_id[order.mr_user_id].name if order.mr_user_id in users_by_id else "Unknown",
+            "territory": ((territories[order.territory_id].area or territories[order.territory_id].name) if order.territory_id in territories else None),
+            "order_date": order.order_date.isoformat(),
+            "status": order.status,
+            "total_amount": float(order.total_amount) if order.total_amount is not None else None,
+            "updated_at": order.updated_at.isoformat(),
+        }
+        for order in orders
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="order_reference", label="Order Reference"), ReportColumn(key="retailer", label="Retailer"),
+        ReportColumn(key="mr", label="MR"), ReportColumn(key="territory", label="Territory"),
+        ReportColumn(key="order_date", label="Order Date"), ReportColumn(key="status", label="Status"),
+        ReportColumn(key="total_amount", label="Total Amount"), ReportColumn(key="updated_at", label="Updated At"),
+    ]
+    summary = [
+        _summary_card("Total Orders", len(rows)),
+        _summary_card("Total Value", round(sum(row["total_amount"] or 0 for row in rows), 2)),
+        _summary_card("Pending", sum(1 for row in rows if row["status"] == "pending")),
+        _summary_card("Delivered", sum(1 for row in rows if row["status"] == "delivered")),
+    ]
+    return columns, rows, summary
+
+
 HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "survey_entry_summary": _survey_entry_summary,
     "daily_survey_report": lambda db, user, filters: _grouped_entry_report(db, user, filters, "day", "Date"),
@@ -641,6 +923,11 @@ HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "monthly_user_productivity": lambda db, user, filters: _user_productivity_time_group(db, user, filters, "month"),
     "role_wise_user_report": _role_wise_user_report,
     "permission_assignment_report": _permission_assignment_report,
+    "top_retailers_by_sales": _top_retailers_by_sales,
+    "top_doctors_by_prescriptions": _top_doctors_by_prescriptions,
+    "top_employees_by_sales": _top_employees_by_sales,
+    "attendance_report": _attendance_report,
+    "orders_report": _orders_report,
 }
 
 

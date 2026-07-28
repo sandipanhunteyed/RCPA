@@ -3,9 +3,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 
 from app.api.routers import auth, companies, competitors, dashboard, degrees, designations, divisions, doctors, employees, exports, hospitals, master_requests, notifications, permissions, products, regions, reminders, reports, retailers, roles, specialities, survey_entries, survey_templates, territories, users, workforce, zones
+from app.api.routers import attendance
 from app.api.routers import audit_logs
 from app.api.routers import beats
 from app.api.routers import doctor_practice
+from app.api.routers import orders
 from app.api.routers import retailer_visit_children
 from app.api.routers import retailer_visits
 from app.api.routers import visit_templates
@@ -74,6 +76,8 @@ for router in [
     notifications.router,
     permissions.router,
     audit_logs.router,
+    attendance.router,
+    orders.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

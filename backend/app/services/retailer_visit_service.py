@@ -17,9 +17,11 @@ from app.models.user import Company, RoleCode, User
 from app.models.workforce import EmployeeTerritoryAssignment
 from app.schemas.notification import NotificationCreate
 from app.schemas.retailer_visit import RetailerVisitCreate, RetailerVisitUpdate, VisitCancelRequest, VisitCheckInRequest, VisitCheckOutRequest
+from app.models.order import Order
 from app.services import geo_service
 from app.services.audit_service import audit
 from app.services.notification_service import notification_service
+from app.services.order_service import promote_visit_to_order
 from app.services.organization_service import visible_user_ids
 
 ADMIN_ROLES = {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}
@@ -365,6 +367,29 @@ async def _notify_submission(db: AsyncSession, *, visit: RetailerVisit) -> None:
     )
 
 
+async def _notify_order_created(db: AsyncSession, *, visit: RetailerVisit, order: Order) -> None:
+    mr_user = await db.get(User, visit.mr_user_id)
+    if not mr_user:
+        return
+    retailer = await db.get(Retailer, visit.retailer_id)
+    retailer_name = retailer.name if retailer else "a retailer"
+    await notification_service.notify_managers_for_company(
+        db,
+        company_id=visit.company_id,
+        subject_user=mr_user,
+        payload_builder=lambda recipient: NotificationCreate(
+            recipient_user_id=recipient.id,
+            type="order_created",
+            title="New order collected",
+            message=f"{mr_user.name} collected an order ({order.order_reference}) from {retailer_name}.",
+            severity="info",
+            entity_type="order",
+            entity_id=order.id,
+            action_url=f"/orders/{order.id}",
+        ),
+    )
+
+
 async def submit_visit(db: AsyncSession, actor: User, visit_id: uuid.UUID, request: Request | None = None) -> RetailerVisit:
     visit = await get_editable_visit(db, actor, visit_id)
 
@@ -385,9 +410,12 @@ async def submit_visit(db: AsyncSession, actor: User, visit_id: uuid.UUID, reque
     visit.status = VisitStatus.SUBMITTED.value
     visit.completed_at = utcnow()
     await audit(db, actor.company_id, actor.id, "retailer_visit", visit.id, "retailer_visit.submitted", after={"status": visit.status}, request=request, entity_label=visit.visit_reference)
+    order = await promote_visit_to_order(db, actor, visit, request=request)
     await db.commit()
     await db.refresh(visit)
     await _notify_submission(db, visit=visit)
+    if order is not None:
+        await _notify_order_created(db, visit=visit, order=order)
     return visit
 
 

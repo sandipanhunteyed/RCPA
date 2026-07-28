@@ -67,6 +67,16 @@ async def test_report_catalog_contains_core_reports(db_session):
     assert "survey_entry_summary" in keys
     assert "doctor_master_report" in keys
     assert "permission_assignment_report" in keys
+    assert "top_retailers_by_sales" in keys
+    assert "top_doctors_by_prescriptions" in keys
+    assert "top_employees_by_sales" in keys
+    assert "attendance_report" in keys
+    assert "orders_report" in keys
+
+    by_key = {item.key: item for item in catalog}
+    assert by_key["top_retailers_by_sales"].category == "Retailer Visit Reports"
+    assert by_key["attendance_report"].category == "Attendance Reports"
+    assert by_key["orders_report"].category == "Order Reports"
 
 
 @pytest.mark.asyncio

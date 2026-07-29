@@ -129,8 +129,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-transparent text-slate-950">
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:block ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
-        <div className="flex items-center justify-between">
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
+        <div className="flex shrink-0 items-center justify-between">
           <Link href="/survey" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
             <div className="grid size-8 place-items-center rounded-lg bg-white/15 text-sm font-black">R</div>
             {!desktopCollapsed && (
@@ -150,7 +150,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {desktopCollapsed ? <ChevronsRight size={18} className="text-slate-700" /> : <ChevronsLeft size={18} className="text-slate-700" />}
           </Button>
         </div>
-        <div className="mt-5 space-y-5">
+        <div className="mt-5 min-h-0 flex-1 space-y-5 overflow-y-auto pb-4 pr-1">
           {NAV_GROUPS.filter((group) => visibleNav.some((item) => item.group === group)).map((group) => (
             <div key={group}>
               {!desktopCollapsed && <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>}

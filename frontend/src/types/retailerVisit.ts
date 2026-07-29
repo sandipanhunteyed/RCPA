@@ -18,6 +18,10 @@ export type RetailerVisitListItem = {
   visit_purpose: string | null;
   remarks: string | null;
   retailer_distance_meters: NumericLike;
+  retailer_name: string | null;
+  territory_name: string | null;
+  beat_name: string | null;
+  mr_name: string | null;
   created_at: string;
   updated_at: string;
 };

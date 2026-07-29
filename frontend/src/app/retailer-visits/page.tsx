@@ -119,10 +119,9 @@ export default function RetailerVisitsPage() {
   const total = visits.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 20));
 
-  const retailerName = (id: string) => retailers.data?.find((item) => item.id === id)?.name ?? "-";
-  const territoryName = (id: string) => territories.data?.find((item) => item.id === id)?.name ?? "-";
-  const beatName = (id: string | null) => (id ? beatNames.data?.items.find((item) => item.id === id)?.name ?? "-" : "-");
-  const mrName = (id: string) => employees.data?.find((item) => item.id === id)?.name ?? "-";
+  // Names come straight from the API now (denormalized server-side), so a row always
+  // resolves correctly regardless of how many retailers/territories/beats/users the
+  // company has -- no more bulk-fetching a capped list of masters just to label a row.
 
   const canCancelRow = (visit: RetailerVisitListItem) => (visit.status === "draft" || visit.status === "checked_in" || visit.status === "in_progress") && (user?.id === visit.mr_user_id || canFilterByMr);
 
@@ -322,10 +321,10 @@ export default function RetailerVisitsPage() {
                     <tr key={visit.id} className="border-t border-slate-100 hover:bg-brand-50/40">
                       <td className="p-4 font-black text-brand-900">{visit.visit_reference}</td>
                       <td className="p-4 text-slate-600">{formatDate(visit.visit_date)}</td>
-                      <td className="p-4 text-slate-600">{retailerName(visit.retailer_id)}</td>
-                      <td className="p-4 text-slate-600">{territoryName(visit.territory_id)}</td>
-                      <td className="p-4 text-slate-600">{beatName(visit.beat_id)}</td>
-                      <td className="p-4 text-slate-600">{mrName(visit.mr_user_id)}</td>
+                      <td className="p-4 text-slate-600">{visit.retailer_name ?? "-"}</td>
+                      <td className="p-4 text-slate-600">{visit.territory_name ?? "-"}</td>
+                      <td className="p-4 text-slate-600">{visit.beat_name ?? "-"}</td>
+                      <td className="p-4 text-slate-600">{visit.mr_name ?? "-"}</td>
                       <td className="p-4">
                         <StatusBadge status={visit.status} />
                       </td>
@@ -362,9 +361,9 @@ export default function RetailerVisitsPage() {
                     <StatusBadge status={visit.status} />
                   </div>
                   <dl className="mt-2 grid grid-cols-2 gap-2 text-xs text-slate-600">
-                    <div><dt className="text-slate-400">Retailer</dt><dd className="font-semibold">{retailerName(visit.retailer_id)}</dd></div>
-                    <div><dt className="text-slate-400">Territory</dt><dd>{territoryName(visit.territory_id)}</dd></div>
-                    <div><dt className="text-slate-400">MR</dt><dd>{mrName(visit.mr_user_id)}</dd></div>
+                    <div><dt className="text-slate-400">Retailer</dt><dd className="font-semibold">{visit.retailer_name ?? "-"}</dd></div>
+                    <div><dt className="text-slate-400">Territory</dt><dd>{visit.territory_name ?? "-"}</dd></div>
+                    <div><dt className="text-slate-400">MR</dt><dd>{visit.mr_name ?? "-"}</dd></div>
                     <div><dt className="text-slate-400">Distance</dt><dd>{formatDistance(visit.retailer_distance_meters)}</dd></div>
                   </dl>
                   <div className="mt-3 flex flex-wrap gap-2">

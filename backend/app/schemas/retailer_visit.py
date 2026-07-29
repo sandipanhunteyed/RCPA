@@ -318,6 +318,13 @@ class RetailerVisitListItem(BaseRead):
     visit_purpose: str | None = None
     remarks: str | None = None
     retailer_distance_meters: Decimal | None = None
+    # Denormalized display names -- resolved server-side via a join so the frontend never has
+    # to bulk-fetch every retailer/territory/beat/user to label a row (that breaks once a
+    # company has more of any of those masters than a single page can hold).
+    retailer_name: str | None = None
+    territory_name: str | None = None
+    beat_name: str | None = None
+    mr_name: str | None = None
 
 
 class RetailerVisitRead(RetailerVisitListItem):

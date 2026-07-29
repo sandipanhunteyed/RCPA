@@ -66,6 +66,35 @@ class RetailerVisit(UUIDMixin, TimestampMixin, Base):
     doctor_references: Mapped[list["RetailerVisitDoctorReference"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="RetailerVisitDoctorReference.row_order")
     prescriptions: Mapped[list["RetailerVisitPrescription"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="RetailerVisitPrescription.row_order")
 
+    # Read-only display relationships -- let list/detail responses denormalize names in one
+    # query instead of the frontend trying to bulk-fetch every retailer/territory/beat/user
+    # (which breaks once a company has more than one page of any of those masters).
+    retailer: Mapped["Retailer"] = relationship("Retailer", viewonly=True, lazy="selectin")
+    territory: Mapped["Territory"] = relationship("Territory", viewonly=True, lazy="selectin")
+    beat: Mapped["Beat | None"] = relationship("Beat", viewonly=True, lazy="selectin")
+    mr_user: Mapped["User"] = relationship("User", viewonly=True, lazy="selectin")
+
+    # Plain @property (not mapped columns) so Pydantic's from_attributes picks these up via a
+    # simple getattr, regardless of whether a route builds its response by hand or lets
+    # FastAPI's response_model validate the ORM object directly.
+    @property
+    def retailer_name(self) -> str | None:
+        return self.retailer.name if self.retailer else None
+
+    @property
+    def territory_name(self) -> str | None:
+        if not self.territory:
+            return None
+        return self.territory.area or self.territory.name
+
+    @property
+    def beat_name(self) -> str | None:
+        return self.beat.name if self.beat else None
+
+    @property
+    def mr_name(self) -> str | None:
+        return self.mr_user.name if self.mr_user else None
+
     __table_args__ = (
         UniqueConstraint("company_id", "visit_reference", name="uq_retailer_visits_company_reference"),
         Index("ix_retailer_visits_company_status_date", "company_id", "status", "visit_date"),

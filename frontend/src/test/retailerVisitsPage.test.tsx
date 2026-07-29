@@ -23,9 +23,11 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
+// Deliberately non-matching ids/names -- these lists are only used to populate the filter
+// dropdowns now, never to resolve a row's display name (that comes straight from the API).
 vi.mock("@/lib/visitMasterOptions", () => ({
-  useTerritories: () => ({ data: [{ id: "territory-1", name: "North Zone" }] }),
-  useRetailers: () => ({ data: [{ id: "retailer-1", name: "North Pharmacy" }] }),
+  useTerritories: () => ({ data: [{ id: "some-other-territory", name: "Wrong Zone" }] }),
+  useRetailers: () => ({ data: [{ id: "some-other-retailer", name: "Wrong Pharmacy" }] }),
   useEmployees: () => ({ data: [] }),
 }));
 
@@ -61,6 +63,10 @@ const sampleVisits = {
       visit_purpose: null,
       remarks: null,
       retailer_distance_meters: null,
+      retailer_name: "North Pharmacy",
+      territory_name: "North Zone",
+      beat_name: null,
+      mr_name: "Asha Rao",
       created_at: "2026-07-24T09:00:00Z",
       updated_at: "2026-07-24T09:00:00Z",
     },
@@ -79,6 +85,18 @@ describe("RetailerVisitsPage", () => {
     // visible), so the reference legitimately appears twice in jsdom.
     await waitFor(() => expect(screen.getAllByText("RV-202607-00001").length).toBeGreaterThan(0));
     expect(fetchVisitsMock).toHaveBeenCalledWith(expect.objectContaining({ page: 1, size: 20 }));
+  });
+
+  it("shows retailer/territory/MR names straight from the API response, not from a bulk-fetched master list", async () => {
+    // useTerritories/useRetailers/useEmployees are mocked with records whose ids never match
+    // this visit -- if the page fell back to resolving names by searching those lists it would
+    // render "-" (or "Wrong Zone"/"Wrong Pharmacy") for every column instead of the real names.
+    fetchVisitsMock.mockResolvedValue(sampleVisits);
+    renderWithClient(<RetailerVisitsPage />);
+
+    await waitFor(() => expect(screen.getAllByText("North Pharmacy").length).toBeGreaterThan(0));
+    expect(screen.getAllByText("North Zone").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Asha Rao").length).toBeGreaterThan(0);
   });
 
   it("re-queries the backend when a filter changes instead of filtering client-side", async () => {

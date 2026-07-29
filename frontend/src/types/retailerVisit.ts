@@ -1,3 +1,5 @@
+import type { OrderStatus } from "@/types/order";
+
 export type VisitStatus = "draft" | "checked_in" | "in_progress" | "submitted" | "cancelled";
 
 export type NumericLike = string | number | null;
@@ -107,6 +109,8 @@ export type RetailerVisitPrescription = {
 };
 
 export type RetailerVisitDetail = RetailerVisitListItem & {
+  order_reference: string | null;
+  order_status: OrderStatus | null;
   custom_values: Record<string, unknown>;
   check_in_latitude: NumericLike;
   check_in_longitude: NumericLike;

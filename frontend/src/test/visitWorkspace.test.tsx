@@ -255,4 +255,25 @@ describe("VisitWorkspace runtime rendering", () => {
     expect(screen.queryByRole("button", { name: /cancel visit/i })).not.toBeInTheDocument();
     expect(screen.getByLabelText(/visit purpose/i)).toBeDisabled();
   });
+
+  it("shows an Order Collected banner once the visit's retailer_order_qty entries were promoted to a real order", async () => {
+    fetchRetailerVisitMock.mockResolvedValue({ ...visitWithOneRowPerSection(), status: "submitted", order_reference: "ORD-202607-00026", order_status: "pending" });
+    fetchDefaultVisitTemplateMock.mockResolvedValue(fullTemplate());
+
+    renderWithClient(<VisitWorkspace visitId="visit-1" />);
+
+    expect(await screen.findByText("Order Collected")).toBeInTheDocument();
+    expect(screen.getByText("ORD-202607-00026")).toBeInTheDocument();
+    expect(screen.getByText("Pending")).toBeInTheDocument();
+  });
+
+  it("shows no Order Collected banner when the visit had no retailer order quantity", async () => {
+    fetchRetailerVisitMock.mockResolvedValue({ ...visitWithOneRowPerSection(), status: "submitted", order_reference: null, order_status: null });
+    fetchDefaultVisitTemplateMock.mockResolvedValue(fullTemplate());
+
+    renderWithClient(<VisitWorkspace visitId="visit-1" />);
+
+    await waitFor(() => expect(screen.getAllByText("Test Retailer").length).toBeGreaterThan(0));
+    expect(screen.queryByText("Order Collected")).not.toBeInTheDocument();
+  });
 });

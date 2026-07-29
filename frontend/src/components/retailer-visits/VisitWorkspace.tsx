@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, History, Loader2, PlayCircle, Send, XCircle } from "lucide-react";
+import { ArrowLeft, History, Loader2, PlayCircle, Send, ShoppingCart, XCircle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -13,6 +13,7 @@ import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialo
 import { GpsActionPanel } from "@/components/retailer-visits/GpsActionPanel";
 import { SectionCard } from "@/components/retailer-visits/SectionCard";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
+import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { SubmitVisitDialog } from "@/components/retailer-visits/SubmitVisitDialog";
 import { VisitAuditDrawer } from "@/components/retailer-visits/VisitAuditDrawer";
 import { useVisitAutosave } from "@/components/retailer-visits/useVisitAutosave";
@@ -195,6 +196,21 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
             </p>
           )}
         </Card>
+
+        {visit.order_reference && (
+          <Card className="flex flex-wrap items-center justify-between gap-3 border-emerald-100 bg-emerald-50/60 p-4">
+            <div className="flex items-center gap-3">
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-emerald-100 text-emerald-700">
+                <ShoppingCart size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-black uppercase tracking-wide text-emerald-700">Order Collected</p>
+                <p className="text-sm font-bold text-slate-800">{visit.order_reference}</p>
+              </div>
+            </div>
+            {visit.order_status && <OrderStatusBadge status={visit.order_status} />}
+          </Card>
+        )}
 
         <Card className="p-4">
           <div className="flex items-center justify-between gap-3">

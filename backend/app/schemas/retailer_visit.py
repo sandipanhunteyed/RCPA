@@ -355,6 +355,11 @@ class RetailerVisitDetailRead(RetailerVisitRead):
     competitors: list[RetailerVisitCompetitorRead] = Field(default_factory=list)
     doctor_references: list[RetailerVisitDoctorReferenceRead] = Field(default_factory=list)
     prescriptions: list[RetailerVisitPrescriptionRead] = Field(default_factory=list)
+    # Set once this visit has been submitted with at least one retailer_order_qty > 0 line item
+    # (see order_service.promote_visit_to_order) -- lets the MR see their order was collected
+    # without needing the separate orders.view permission.
+    order_reference: str | None = None
+    order_status: str | None = None
 
 
 class VisitCheckInRequest(BaseModel):

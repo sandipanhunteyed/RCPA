@@ -73,6 +73,11 @@ class RetailerVisit(UUIDMixin, TimestampMixin, Base):
     territory: Mapped["Territory"] = relationship("Territory", viewonly=True, lazy="selectin")
     beat: Mapped["Beat | None"] = relationship("Beat", viewonly=True, lazy="selectin")
     mr_user: Mapped["User"] = relationship("User", viewonly=True, lazy="selectin")
+    # One-to-one: Order.retailer_visit_id is unique, so at most one Order ever exists per visit.
+    # Lets the MR see, right on the visit they just submitted, whether their retailer_order_qty
+    # entries turned into a real order -- without granting them the separate orders.view
+    # permission needed to browse the full Orders section.
+    order: Mapped["Order | None"] = relationship("Order", viewonly=True, lazy="selectin", uselist=False)
 
     # Plain @property (not mapped columns) so Pydantic's from_attributes picks these up via a
     # simple getattr, regardless of whether a route builds its response by hand or lets
@@ -90,6 +95,14 @@ class RetailerVisit(UUIDMixin, TimestampMixin, Base):
     @property
     def beat_name(self) -> str | None:
         return self.beat.name if self.beat else None
+
+    @property
+    def order_reference(self) -> str | None:
+        return self.order.order_reference if self.order else None
+
+    @property
+    def order_status(self) -> str | None:
+        return self.order.status if self.order else None
 
     @property
     def mr_name(self) -> str | None:

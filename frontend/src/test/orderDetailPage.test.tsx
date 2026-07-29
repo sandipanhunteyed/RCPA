@@ -17,13 +17,6 @@ vi.mock("@/lib/orderApi", () => ({
   updateOrderStatus: (...args: unknown[]) => updateOrderStatusMock(...args),
 }));
 
-vi.mock("@/lib/visitMasterOptions", () => ({
-  useRetailer: () => ({ data: { id: "ret-1", name: "City Pharmacy" } }),
-  useTerritory: () => ({ data: { id: "terr-1", name: "North Zone" } }),
-  useUserById: () => ({ data: { id: "u1", name: "Asha Rao" } }),
-  useProducts: () => ({ data: [{ id: "p1", name: "Absoliv" }] }),
-}));
-
 const authStoreState: { user: { role: string; permissions: string[] } | null } = { user: { role: "admin", permissions: ["orders.manage"] } };
 vi.mock("@/stores/authStore", () => ({
   useAuthStore: (selector: (state: typeof authStoreState) => unknown) => selector(authStoreState),
@@ -41,12 +34,16 @@ function orderDetail(overrides: Partial<Record<string, unknown>> = {}) {
     order_date: "2026-07-28",
     status: "pending",
     total_amount: "250.00",
+    retailer_name: "City Pharmacy",
+    territory_name: "North Zone",
+    beat_name: null,
+    mr_name: "Asha Rao",
     remarks: null,
     confirmed_at: null,
     dispatched_at: null,
     delivered_at: null,
     cancelled_at: null,
-    items: [{ id: "i1", product_id: "p1", quantity: "10", unit_price: "25", line_amount: "250" }],
+    items: [{ id: "i1", product_id: "p1", product_name: "Absoliv", quantity: "10", unit_price: "25", line_amount: "250" }],
     created_at: "2026-07-28T04:00:00Z",
     updated_at: "2026-07-28T04:00:00Z",
     ...overrides,

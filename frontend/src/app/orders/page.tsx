@@ -45,10 +45,10 @@ export default function OrdersPage() {
   const [retailerId, setRetailerId] = useState("");
   const [search, setSearch] = useState("");
 
+  // Used only to populate the filter dropdowns below -- row display names come straight from
+  // the orders API response (order.retailer_name / territory_name), not from these lists.
   const territories = useTerritories();
   const retailers = useRetailers();
-  const retailerNameById = new Map((retailers.data ?? []).map((retailer) => [retailer.id, String(retailer.name)]));
-  const territoryNameById = new Map((territories.data ?? []).map((territory) => [territory.id, String(territory.area ?? territory.name)]));
 
   const orders = useQuery({
     queryKey: ["orders", status, territoryId, retailerId, search],
@@ -149,8 +149,8 @@ export default function OrdersPage() {
                   {orders.data.items.map((order) => (
                     <tr key={order.id} className="border-t border-slate-100 hover:bg-brand-50/40">
                       <td className="p-4 font-bold text-slate-900">{order.order_reference}</td>
-                      <td className="p-4 text-slate-600">{retailerNameById.get(order.retailer_id) ?? "Unknown"}</td>
-                      <td className="p-4 text-slate-600">{territoryNameById.get(order.territory_id) ?? "-"}</td>
+                      <td className="p-4 text-slate-600">{order.retailer_name ?? "Unknown"}</td>
+                      <td className="p-4 text-slate-600">{order.territory_name ?? "-"}</td>
                       <td className="p-4 text-slate-600">{formatDate(order.order_date)}</td>
                       <td className="p-4 text-slate-600">{formatAmount(order.total_amount)}</td>
                       <td className="p-4"><OrderStatusBadge status={order.status} /></td>

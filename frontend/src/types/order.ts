@@ -3,6 +3,7 @@ export type OrderStatus = "pending" | "confirmed" | "dispatched" | "delivered" |
 export type OrderItem = {
   id: string;
   product_id: string;
+  product_name: string | null;
   quantity: string | number;
   unit_price: string | number | null;
   line_amount: string | number | null;
@@ -19,6 +20,10 @@ export type OrderListItem = {
   order_date: string;
   status: OrderStatus;
   total_amount: string | number | null;
+  retailer_name: string | null;
+  territory_name: string | null;
+  beat_name: string | null;
+  mr_name: string | null;
   created_at: string;
   updated_at: string;
 };

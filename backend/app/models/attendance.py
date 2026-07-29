@@ -4,7 +4,7 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
 
@@ -46,6 +46,20 @@ class Attendance(UUIDMixin, TimestampMixin, Base):
     is_late: Mapped[bool] = mapped_column(Boolean, default=False)
     remarks: Mapped[str | None] = mapped_column(Text)
     marked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+
+    # Read-only display relationships -- resolved server-side so the admin attendance list
+    # always shows the right employee name regardless of how many users the company has (a
+    # client-side "fetch a page of users and .find() by id" lookup breaks past one page).
+    user: Mapped["User"] = relationship("User", foreign_keys="Attendance.user_id", viewonly=True, lazy="selectin")
+    marked_by_user: Mapped["User | None"] = relationship("User", foreign_keys="Attendance.marked_by_user_id", viewonly=True, lazy="selectin")
+
+    @property
+    def user_name(self) -> str | None:
+        return self.user.name if self.user else None
+
+    @property
+    def marked_by_name(self) -> str | None:
+        return self.marked_by_user.name if self.marked_by_user else None
 
     __table_args__ = (
         UniqueConstraint("company_id", "user_id", "attendance_date", name="uq_attendance_company_user_date"),

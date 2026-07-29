@@ -58,6 +58,8 @@ export default function AdminAttendancePage() {
   const [markRemarks, setMarkRemarks] = useState("");
 
   const territories = useTerritories();
+  // Used for the Employee filter dropdown and the Mark Attendance picker -- row display names
+  // come straight from the attendance API response (record.user_name), not from this list.
   const users = useQuery({ queryKey: ["users", "attendance-filter"], queryFn: () => api<PageType<UserOption>>(pageUrl("/users", { size: 200 })) });
 
   const summary = useQuery({ queryKey: ["attendance-summary", date], queryFn: () => fetchAttendanceSummary(date) });
@@ -65,8 +67,6 @@ export default function AdminAttendancePage() {
     queryKey: ["attendance-list", date, userId, territoryId, status],
     queryFn: () => fetchAttendance({ date_from: date, date_to: date, user_id: userId || undefined, territory_id: territoryId || undefined, status: status || undefined, size: 100 }),
   });
-
-  const usersById = new Map((users.data?.items ?? []).map((item) => [item.id, item]));
 
   const mark = useMutation({
     mutationFn: markAttendance,
@@ -169,13 +169,12 @@ export default function AdminAttendancePage() {
                 </thead>
                 <tbody>
                   {list.data.items.map((record) => {
-                    const employee = usersById.get(record.user_id);
                     return (
                       <tr key={record.id} className="border-t border-slate-100">
                         <td className="p-4">
                           <div className="flex items-center gap-2">
                             <div className="grid size-9 place-items-center rounded-xl bg-brand-50 text-brand-700"><UserRound size={16} /></div>
-                            <span className="font-bold text-slate-800">{employee?.name ?? "Unknown"}</span>
+                            <span className="font-bold text-slate-800">{record.user_name ?? "Unknown"}</span>
                           </div>
                         </td>
                         <td className="p-4 text-slate-600">{formatTime(record.punch_in_at)}</td>

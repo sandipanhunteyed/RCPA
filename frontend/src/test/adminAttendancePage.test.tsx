@@ -30,13 +30,15 @@ function mockData() {
   fetchAttendanceSummaryMock.mockResolvedValue({ date: "2026-07-28", present: 3, half_day: 1, on_leave: 0, absent: 0, late: 1, scoped_employees: 5 });
   fetchAttendanceMock.mockResolvedValue({
     items: [
-      { id: "a1", company_id: "c1", user_id: "u1", attendance_date: "2026-07-28", status: "present", punch_in_at: "2026-07-28T04:00:00Z", punch_in_latitude: null, punch_in_longitude: null, punch_out_at: null, punch_out_latitude: null, punch_out_longitude: null, total_hours: null, is_late: false, remarks: null, marked_by_user_id: null, created_at: "", updated_at: "" },
+      { id: "a1", company_id: "c1", user_id: "u1", attendance_date: "2026-07-28", status: "present", punch_in_at: "2026-07-28T04:00:00Z", punch_in_latitude: null, punch_in_longitude: null, punch_out_at: null, punch_out_latitude: null, punch_out_longitude: null, total_hours: null, is_late: false, remarks: null, marked_by_user_id: null, user_name: "Asha Rao", marked_by_name: null, created_at: "", updated_at: "" },
     ],
     total: 1,
     page: 1,
     size: 100,
   });
-  apiMock.mockResolvedValue({ items: [{ id: "u1", name: "Asha Rao", email: "asha@example.com" }], total: 1, page: 1, size: 200 });
+  // Deliberately a different name than the attendance record's user_name -- this list only
+  // populates the Employee filter/Mark Attendance picker now, never the table's row name.
+  apiMock.mockResolvedValue({ items: [{ id: "u1", name: "Some Other Name", email: "asha@example.com" }], total: 1, page: 1, size: 200 });
 }
 
 describe("AdminAttendancePage", () => {

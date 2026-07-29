@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { me } from "@/lib/auth";
 import { fetchRetailerVisits } from "@/lib/retailerVisitApi";
-import { useRetailers, useTerritory } from "@/lib/visitMasterOptions";
+import { useTerritory } from "@/lib/visitMasterOptions";
 import { groupPermissionsByModule, humanPermission, moduleLabel, type PermissionRecord } from "@/lib/permissionDisplay";
 import type { LegacyRoleRecord, LegacyUserRecord } from "@/components/users/LegacyUsersWorkspace";
 
@@ -75,18 +75,16 @@ export default function ProfilePage() {
     enabled: Boolean(authUser.data?.id),
   });
 
-  const retailers = useRetailers();
-  const retailerNameById = useMemo(() => new Map((retailers.data ?? []).map((retailer) => [retailer.id, String(retailer.name)])), [retailers.data]);
-
   const assignedRetailers = useMemo(() => {
-    const counts = new Map<string, number>();
+    const counts = new Map<string, { count: number; name: string }>();
     for (const visit of myVisits.data?.items ?? []) {
-      counts.set(visit.retailer_id, (counts.get(visit.retailer_id) ?? 0) + 1);
+      const existing = counts.get(visit.retailer_id);
+      counts.set(visit.retailer_id, { count: (existing?.count ?? 0) + 1, name: visit.retailer_name ?? "Unknown retailer" });
     }
     return Array.from(counts.entries())
-      .map(([retailerId, count]) => ({ retailerId, count, name: retailerNameById.get(retailerId) ?? "Unknown retailer" }))
+      .map(([retailerId, value]) => ({ retailerId, count: value.count, name: value.name }))
       .sort((a, b) => b.count - a.count);
-  }, [myVisits.data, retailerNameById]);
+  }, [myVisits.data]);
 
   return (
     <AppShell>

@@ -13,7 +13,6 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/components/layout/AppShell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
 vi.mock("@/lib/visitMasterOptions", () => ({
-  useRetailers: () => ({ data: [{ id: "ret-1", name: "City Pharmacy" }] }),
   useTerritory: () => ({ data: { id: "terr-1", name: "North Zone" }, isLoading: false, isError: false }),
 }));
 
@@ -28,7 +27,7 @@ function mockRoutes() {
       if (path.includes("status=submitted")) return Promise.resolve({ items: [], total: 3, page: 1, size: 1 });
       if (path.includes("status=draft")) return Promise.resolve({ items: [], total: 1, page: 1, size: 1 });
       if (path.includes("status=cancelled")) return Promise.resolve({ items: [], total: 0, page: 1, size: 1 });
-      return Promise.resolve({ items: [{ id: "v1", retailer_id: "ret-1" }, { id: "v2", retailer_id: "ret-1" }], total: 5, page: 1, size: 100 });
+      return Promise.resolve({ items: [{ id: "v1", retailer_id: "ret-1", retailer_name: "City Pharmacy" }, { id: "v2", retailer_id: "ret-1", retailer_name: "City Pharmacy" }], total: 5, page: 1, size: 100 });
     }
     return Promise.resolve({});
   });

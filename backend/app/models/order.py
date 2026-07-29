@@ -42,6 +42,32 @@ class Order(UUIDMixin, TimestampMixin, Base):
 
     items: Mapped[list["OrderItem"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
 
+    # Read-only display relationships -- resolved server-side so list/detail responses always
+    # carry the right name regardless of how many retailers/territories/beats/users exist
+    # (a client-side "fetch a page of masters and .find() by id" lookup breaks past one page).
+    retailer: Mapped["Retailer"] = relationship("Retailer", viewonly=True, lazy="selectin")
+    territory: Mapped["Territory"] = relationship("Territory", viewonly=True, lazy="selectin")
+    beat: Mapped["Beat | None"] = relationship("Beat", viewonly=True, lazy="selectin")
+    mr_user: Mapped["User"] = relationship("User", viewonly=True, lazy="selectin")
+
+    @property
+    def retailer_name(self) -> str | None:
+        return self.retailer.name if self.retailer else None
+
+    @property
+    def territory_name(self) -> str | None:
+        if not self.territory:
+            return None
+        return self.territory.area or self.territory.name
+
+    @property
+    def beat_name(self) -> str | None:
+        return self.beat.name if self.beat else None
+
+    @property
+    def mr_name(self) -> str | None:
+        return self.mr_user.name if self.mr_user else None
+
     __table_args__ = (
         UniqueConstraint("company_id", "order_reference", name="uq_orders_company_reference"),
         UniqueConstraint("retailer_visit_id", name="uq_orders_retailer_visit"),
@@ -61,3 +87,9 @@ class OrderItem(UUIDMixin, TimestampMixin, Base):
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     line_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     row_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    product: Mapped["Product"] = relationship("Product", viewonly=True, lazy="selectin")
+
+    @property
+    def product_name(self) -> str | None:
+        return self.product.name if self.product else None

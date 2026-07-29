@@ -44,6 +44,8 @@ class AttendanceRead(ORMModel):
     is_late: bool
     remarks: str | None = None
     marked_by_user_id: uuid.UUID | None = None
+    user_name: str | None = None
+    marked_by_name: str | None = None
     created_at: datetime
     updated_at: datetime
 

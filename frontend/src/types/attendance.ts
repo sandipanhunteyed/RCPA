@@ -16,6 +16,8 @@ export type AttendanceRecord = {
   is_late: boolean;
   remarks: string | null;
   marked_by_user_id: string | null;
+  user_name: string | null;
+  marked_by_name: string | null;
   created_at: string;
   updated_at: string;
 };

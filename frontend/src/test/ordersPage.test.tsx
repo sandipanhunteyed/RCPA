@@ -10,9 +10,11 @@ vi.mock("@/lib/orderApi", () => ({
   fetchOrders: (...args: unknown[]) => fetchOrdersMock(...args),
 }));
 
+// Deliberately non-matching ids/names -- these lists only populate the filter dropdowns now;
+// row display names must come straight from the orders API response.
 vi.mock("@/lib/visitMasterOptions", () => ({
-  useRetailers: () => ({ data: [{ id: "ret-1", name: "City Pharmacy" }] }),
-  useTerritories: () => ({ data: [{ id: "terr-1", name: "North Zone" }] }),
+  useRetailers: () => ({ data: [{ id: "some-other-retailer", name: "Wrong Pharmacy" }] }),
+  useTerritories: () => ({ data: [{ id: "some-other-territory", name: "Wrong Zone" }] }),
 }));
 
 function order(overrides: Partial<Record<string, unknown>> = {}) {
@@ -27,6 +29,10 @@ function order(overrides: Partial<Record<string, unknown>> = {}) {
     order_date: "2026-07-28",
     status: "pending",
     total_amount: "250.00",
+    retailer_name: "City Pharmacy",
+    territory_name: "North Zone",
+    beat_name: null,
+    mr_name: "Asha Rao",
     created_at: "2026-07-28T04:00:00Z",
     updated_at: "2026-07-28T04:00:00Z",
     ...overrides,

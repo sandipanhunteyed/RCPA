@@ -13,6 +13,7 @@ OrderStatusLiteral = Literal["confirmed", "dispatched", "delivered", "cancelled"
 class OrderItemRead(ORMModel):
     id: uuid.UUID
     product_id: uuid.UUID
+    product_name: str | None = None
     quantity: Decimal
     unit_price: Decimal | None = None
     line_amount: Decimal | None = None
@@ -29,6 +30,10 @@ class OrderListItem(ORMModel):
     order_date: date
     status: str
     total_amount: Decimal | None = None
+    retailer_name: str | None = None
+    territory_name: str | None = None
+    beat_name: str | None = None
+    mr_name: str | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -11,7 +11,6 @@ import { toast } from "@/components/ui/toast";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { fetchOrder, updateOrderStatus } from "@/lib/orderApi";
 import { hasPermission } from "@/lib/permissions";
-import { useProducts, useRetailer, useTerritory, useUserById } from "@/lib/visitMasterOptions";
 import { useAuthStore } from "@/stores/authStore";
 import type { OrderStatus, OrderStatusUpdate } from "@/types/order";
 
@@ -47,11 +46,6 @@ export default function OrderDetailPage() {
   const canManage = hasPermission(user, "orders.manage");
 
   const order = useQuery({ queryKey: ["order", params.orderId], queryFn: () => fetchOrder(params.orderId) });
-  const retailer = useRetailer(order.data?.retailer_id);
-  const territory = useTerritory(order.data?.territory_id);
-  const mr = useUserById(order.data?.mr_user_id);
-  const products = useProducts();
-  const productNameById = new Map((products.data ?? []).map((product) => [product.id, String(product.name)]));
 
   const updateStatus = useMutation({
     mutationFn: (status: OrderStatusUpdate) => updateOrderStatus(params.orderId, status),
@@ -99,15 +93,15 @@ export default function OrderDetailPage() {
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="p-4">
             <p className="text-xs font-black uppercase text-slate-400">Retailer</p>
-            <p className="mt-1 font-bold text-slate-800">{retailer.data?.name ?? "Loading..."}</p>
+            <p className="mt-1 font-bold text-slate-800">{data.retailer_name ?? "Unknown"}</p>
           </Card>
           <Card className="p-4">
             <p className="text-xs font-black uppercase text-slate-400">Collected By</p>
-            <p className="mt-1 font-bold text-slate-800">{mr.data?.name ?? "Loading..."}</p>
+            <p className="mt-1 font-bold text-slate-800">{data.mr_name ?? "Unknown"}</p>
           </Card>
           <Card className="p-4">
             <p className="text-xs font-black uppercase text-slate-400">Territory</p>
-            <p className="mt-1 font-bold text-slate-800">{String(territory.data?.area ?? territory.data?.name ?? "Loading...")}</p>
+            <p className="mt-1 font-bold text-slate-800">{data.territory_name ?? "Unknown"}</p>
           </Card>
         </div>
 
@@ -129,7 +123,7 @@ export default function OrderDetailPage() {
               <tbody>
                 {data.items.map((item) => (
                   <tr key={item.id} className="border-t border-slate-100">
-                    <td className="p-4 font-bold text-slate-800">{productNameById.get(item.product_id) ?? "Unknown"}</td>
+                    <td className="p-4 font-bold text-slate-800">{item.product_name ?? "Unknown"}</td>
                     <td className="p-4 text-slate-600">{Number(item.quantity)}</td>
                     <td className="p-4 text-slate-600">{formatAmount(item.unit_price)}</td>
                     <td className="p-4 text-slate-600">{formatAmount(item.line_amount)}</td>

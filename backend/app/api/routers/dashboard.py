@@ -21,7 +21,7 @@ async def product_progress(db: AsyncSession = Depends(db_session), user: User = 
 
 @router.get("/team-performance", response_model=list[ChartPoint])
 async def team_performance(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)):
-    return await dashboard_service.product_progress(db, user.company_id)
+    return await dashboard_service.team_performance(db, user.company_id)
 
 
 @router.get("/competitor-price-comparison", response_model=list[ChartPoint])

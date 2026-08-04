@@ -17,6 +17,7 @@ from app.core.security import hash_password
 from app.models.audit import AuditLog
 from app.models.beat import Beat
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule
+from app.models.leave import Holiday
 from app.models.master import Competitor, Doctor, Hospital, Retailer, Territory
 from app.models.user import RoleCode, User
 from app.repositories.base import Repository
@@ -180,6 +181,15 @@ async def _find_existing(model: type, db: AsyncSession, user: User, payload: dic
             beat_stmt = beat_stmt.where(model.territory_id == territory_id)
         return await db.scalar(beat_stmt)
 
+    if model is Holiday:
+        # Holiday names legitimately repeat year over year (e.g. "Diwali") -- matching by name
+        # alone would silently overwrite an unrelated year's row. Match by name + date together.
+        raw_date = payload.get("holiday_date")
+        if not raw_date:
+            return None
+        holiday_date = date.fromisoformat(raw_date) if isinstance(raw_date, str) else raw_date
+        return await db.scalar(stmt.where(model.name.ilike(name), model.holiday_date == holiday_date))
+
     if model is Doctor:
         normalized_name = normalize_name(name)
         doctor_stmt = stmt.where(model.normalized_name == normalized_name)
@@ -303,12 +313,18 @@ def crud_router(
 
     @router.get("", response_model=Page)
     async def list_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
-        items, total = await repo.list(db, user.company_id if hasattr(model, "company_id") else None, params.search, params.page, params.size, params.sort, {"is_active": params.is_active})
+        items, total = await repo.list(
+            db, user.company_id if hasattr(model, "company_id") else None, params.search, params.page, params.size, params.sort,
+            {"is_active": params.is_active, "is_deleted": params.is_deleted},
+        )
         return Page(items=[_read_item(read_schema, item) for item in items], total=total, page=params.page, size=params.size)
 
     @router.get("/export.csv")
     async def export_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
-        items, _ = await repo.list(db, user.company_id if hasattr(model, "company_id") else None, params.search, 1, 5000, params.sort, {"is_active": params.is_active})
+        items, _ = await repo.list(
+            db, user.company_id if hasattr(model, "company_id") else None, params.search, 1, 5000, params.sort,
+            {"is_active": params.is_active, "is_deleted": params.is_deleted},
+        )
         rows = [_read_item(read_schema, item) for item in items]
         await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.exported", after={"row_count": len(rows)})
         await db.commit()

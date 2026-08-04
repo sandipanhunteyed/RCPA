@@ -25,18 +25,36 @@ repo = Repository(Company)
 class CompanyCreate(BaseModel):
     name: str
     code: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    gst: str | None = None
+    pan: str | None = None
+    website: str | None = None
     is_active: bool = True
 
 
 class CompanyUpdate(BaseModel):
     name: str | None = None
     code: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    gst: str | None = None
+    pan: str | None = None
+    website: str | None = None
     is_active: bool | None = None
 
 
 class CompanyRead(BaseRead):
     name: str
     code: str | None = None
+    phone: str | None = None
+    email: str | None = None
+    address: str | None = None
+    gst: str | None = None
+    pan: str | None = None
+    website: str | None = None
 
 
 def _read_company(item: Company) -> dict:
@@ -73,6 +91,12 @@ async def _run_company_import(content: str, db: AsyncSession, user: User, persis
         payload = {
             "name": (row.get("name") or "").strip(),
             "code": (row.get("code") or "").strip() or None,
+            "phone": (row.get("phone") or "").strip() or None,
+            "email": (row.get("email") or "").strip() or None,
+            "address": (row.get("address") or "").strip() or None,
+            "gst": (row.get("gst") or "").strip() or None,
+            "pan": (row.get("pan") or "").strip() or None,
+            "website": (row.get("website") or "").strip() or None,
             "is_active": str(row.get("is_active", "true")).lower() not in {"false", "0", "no", "inactive"},
         }
         try:
@@ -101,6 +125,12 @@ async def _run_company_import(content: str, db: AsyncSession, user: User, persis
             if existing:
                 existing.name = validated["name"]
                 existing.code = validated.get("code") or existing.code
+                existing.phone = validated.get("phone") or existing.phone
+                existing.email = validated.get("email") or existing.email
+                existing.address = validated.get("address") or existing.address
+                existing.gst = validated.get("gst") or existing.gst
+                existing.pan = validated.get("pan") or existing.pan
+                existing.website = validated.get("website") or existing.website
                 existing.is_active = validated["is_active"]
             else:
                 db.add(Company(**validated))
@@ -122,14 +152,14 @@ async def _run_company_import(content: str, db: AsyncSession, user: User, persis
 @router.get("", response_model=Page)
 async def list_companies(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
     assert_role(user, RoleCode.ADMIN)
-    items, total = await repo.list(db, None, params.search, params.page, params.size, params.sort, {"is_active": params.is_active})
+    items, total = await repo.list(db, None, params.search, params.page, params.size, params.sort, {"is_active": params.is_active, "is_deleted": params.is_deleted})
     return Page(items=[_read_company(item) for item in items], total=total, page=params.page, size=params.size)
 
 
 @router.get("/export.csv")
 async def export_companies(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
     assert_role(user, RoleCode.ADMIN)
-    items, _ = await repo.list(db, None, params.search, 1, 5000, params.sort, {"is_active": params.is_active})
+    items, _ = await repo.list(db, None, params.search, 1, 5000, params.sort, {"is_active": params.is_active, "is_deleted": params.is_deleted})
     return _csv_response("companies.csv", [_read_company(item) for item in items])
 
 

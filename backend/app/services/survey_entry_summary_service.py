@@ -138,6 +138,8 @@ async def serialize_entries(db: AsyncSession, entries: list[SurveyEntry]) -> lis
         hospital_name = getattr(hospital, "name", None) or (hospital_ref or {}).get("display_value") or _first_non_empty(values_map, ["hospital_clinic_name", "hospital_name", "clinic_name"], MasterRequestType.HOSPITAL)
         area_name = getattr(territory, "area", None) or getattr(territory, "name", None) or (territory_ref or {}).get("display_value") or _first_non_empty(values_map, ["area", "territory", "territory_name"], MasterRequestType.TERRITORY)
         city = getattr(territory, "city", None) or getattr(doctor, "city", None) or _first_non_empty(values_map, ["city"])
+        district = getattr(territory, "district", None) or getattr(doctor, "district", None)
+        state = getattr(territory, "state", None) or getattr(doctor, "state", None)
         submitted_at = entry.submitted_at or (entry.updated_at if entry.status == EntryStatus.SUBMITTED else None)
         doctor_request_id = str((doctor_ref or {}).get("request_id") or "") or None
         doctor_request_status = str((doctor_ref or {}).get("request_status") or "") or None
@@ -173,6 +175,8 @@ async def serialize_entries(db: AsyncSession, entries: list[SurveyEntry]) -> lis
                 "territory_id": str(entry.territory_id) if entry.territory_id else None,
                 "area_name": area_name,
                 "city": city,
+                "district": district,
+                "state": state,
                 "gps_lat": entry.gps_lat,
                 "gps_lng": entry.gps_lng,
                 "created_at": entry.created_at,

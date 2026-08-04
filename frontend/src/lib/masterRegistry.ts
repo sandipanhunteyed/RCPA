@@ -7,6 +7,7 @@ export type MasterKey =
   | "territories"
   | "beats"
   | "practice_locations"
+  | "practice_schedules"
   | "specialities"
   | "degrees"
   | "companies"
@@ -28,15 +29,18 @@ export type RelationSource =
   | "zones"
   | "regions"
   | "doctors"
-  | "retailers";
+  | "retailers"
+  | "beats"
+  | "practice_locations";
 
 export type MasterFormField = {
   name: string;
   label: string;
   section: string;
-  type?: "text" | "email" | "number" | "date" | "select" | "textarea" | "readonly";
+  type?: "text" | "email" | "number" | "date" | "time" | "select" | "select-static" | "textarea" | "readonly" | "boolean";
   required?: boolean;
   relationSource?: RelationSource;
+  staticOptions?: { value: string; label: string }[];
   placeholder?: string;
   inputMode?: "text" | "numeric" | "decimal" | "email" | "tel";
   helperText?: string;
@@ -82,16 +86,26 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     endpoint: "/products",
     primaryField: "name",
     codeField: "sku",
+    relationFields: ["manufacturer_id"],
     searchableFields: ["name", "sku", "brand", "category"],
     duplicateIdentityRules: ["Normalized product name per company", "SKU per company when provided"],
     formFields: [
       { name: "name", label: "Product Name", section: "Identity", required: true },
       { name: "sku", label: "Product Code / SKU", section: "Identity" },
+      { name: "manufacturer_id", label: "Company", section: "Identity", type: "select", relationSource: "companies", helperText: "The manufacturer / brand owner, not your own tenant company." },
       { name: "brand", label: "Brand", section: "Identity" },
+      { name: "product_group", label: "Product Group", section: "Identity" },
       { name: "category", label: "Category", section: "Identity" },
-      { name: "pack", label: "Pack", section: "Packaging" },
+      { name: "composition", label: "Composition / Molecule", section: "Medical Details" },
+      { name: "dosage_form", label: "Dosage Form", section: "Medical Details", placeholder: "Tablet, Syrup, Injection..." },
+      { name: "pack", label: "Pack Size", section: "Packaging" },
       { name: "strength", label: "Strength", section: "Packaging" },
-      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+      { name: "unit_of_measure", label: "Unit of Measure", section: "Packaging", placeholder: "Strip of 10, Bottle of 100ml..." },
+      { name: "hsn_code", label: "HSN Code", section: "Commercial" },
+      { name: "launch_date", label: "Launch Date", section: "Commercial", type: "date" },
+      { name: "marketing_status", label: "Marketing Status", section: "Commercial", placeholder: "active, discontinued, upcoming..." },
+      { name: "image_url", label: "Product Image URL", section: "Additional" },
+      { name: "description", label: "Description", section: "Additional", type: "textarea" },
     ],
   },
   retailers: {
@@ -102,16 +116,18 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     primaryField: "name",
     codeField: "retailer_code",
     phoneFields: ["phone"],
-    relationFields: ["territory_id"],
+    relationFields: ["territory_id", "beat_id"],
     searchableFields: ["name", "retailer_code", "phone", "email"],
     duplicateIdentityRules: ["Normalized retailer name per company", "Retailer code per company when provided", "Name plus phone/territory during import preview"],
     formFields: [
       { name: "name", label: "Retailer Name", section: "Identity", required: true },
       { name: "retailer_code", label: "Retailer Code", section: "Identity" },
+      { name: "retailer_type", label: "Retailer Type", section: "Identity", placeholder: "Pharmacy, Hospital Pharmacy, Wholesaler..." },
       { name: "contact_person", label: "Contact Person", section: "Contact" },
       { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
       { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },
       { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "beat_id", label: "Beat", section: "Location", type: "select", relationSource: "beats" },
       { name: "pincode", label: "Pincode", section: "Location", type: "readonly" },
       { name: "area", label: "Area", section: "Location", type: "readonly" },
       { name: "city", label: "City", section: "Location", type: "readonly" },
@@ -189,7 +205,7 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     primaryField: "name",
     codeField: "hospital_code",
     phoneFields: ["phone", "alternate_phone"],
-    relationFields: ["territory_id"],
+    relationFields: ["territory_id", "beat_id"],
     searchableFields: ["name", "hospital_code", "phone", "email", "departments"],
     duplicateIdentityRules: ["Normalized hospital name per company", "Hospital code per company when provided", "Name plus territory during import preview"],
     formFields: [
@@ -198,6 +214,7 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "hospital_type", label: "Hospital Type", section: "Identity" },
       { name: "ownership", label: "Ownership", section: "Identity" },
       { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
+      { name: "beat_id", label: "Beat", section: "Location", type: "select", relationSource: "beats" },
       { name: "pincode", label: "Pincode", section: "Location", type: "readonly" },
       { name: "area", label: "Area", section: "Location", type: "readonly" },
       { name: "city", label: "City", section: "Location", type: "readonly" },
@@ -225,7 +242,7 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "pincode", label: "Pincode", section: "Location", inputMode: "numeric" },
       { name: "name", label: "Territory Name", section: "Location", required: true },
       { name: "area", label: "Area", section: "Location" },
-      { name: "beat", label: "Beat", section: "Location" },
+      { name: "beat", label: "Beat (Legacy Text)", section: "Location", helperText: "Free-text legacy field kept for backward compatibility. Manage real Beats from the Beats master." },
       { name: "city", label: "City", section: "Location" },
       { name: "district", label: "District", section: "Location" },
       { name: "state", label: "State", section: "Location" },
@@ -262,7 +279,14 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     formFields: [
       { name: "doctor_id", label: "Doctor", section: "Identity", type: "select", relationSource: "doctors", required: true },
       { name: "clinic_name", label: "Clinic / Location Name", section: "Identity" },
-      { name: "location_type", label: "Location Type", section: "Identity", placeholder: "clinic, hospital, nursing_home, diagnostic_centre, personal_chamber, retailer_chamber, other", helperText: "Defaults to clinic when left blank." },
+      {
+        name: "location_type", label: "Location Type", section: "Identity", type: "select-static", helperText: "Defaults to Clinic when left blank.",
+        staticOptions: [
+          { value: "clinic", label: "Clinic" }, { value: "hospital", label: "Hospital" }, { value: "nursing_home", label: "Nursing Home" },
+          { value: "diagnostic_centre", label: "Diagnostic Centre" }, { value: "personal_chamber", label: "Personal Chamber" },
+          { value: "retailer_chamber", label: "Retailer Chamber" }, { value: "other", label: "Other" },
+        ],
+      },
       { name: "hospital_id", label: "Hospital (when Location Type is hospital)", section: "Identity", type: "select", relationSource: "hospitals" },
       { name: "retailer_id", label: "Retailer (when Location Type is retailer_chamber)", section: "Identity", type: "select", relationSource: "retailers" },
       { name: "territory_id", label: "Territory", section: "Location", type: "select", relationSource: "territories" },
@@ -315,7 +339,23 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
   divisions: simpleMaster("Divisions", "Division", "/divisions"),
   designations: simpleMaster("Designations", "Designation", "/designations"),
   zones: simpleMaster("Zones", "Zone", "/zones"),
-  regions: simpleMaster("Regions", "Region", "/regions"),
+  regions: {
+    key: "regions",
+    label: "Regions",
+    singularLabel: "Region",
+    endpoint: "/regions",
+    primaryField: "name",
+    codeField: "code",
+    relationFields: ["zone_id"],
+    searchableFields: ["name", "code", "description"],
+    duplicateIdentityRules: ["Normalized name per company", "Code per company when provided"],
+    formFields: [
+      { name: "name", label: "Region Name", section: "Region", required: true },
+      { name: "code", label: "Region Code", section: "Region" },
+      { name: "zone_id", label: "Zone", section: "Region", type: "select", relationSource: "zones" },
+      { name: "description", label: "Description", section: "Summary", type: "textarea" },
+    ],
+  },
   roles: simpleMaster("Roles", "Role", "/roles"),
   leave_types: {
     key: "leave_types",
@@ -330,6 +370,7 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "name", label: "Leave Type Name", section: "Leave Type", required: true, placeholder: "e.g. Casual Leave" },
       { name: "code", label: "Code", section: "Leave Type", placeholder: "e.g. CL" },
       { name: "annual_quota_days", label: "Annual Quota (days)", section: "Leave Type", type: "number", inputMode: "numeric" },
+      { name: "is_paid", label: "Paid Leave", section: "Leave Type", type: "boolean" },
     ],
   },
   holidays: {
@@ -338,11 +379,47 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     singularLabel: "Holiday",
     endpoint: "/holidays",
     primaryField: "name",
+    relationFields: ["territory_id"],
     searchableFields: ["name"],
     duplicateIdentityRules: ["Name plus date per company"],
     formFields: [
       { name: "name", label: "Holiday Name", section: "Holiday", required: true, placeholder: "e.g. Independence Day" },
       { name: "holiday_date", label: "Date", section: "Holiday", type: "date", required: true, placeholder: "YYYY-MM-DD" },
+      { name: "is_optional", label: "Restricted Holiday (Optional)", section: "Holiday", type: "boolean", helperText: "Unchecked = Mandatory Holiday." },
+      { name: "territory_id", label: "Applicable Territory", section: "Holiday", type: "select", relationSource: "territories", helperText: "Leave blank for a company-wide holiday." },
+    ],
+  },
+  practice_schedules: {
+    key: "practice_schedules",
+    label: "Practice Schedules",
+    singularLabel: "Practice Schedule",
+    endpoint: "/doctor-practice-schedules",
+    primaryField: "practice_location_id",
+    relationFields: ["practice_location_id"],
+    searchableFields: [],
+    duplicateIdentityRules: ["Practice Location plus day and time per company"],
+    formFields: [
+      { name: "practice_location_id", label: "Practice Location", section: "Schedule", type: "select", relationSource: "practice_locations", required: true },
+      {
+        name: "day_of_week", label: "Day", section: "Schedule", type: "select-static", required: true,
+        staticOptions: [
+          { value: "0", label: "Monday" }, { value: "1", label: "Tuesday" }, { value: "2", label: "Wednesday" },
+          { value: "3", label: "Thursday" }, { value: "4", label: "Friday" }, { value: "5", label: "Saturday" },
+          { value: "6", label: "Sunday" },
+        ],
+      },
+      { name: "start_time", label: "Start Time", section: "Schedule", type: "time", required: true },
+      { name: "end_time", label: "End Time", section: "Schedule", type: "time", required: true },
+      {
+        name: "frequency", label: "Frequency", section: "Schedule", type: "select-static",
+        staticOptions: [
+          { value: "weekly", label: "Weekly" }, { value: "biweekly", label: "Biweekly" },
+          { value: "monthly", label: "Monthly" }, { value: "by_appointment", label: "By Appointment" },
+        ],
+      },
+      { name: "valid_from", label: "Valid From", section: "Validity", type: "date" },
+      { name: "valid_to", label: "Valid To", section: "Validity", type: "date" },
+      { name: "appointment_notes", label: "Appointment Notes", section: "Additional", type: "textarea" },
     ],
   },
 };

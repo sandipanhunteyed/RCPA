@@ -61,6 +61,16 @@ function buildDoctorOption(raw: MasterRecord): MasterOption {
   };
 }
 
+function buildPracticeLocationOption(raw: MasterRecord): MasterOption {
+  const label = clean(raw.clinic_name) || clean(raw.location_type) || "Unnamed location";
+  return {
+    value: optionValue(raw, label),
+    label,
+    secondaryLabel: joinSecondary([raw.location_type, raw.city]),
+    raw,
+  };
+}
+
 function buildEmployeeOption(raw: MasterRecord): MasterOption {
   const label = clean(raw.name) || clean(raw.full_name) || "Unnamed employee";
   return {
@@ -321,6 +331,28 @@ export const MASTER_SOURCE_REGISTRY: Record<OptionsSource, MasterSourceConfig> =
     secondaryDisplayLabel: "Zone / description",
     autofillMappings: [{ key: "", label: "No automatic master update" }],
     buildOption: (raw) => buildNameOption(raw, [raw.zone_name || raw.zone, raw.description], raw.code || raw.name),
+  },
+  beat_master: {
+    key: "beat_master",
+    displayLabel: "Beat Master",
+    apiEndpoint: "/beats",
+    allowedFieldTypes: ["dropdown", "text"],
+    savedValueLabel: "Beat ID",
+    displayValueLabel: "Beat name",
+    secondaryDisplayLabel: "Code / territory",
+    autofillMappings: [{ key: "", label: "No automatic master update" }],
+    buildOption: (raw) => buildNameOption(raw, [raw.code, raw.territory_name || raw.territory], raw.code || raw.name),
+  },
+  practice_location_master: {
+    key: "practice_location_master",
+    displayLabel: "Doctor Practice Location",
+    apiEndpoint: "/doctor-practice-locations",
+    allowedFieldTypes: ["dropdown", "text"],
+    savedValueLabel: "Practice Location ID",
+    displayValueLabel: "Clinic / location name",
+    secondaryDisplayLabel: "Location type / city",
+    autofillMappings: [{ key: "", label: "No automatic master update" }],
+    buildOption: buildPracticeLocationOption,
   },
 };
 

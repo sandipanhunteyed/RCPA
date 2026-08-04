@@ -1,7 +1,23 @@
 "use client";
 
 import type { FieldOption } from "@/components/retailer-visits/ConfiguredField";
-import { useBeats, useCompetitors, useDoctors, useHospitals, useProducts, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
+import {
+  useBeats,
+  useCompanies,
+  useCompetitors,
+  useDegrees,
+  useDesignations,
+  useDivisions,
+  useDoctors,
+  useEmployees,
+  useHospitals,
+  useProducts,
+  useRegions,
+  useRetailers,
+  useSpecialities,
+  useTerritories,
+  useZones,
+} from "@/lib/visitMasterOptions";
 import type { VisitFieldType, VisitOptionsSource } from "@/types/visitTemplate";
 
 /** Visit's own options-source registry, deliberately separate from Survey's
@@ -36,6 +52,14 @@ export const VISIT_OPTIONS_SOURCE_OPTIONS: Array<{ key: VisitOptionsSource; labe
   { key: "hospitals", label: "Hospitals" },
   { key: "territories", label: "Territories" },
   { key: "beats", label: "Beats" },
+  { key: "regions", label: "Regions" },
+  { key: "zones", label: "Zones" },
+  { key: "specialities", label: "Specialities" },
+  { key: "degrees", label: "Degrees" },
+  { key: "divisions", label: "Divisions" },
+  { key: "designations", label: "Designations" },
+  { key: "companies", label: "Companies" },
+  { key: "employees", label: "Employees" },
 ];
 
 const OPTIONS_ONLY_TYPES = new Set<VisitFieldType>(["select", "multiselect", "radio"]);
@@ -56,6 +80,14 @@ export function useVisitMasterOptionsBySource(): Record<VisitOptionsSource, Fiel
   const hospitals = useHospitals();
   const territories = useTerritories();
   const beats = useBeats();
+  const regions = useRegions();
+  const zones = useZones();
+  const specialities = useSpecialities();
+  const degrees = useDegrees();
+  const divisions = useDivisions();
+  const designations = useDesignations();
+  const companies = useCompanies();
+  const employees = useEmployees();
 
   const toOptions = (data: Array<{ id: string; name: string }> | undefined): FieldOption[] => (data ?? []).map((item) => ({ value: item.id, label: item.name }));
 
@@ -69,5 +101,13 @@ export function useVisitMasterOptionsBySource(): Record<VisitOptionsSource, Fiel
     hospitals: toOptions(hospitals.data),
     territories: toOptions(territories.data),
     beats: toOptions(beats.data),
+    regions: toOptions(regions.data),
+    zones: toOptions(zones.data),
+    specialities: toOptions(specialities.data),
+    degrees: toOptions(degrees.data),
+    divisions: toOptions(divisions.data),
+    designations: toOptions(designations.data),
+    companies: toOptions(companies.data),
+    employees: toOptions(employees.data),
   };
 }

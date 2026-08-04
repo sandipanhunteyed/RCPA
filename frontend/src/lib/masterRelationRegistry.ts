@@ -17,7 +17,9 @@ export type MasterRelationKey =
   | "divisions"
   | "designations"
   | "doctors"
-  | "retailers";
+  | "retailers"
+  | "beats"
+  | "practice_locations";
 
 export type MasterRelationConfig = {
   key: MasterRelationKey;
@@ -140,6 +142,22 @@ export const MASTER_RELATION_REGISTRY: Record<MasterRelationKey, MasterRelationC
     sourceKey: "retailer_master",
     emptyMessage: "No active retailers found. Create a Retailer master first.",
     toOption: (record) => buildMasterOption("retailer_master", record),
+  },
+  beats: {
+    key: "beats",
+    endpoint: getMasterConfig("beats").endpoint,
+    label: "Beat Master",
+    sourceKey: "beat_master",
+    emptyMessage: "No active beats found. Create a Beat master first.",
+    toOption: (record) => buildMasterOption("beat_master", record),
+  },
+  practice_locations: {
+    key: "practice_locations",
+    endpoint: getMasterConfig("practice_locations").endpoint,
+    label: "Doctor Practice Location",
+    sourceKey: "practice_location_master",
+    emptyMessage: "No active practice locations found for the selected doctor.",
+    toOption: (record) => buildMasterOption("practice_location_master", record),
   },
 };
 

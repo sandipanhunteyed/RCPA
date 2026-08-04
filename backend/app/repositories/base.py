@@ -35,7 +35,11 @@ class Repository(Generic[ModelT]):
         if company_id and hasattr(self.model, "company_id"):
             conditions.append(self.model.company_id == company_id)
         if hasattr(self.model, "is_deleted"):
-            conditions.append(self.model.is_deleted.is_(False))
+            # Default behavior (no explicit is_deleted filter) hides soft-deleted rows, same as
+            # always. An explicit True/False in `filters["is_deleted"]` overrides that -- this is
+            # the only way deleted rows ever become visible again, e.g. for a "Restore" workflow.
+            requested_deleted = (filters or {}).get("is_deleted")
+            conditions.append(self.model.is_deleted.is_(requested_deleted if requested_deleted is not None else False))
         if search:
             searchable = [
                 getattr(self.model, attr)
@@ -45,6 +49,8 @@ class Repository(Generic[ModelT]):
             if searchable:
                 conditions.append(or_(*[col.ilike(f"%{search}%") for col in searchable]))
         for key, value in (filters or {}).items():
+            if key == "is_deleted":
+                continue  # handled above, with its own default -- not a plain equality passthrough
             if value is not None and hasattr(self.model, key):
                 conditions.append(getattr(self.model, key) == value)
         for condition in conditions:

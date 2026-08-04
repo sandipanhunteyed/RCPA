@@ -6,7 +6,7 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
-import { MasterDataTable } from "@/components/masters/MasterDataTable";
+import { MasterDataTable, type StatusFilter } from "@/components/masters/MasterDataTable";
 import { MasterEditDrawer } from "@/components/masters/MasterEditDrawer";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -19,6 +19,7 @@ import { getMasterRelationConfig } from "@/lib/masterRelationRegistry";
 import type { LookupMaps } from "@/lib/masterTableRegistry";
 import type { MasterImportResult, MasterRecord } from "@/types/master";
 
+const PAGE_SIZE = 50;
 const LABELS = Object.fromEntries(MASTER_KEYS.map((key) => [key, getMasterConfig(key).singularLabel])) as Record<MasterKey, string>;
 const RELATION_MASTER_MAP: Partial<Record<RelationSource, MasterKey>> = {
   products: "products",
@@ -29,6 +30,8 @@ const RELATION_MASTER_MAP: Partial<Record<RelationSource, MasterKey>> = {
   hospitals: "hospitals",
   zones: "zones",
   regions: "regions",
+  beats: "beats",
+  practice_locations: "practice_locations",
 };
 
 function toLookup(items: MasterRecord[]) {
@@ -77,13 +80,27 @@ function MastersPageContent() {
   const [editing, setEditing] = useState<MasterRecord | undefined>();
   const [drawer, setDrawer] = useState(false);
   const [deleteRow, setDeleteRow] = useState<MasterRecord>();
+  const [mergeRow, setMergeRow] = useState<MasterRecord>();
+  const [mergeTargetId, setMergeTargetId] = useState("");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const config = getMasterConfig(master);
 
   const data = useQuery({
-    queryKey: ["master", master, search],
-    queryFn: () => api(pageUrl(config.endpoint, { search, size: 50 })),
+    queryKey: ["master", master, search, page, statusFilter, includeDeleted],
+    queryFn: () =>
+      api(
+        pageUrl(config.endpoint, {
+          search,
+          size: PAGE_SIZE,
+          page,
+          is_active: statusFilter === "all" ? undefined : statusFilter === "active",
+          is_deleted: includeDeleted ? true : undefined,
+        }),
+      ),
   });
 
   const rows = useMemo(() => normalizeApiList<MasterRecord>(data.data), [data.data]);
@@ -117,7 +134,8 @@ function MastersPageContent() {
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [master, search]);
+    setPage(1);
+  }, [master, search, statusFilter, includeDeleted]);
 
   const save = useMutation({
     mutationFn: (values: Partial<MasterRecord>) => editing ? api(`${config.endpoint}/${editing.id}`, { method: "PATCH", body: JSON.stringify(values) }) : api(config.endpoint, { method: "POST", body: JSON.stringify(values) }),
@@ -164,6 +182,28 @@ function MastersPageContent() {
     onError: (error) => toast({ title: "Could not complete the bulk update", description: parseError(error), tone: "error" }),
   });
 
+  const restore = useMutation({
+    mutationFn: (row: MasterRecord) => api(`${config.endpoint}/${row.id}/restore`, { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: `${config.singularLabel} restored`, tone: "success" });
+    },
+    onError: (error) => toast({ title: `Could not restore ${config.singularLabel.toLowerCase()}`, description: parseError(error), tone: "error" }),
+  });
+
+  const merge = useMutation({
+    mutationFn: ({ sourceId, targetId }: { sourceId: string; targetId: string }) => api(`${config.endpoint}/${sourceId}/merge/${targetId}`, { method: "POST" }),
+    onSuccess: () => {
+      setMergeRow(undefined);
+      setMergeTargetId("");
+      qc.invalidateQueries({ queryKey: ["master"] });
+      qc.invalidateQueries({ queryKey: ["master-lookups"] });
+      toast({ title: `Marked as duplicate`, description: "The duplicate record has been deactivated. Its history is not moved to the target.", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not mark as duplicate", description: parseError(error), tone: "error" }),
+  });
+
   const bulkDeleteMutation = useMutation({
     mutationFn: async (ids: string[]) => {
       await Promise.all(ids.map((id) => api(`${config.endpoint}/${id}`, { method: "DELETE" })));
@@ -198,11 +238,21 @@ function MastersPageContent() {
         search={search}
         selectedIds={selectedIds}
         lookups={lookups}
+        statusFilter={statusFilter}
+        includeDeleted={includeDeleted}
+        page={page}
+        size={PAGE_SIZE}
+        total={totalRecords}
         onSearch={setSearch}
+        onStatusFilterChange={setStatusFilter}
+        onIncludeDeletedChange={setIncludeDeleted}
+        onPageChange={setPage}
         onEdit={(row) => { setEditing(row); setDrawer(true); }}
         onDelete={(row) => setDeleteRow(row)}
         onToggleStatus={(row) => statusMutation.mutate({ row, isActive: !row.is_active })}
         onAudit={(row) => window.location.assign(`/admin/users?tab=audit-logs&entity_id=${row.id}`)}
+        onRestore={(row) => restore.mutate(row)}
+        onMerge={(row) => { setMergeRow(row); setMergeTargetId(""); }}
         onToggleRow={(rowId) => setSelectedIds((current) => current.includes(rowId) ? current.filter((id) => id !== rowId) : [...current, rowId])}
         onToggleAll={() => setSelectedIds((current) => current.length === visibleIds.length ? [] : visibleIds)}
         onBulkAction={(action) => {
@@ -224,6 +274,35 @@ function MastersPageContent() {
         }}
       />
       <ConfirmDialog open={Boolean(deleteRow)} title="Soft delete record?" description={`The ${config.singularLabel.toLowerCase()} can be restored later, and historical survey data remains intact.`} confirmLabel="Delete" tone="danger" onCancel={() => setDeleteRow(undefined)} onConfirm={() => { if (deleteRow) remove.mutate(deleteRow); setDeleteRow(undefined); setSelectedIds((current) => current.filter((id) => id !== deleteRow?.id)); }} />
+      {mergeRow && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white p-5 shadow-soft">
+            <h2 className="text-lg font-black text-brand-900">Mark "{String(mergeRow.name ?? "record")}" as a duplicate</h2>
+            <p className="mt-1 text-sm text-slate-500">
+              This deactivates the duplicate record and audit-logs a pointer to the record you keep. It does not move visits, orders or other history from the duplicate to the kept record.
+            </p>
+            <label className="mt-4 block text-sm">
+              <span className="text-xs text-slate-500">Keep this {config.singularLabel.toLowerCase()} instead</span>
+              <select value={mergeTargetId} onChange={(event) => setMergeTargetId(event.target.value)}>
+                <option value="">Select the record to keep...</option>
+                {rows.filter((row) => row.id !== mergeRow.id).map((row) => (
+                  <option key={row.id} value={row.id}>{String(row.name ?? row.id)}</option>
+                ))}
+              </select>
+            </label>
+            <div className="mt-5 flex justify-end gap-2">
+              <Button type="button" variant="secondary" onClick={() => setMergeRow(undefined)}>Cancel</Button>
+              <Button
+                type="button"
+                disabled={!mergeTargetId || merge.isPending}
+                onClick={() => merge.mutate({ sourceId: mergeRow.id, targetId: mergeTargetId })}
+              >
+                {merge.isPending ? "Saving..." : "Mark as Duplicate"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

@@ -13,6 +13,14 @@ vi.mock("@/lib/visitMasterOptions", () => ({
   useTerritories: () => ({ data: [] }),
   useBeats: () => ({ data: [] }),
   useProducts: () => ({ data: [] }),
+  useRegions: () => ({ data: [] }),
+  useZones: () => ({ data: [] }),
+  useSpecialities: () => ({ data: [] }),
+  useDegrees: () => ({ data: [] }),
+  useDivisions: () => ({ data: [] }),
+  useDesignations: () => ({ data: [] }),
+  useCompanies: () => ({ data: [] }),
+  useEmployees: () => ({ data: [] }),
 }));
 
 function makeTemplate(overrides: Partial<VisitTemplateDetail> = {}): VisitTemplateDetail {

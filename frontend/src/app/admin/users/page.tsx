@@ -167,6 +167,7 @@ function UsersPageContent() {
   const [deleteRole, setDeleteRole] = useState<LegacyRoleRecord>();
 
   const actorUserId = searchParams.get("actor_user_id") ?? "";
+  const auditEntityId = searchParams.get("entity_id") ?? "";
   const hierarchyUserId = searchParams.get("user_id") ?? undefined;
   const requestedAction = (searchParams.get("action") as EmployeeAction | null) ?? null;
   const requestedUserId = searchParams.get("user_id") ?? null;
@@ -436,7 +437,7 @@ function UsersPageContent() {
       ) : null}
 
       {tab === "audit-logs" && canViewAudit ? (
-        <AuditLogsWorkspace canExport={canExportAudit} actorUserId={actorUserId} users={usersForAudit.data?.items ?? []} onUserActivity={openUserActivity} />
+        <AuditLogsWorkspace canExport={canExportAudit} actorUserId={actorUserId} entityId={auditEntityId} users={usersForAudit.data?.items ?? []} onUserActivity={openUserActivity} />
       ) : null}
 
       {tab === "sessions" ? (

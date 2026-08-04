@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -26,10 +27,11 @@ function formatDate(value: string | null) {
 
 const EMPTY_FORM = { price_list_name: "Standard", mrp: "", ptr: "", pts: "", distributor_price: "", retailer_price: "", tax_percent: "", effective_from: new Date().toISOString().slice(0, 10) };
 
-export default function ProductPricesPage() {
+function ProductPricesPageContent() {
   const qc = useQueryClient();
+  const searchParams = useSearchParams();
   const products = useProducts();
-  const [productId, setProductId] = useState("");
+  const [productId, setProductId] = useState(() => searchParams.get("product") ?? "");
   const [form, setForm] = useState(EMPTY_FORM);
 
   const prices = useQuery({
@@ -214,5 +216,13 @@ export default function ProductPricesPage() {
         </Card>
       </div>
     </AppShell>
+  );
+}
+
+export default function ProductPricesPage() {
+  return (
+    <Suspense fallback={<AppShell><Card className="p-6 text-sm text-slate-500">Loading product prices...</Card></AppShell>}>
+      <ProductPricesPageContent />
+    </Suspense>
   );
 }

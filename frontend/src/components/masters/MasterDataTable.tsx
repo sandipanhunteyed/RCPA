@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CheckCircle2, Edit2, Eye, Filter, MoreHorizontal, RotateCcw, Search, SlidersHorizontal, Trash2, XCircle } from "lucide-react";
+import { CheckCircle2, Copy, Edit2, Eye, Filter, MoreHorizontal, RotateCcw, Search, SlidersHorizontal, Trash2, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { Badge } from "@/components/ui/badge";
@@ -13,6 +13,8 @@ function formatDate(value?: string) {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(value));
 }
 
+export type StatusFilter = "active" | "inactive" | "all";
+
 export function MasterDataTable({
   masterKey,
   title,
@@ -20,11 +22,21 @@ export function MasterDataTable({
   search,
   selectedIds,
   lookups,
+  statusFilter,
+  includeDeleted,
+  page,
+  size,
+  total,
   onSearch,
+  onStatusFilterChange,
+  onIncludeDeletedChange,
+  onPageChange,
   onEdit,
   onDelete,
   onToggleStatus,
   onAudit,
+  onRestore,
+  onMerge,
   onToggleRow,
   onToggleAll,
   onBulkAction,
@@ -35,17 +47,28 @@ export function MasterDataTable({
   search: string;
   selectedIds: string[];
   lookups?: LookupMaps;
+  statusFilter: StatusFilter;
+  includeDeleted: boolean;
+  page: number;
+  size: number;
+  total: number;
   onSearch: (value: string) => void;
+  onStatusFilterChange: (value: StatusFilter) => void;
+  onIncludeDeletedChange: (value: boolean) => void;
+  onPageChange: (page: number) => void;
   onEdit: (row: MasterRecord) => void;
   onDelete: (row: MasterRecord) => void;
   onToggleStatus: (row: MasterRecord) => void;
   onAudit: (row: MasterRecord) => void;
+  onRestore: (row: MasterRecord) => void;
+  onMerge: (row: MasterRecord) => void;
   onToggleRow: (rowId: string) => void;
   onToggleAll: () => void;
   onBulkAction: (action: "activate" | "deactivate" | "delete") => void;
 }) {
   const headerRef = useRef<HTMLInputElement>(null);
   const [showColumns, setShowColumns] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const registry = MASTER_TABLE_REGISTRY[masterKey];
   const storageKey = MASTER_COLUMN_STORAGE_KEYS[masterKey];
@@ -113,7 +136,29 @@ export function MasterDataTable({
             <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
             <input className="pl-9" placeholder="Search records" value={search} onChange={(event) => onSearch(event.target.value)} />
           </label>
-          <Button variant="secondary"><Filter size={16} /> Filters</Button>
+          <div className="relative">
+            <Button variant="secondary" onClick={() => setShowFilters((current) => !current)}><Filter size={16} /> Filters</Button>
+            {showFilters && (
+              <div className="absolute right-0 z-20 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-3 shadow-soft">
+                <p className="mb-2 text-sm font-black text-brand-900">Status</p>
+                <div className="space-y-1">
+                  {(["active", "inactive", "all"] as StatusFilter[]).map((option) => (
+                    <label key={option} className="flex items-center gap-2 rounded-xl px-2 py-1.5 text-sm font-semibold normal-case tracking-normal text-slate-700 hover:bg-slate-50">
+                      <input type="radio" name="status-filter" checked={statusFilter === option} onChange={() => onStatusFilterChange(option)} />
+                      {option === "active" ? "Active only" : option === "inactive" ? "Inactive only" : "All statuses"}
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-3 border-t border-slate-100 pt-3">
+                  <label className="flex items-center gap-2 text-sm font-semibold normal-case tracking-normal text-slate-700">
+                    <input type="checkbox" checked={includeDeleted} onChange={(event) => onIncludeDeletedChange(event.target.checked)} />
+                    Include deleted records
+                  </label>
+                  <p className="mt-1 text-xs text-slate-400">Deleted records can be restored from the row actions menu.</p>
+                </div>
+              </div>
+            )}
+          </div>
           <div className="relative">
             <Button variant="secondary" onClick={() => setShowColumns((current) => !current)}><SlidersHorizontal size={16} /> Columns</Button>
             {showColumns && (
@@ -165,7 +210,14 @@ export function MasterDataTable({
                     return <td key={column.key} className="px-5 py-4 text-slate-600"><div className="whitespace-nowrap">{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}<div className="mt-2"><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></div></td>;
                   }
                   if (column.type === "status") {
-                    return <td key={column.key} className="whitespace-nowrap px-5 py-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>;
+                    return (
+                      <td key={column.key} className="whitespace-nowrap px-5 py-4">
+                        <div className="flex flex-wrap gap-1.5">
+                          <Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge>
+                          {row.is_deleted ? <Badge tone="red">Deleted</Badge> : null}
+                        </div>
+                      </td>
+                    );
                   }
                   if (column.type === "updated") {
                     return <td key={column.key} className="whitespace-nowrap px-5 py-4 text-slate-500">{formatDate(String(row.updated_at ?? ""))}</td>;
@@ -179,10 +231,17 @@ export function MasterDataTable({
                       <Button variant="ghost" title="More actions" onClick={() => setOpenMenuId((current) => current === row.id ? null : row.id)}><MoreHorizontal size={15} /></Button>
                       {openMenuId === row.id ? (
                         <div className="absolute right-0 z-20 mt-2 w-52 rounded-2xl border border-slate-200 bg-white p-2 shadow-soft">
-                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onEdit(row); }}><Edit2 size={14} /> Edit</button>
-                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onToggleStatus(row); }}>{row.is_active ? <XCircle size={14} /> : <CheckCircle2 size={14} />}{row.is_active ? "Deactivate" : "Activate"}</button>
-                          <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onAudit(row); }}><Eye size={14} /> Audit History</button>
-                                                    <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50" onClick={() => { setOpenMenuId(null); onDelete(row); }}><Trash2 size={14} /> Delete</button>
+                          {row.is_deleted ? (
+                            <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-emerald-700 hover:bg-emerald-50" onClick={() => { setOpenMenuId(null); onRestore(row); }}><RotateCcw size={14} /> Restore</button>
+                          ) : (
+                            <>
+                              <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onEdit(row); }}><Edit2 size={14} /> Edit</button>
+                              <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onToggleStatus(row); }}>{row.is_active ? <XCircle size={14} /> : <CheckCircle2 size={14} />}{row.is_active ? "Deactivate" : "Activate"}</button>
+                              <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onAudit(row); }}><Eye size={14} /> Audit History</button>
+                              <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-slate-700 hover:bg-slate-50" onClick={() => { setOpenMenuId(null); onMerge(row); }}><Copy size={14} /> Mark as Duplicate...</button>
+                              <button type="button" className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm font-semibold text-rose-700 hover:bg-rose-50" onClick={() => { setOpenMenuId(null); onDelete(row); }}><Trash2 size={14} /> Delete</button>
+                            </>
+                          )}
                         </div>
                       ) : null}
                     </div>
@@ -194,7 +253,15 @@ export function MasterDataTable({
           </tbody>
         </table>
       </div>
-      <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between"><span>Showing first {rows.length} records</span><div className="flex gap-2"><Button variant="secondary">Previous</Button><Button variant="secondary">Next</Button></div></div>
+      <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-3 text-sm text-slate-500 sm:flex-row sm:items-center sm:justify-between">
+        <span>
+          {total > 0 ? `Showing ${(page - 1) * size + 1}-${Math.min(page * size, total)} of ${total} records` : "No records"}
+        </span>
+        <div className="flex gap-2">
+          <Button variant="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>Previous</Button>
+          <Button variant="secondary" disabled={page * size >= total} onClick={() => onPageChange(page + 1)}>Next</Button>
+        </div>
+      </div>
     </section>
   );
 }

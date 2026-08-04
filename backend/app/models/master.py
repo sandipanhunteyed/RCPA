@@ -1,8 +1,8 @@
 ﻿import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, and_
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, and_
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
@@ -24,6 +24,24 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     pack: Mapped[str | None] = mapped_column(String(120))
     strength: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
+
+    # Brand-owner / manufacturer -- deliberately separate from the tenant-scoping `company_id`
+    # (which is a single fixed value per install), mirrors Competitor.company_master_id exactly.
+    manufacturer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)
+    product_group: Mapped[str | None] = mapped_column(String(120))
+    composition: Mapped[str | None] = mapped_column(String(255))
+    dosage_form: Mapped[str | None] = mapped_column(String(80))
+    unit_of_measure: Mapped[str | None] = mapped_column(String(40))
+    hsn_code: Mapped[str | None] = mapped_column(String(20))
+    launch_date: Mapped[date | None] = mapped_column(Date)
+    marketing_status: Mapped[str | None] = mapped_column(String(40))
+    image_url: Mapped[str | None] = mapped_column(String(500))
+
+    manufacturer: Mapped["Company | None"] = relationship("Company", foreign_keys="Product.manufacturer_id", viewonly=True, lazy="selectin")
+
+    @property
+    def manufacturer_name(self) -> str | None:
+        return self.manufacturer.name if self.manufacturer else None
 
     # Read-only: resolves the single currently-effective, active, default price row for this
     # product (see ProductPrice / product_price_service.get_active_price for the same rule
@@ -48,6 +66,10 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     @property
     def current_pts(self) -> Decimal | None:
         return self.current_price.pts if self.current_price else None
+
+    @property
+    def current_price_effective_from(self) -> date | None:
+        return self.current_price.effective_from if self.current_price else None
 
     __table_args__ = (
         UniqueConstraint("company_id", "name", "is_deleted", name="uq_products_company_name_deleted"),
@@ -97,6 +119,7 @@ class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     name: Mapped[str] = mapped_column(String(180), index=True)
     normalized_name: Mapped[str] = mapped_column(String(180), index=True)
     retailer_code: Mapped[str | None] = mapped_column(String(60), index=True)
+    retailer_type: Mapped[str | None] = mapped_column(String(60))
     contact_person: Mapped[str | None] = mapped_column(String(160))
     phone: Mapped[str | None] = mapped_column(String(32), index=True)
     email: Mapped[str | None] = mapped_column(String(180), index=True)
@@ -158,6 +181,7 @@ class Hospital(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     hospital_type: Mapped[str | None] = mapped_column(String(80))
     ownership: Mapped[str | None] = mapped_column(String(80))
     territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
+    beat_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("beats.id", ondelete="SET NULL"), index=True)
     address: Mapped[str | None] = mapped_column(Text)
     phone: Mapped[str | None] = mapped_column(String(32), index=True)
     alternate_phone: Mapped[str | None] = mapped_column(String(32), index=True)

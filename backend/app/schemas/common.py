@@ -21,6 +21,7 @@ class BaseRead(ORMModel):
     created_at: datetime
     updated_at: datetime
     is_active: bool = True
+    is_deleted: bool = False
 
 
 class MasterCreate(BaseModel):

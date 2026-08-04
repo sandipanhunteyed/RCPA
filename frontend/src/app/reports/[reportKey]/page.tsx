@@ -46,6 +46,23 @@ function formatValue(value: unknown) {
   return String(value);
 }
 
+/** Rows may carry entity IDs (order_id, visit_id) that are never rendered as their own column
+ * (no raw UUIDs shown), used only to link the row's reference/name cell to the existing detail
+ * page for that entity -- Order and Retailer Visit detail pages already exist, this is not a
+ * new drill-down screen. */
+function rowLinkFor(row: Record<string, unknown>): string | undefined {
+  if (typeof row.order_id === "string" && row.order_id) return `/orders/${row.order_id}`;
+  if (typeof row.visit_id === "string" && row.visit_id) return `/retailer-visits/${row.visit_id}`;
+  return undefined;
+}
+
+/** The first non-blank column is treated as the row's identity for drill-down link purposes
+ * (Order Reference, Visit Reference, Product, Doctor, ...) -- whatever the report's own column
+ * order already leads with. */
+function isIdentityColumnIndex(index: number) {
+  return index === 0;
+}
+
 function ExportPreviewDialog({
   open,
   format,
@@ -230,11 +247,22 @@ export default function ReportDetailPage() {
                 <tr>{report.data.columns.map((column) => <th key={column.key} className="p-4">{column.label}</th>)}</tr>
               </thead>
               <tbody>
-                {report.data.rows.map((row, index) => (
-                  <tr key={index} className="border-t border-slate-100">
-                    {report.data.columns.map((column) => <td key={column.key} className="p-4 align-top text-slate-700">{formatValue(row[column.key])}</td>)}
-                  </tr>
-                ))}
+                {report.data.rows.map((row, rowIndex) => {
+                  const link = rowLinkFor(row);
+                  return (
+                    <tr key={rowIndex} className="border-t border-slate-100">
+                      {report.data!.columns.map((column, columnIndex) =>
+                        link && isIdentityColumnIndex(columnIndex) ? (
+                          <td key={column.key} className="p-4 align-top">
+                            <Link href={link} className="font-bold text-brand-700 underline hover:text-brand-900">{formatValue(row[column.key])}</Link>
+                          </td>
+                        ) : (
+                          <td key={column.key} className="p-4 align-top text-slate-700">{formatValue(row[column.key])}</td>
+                        ),
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

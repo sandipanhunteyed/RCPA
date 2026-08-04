@@ -23,6 +23,14 @@ export type VisitOptionsSource =
   | "hospitals"
   | "territories"
   | "beats"
+  | "regions"
+  | "zones"
+  | "specialities"
+  | "degrees"
+  | "divisions"
+  | "designations"
+  | "companies"
+  | "employees"
   | "static";
 
 export type VisitSectionKey =

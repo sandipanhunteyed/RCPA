@@ -42,6 +42,30 @@ export function useCompanies() {
   return useMasterList("/companies", { size: 200 });
 }
 
+export function useRegions() {
+  return useMasterList("/regions", { size: 200 });
+}
+
+export function useZones() {
+  return useMasterList("/zones", { size: 200 });
+}
+
+export function useSpecialities() {
+  return useMasterList("/specialities", { size: 200 });
+}
+
+export function useDegrees() {
+  return useMasterList("/degrees", { size: 200 });
+}
+
+export function useDivisions() {
+  return useMasterList("/divisions", { size: 200 });
+}
+
+export function useDesignations() {
+  return useMasterList("/designations", { size: 200 });
+}
+
 export function useDoctors() {
   return useMasterList("/doctors", { size: 200 });
 }

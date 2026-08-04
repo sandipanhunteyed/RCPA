@@ -28,6 +28,12 @@ class Company(UUIDMixin, TimestampMixin, Base):
     __tablename__ = "companies"
     name: Mapped[str] = mapped_column(String(160), unique=True, index=True)
     code: Mapped[str | None] = mapped_column(String(40), unique=True)
+    phone: Mapped[str | None] = mapped_column(String(32))
+    email: Mapped[str | None] = mapped_column(String(180))
+    address: Mapped[str | None] = mapped_column(String(500))
+    gst: Mapped[str | None] = mapped_column(String(60))
+    pan: Mapped[str | None] = mapped_column(String(20))
+    website: Mapped[str | None] = mapped_column(String(255))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 

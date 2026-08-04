@@ -37,6 +37,7 @@ class HolidayCreate(BaseModel):
     name: str
     holiday_date: date
     is_optional: bool = False
+    territory_id: uuid.UUID | None = None
     is_active: bool = True
 
 
@@ -44,6 +45,7 @@ class HolidayUpdate(BaseModel):
     name: str | None = None
     holiday_date: date | None = None
     is_optional: bool | None = None
+    territory_id: uuid.UUID | None = None
     is_active: bool | None = None
 
 
@@ -52,6 +54,7 @@ class HolidayRead(BaseRead):
     name: str
     holiday_date: date
     is_optional: bool
+    territory_id: uuid.UUID | None = None
 
 
 class LeaveRequestCreate(BaseModel):

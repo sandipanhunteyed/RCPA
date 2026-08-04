@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Competitor, Doctor, Product, Retailer
 from app.models.survey import SurveyEntry
+from app.models.user import User
 from app.schemas.dashboard import ChartPoint, DashboardSummary
 
 
@@ -46,6 +47,22 @@ async def product_progress(db: AsyncSession, company_id: uuid.UUID) -> list[Char
             .where(Product.company_id == company_id, Product.is_deleted.is_(False), SurveyEntry.is_deleted.is_(False))
             .group_by(Product.name)
             .order_by(Product.name.asc())
+        )
+    ).all()
+    return [ChartPoint(name=name, value=float(count)) for name, count in rows]
+
+
+async def team_performance(db: AsyncSession, company_id: uuid.UUID) -> list[ChartPoint]:
+    """Submission volume per field-staff user -- distinct from product_progress (which counts
+    entries per Product). Was previously wired to product_progress by mistake."""
+    rows = (
+        await db.execute(
+            select(User.name, func.count(SurveyEntry.id))
+            .join(SurveyEntry, SurveyEntry.submitted_by == User.id)
+            .where(User.company_id == company_id, User.is_deleted.is_(False), SurveyEntry.is_deleted.is_(False))
+            .group_by(User.name)
+            .order_by(func.count(SurveyEntry.id).desc())
+            .limit(20)
         )
     ).all()
     return [ChartPoint(name=name, value=float(count)) for name, count in rows]

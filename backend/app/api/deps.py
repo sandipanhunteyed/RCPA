@@ -73,12 +73,14 @@ class ListParams:
         search: str | None = None,
         sort: str = "name",
         is_active: bool | None = None,
+        is_deleted: bool | None = None,
     ) -> None:
         self.page = page
         self.size = size
         self.search = search
         self.sort = sort
         self.is_active = is_active
+        self.is_deleted = is_deleted
 
 
 def company_filter(user: User) -> uuid.UUID:

@@ -16,7 +16,9 @@ export type OptionsSource =
   | "division_master"
   | "designation_master"
   | "zone_master"
-  | "region_master";
+  | "region_master"
+  | "beat_master"
+  | "practice_location_master";
 
 export type TemplateField = {
   id: string;

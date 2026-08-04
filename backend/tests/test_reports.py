@@ -1,16 +1,30 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
+from app.core.database import get_db
 from app.core.security import hash_password, utcnow
+from app.main import app
 from app.models.base import Base
 from app.models.master import Product, Territory
+from app.models.order import Order, OrderItem
 from app.models.user import Company, Permission, Role, RoleCode, User, role_permissions
 from app.services import report_service
+
+client = TestClient(app)
+
+
+def _login(email: str, password: str) -> dict[str, str]:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    response.raise_for_status()
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
 
 
 @pytest.fixture
@@ -111,3 +125,74 @@ async def test_survey_entry_summary_report_uses_human_labels(db_session, monkeyp
     assert result.rows[0]["product"] == "Absoliv"
     assert result.rows[0]["submitted"] == 1
     assert all("uuid" not in str(value).lower() for row in result.rows for value in row.values() if value is not None)
+
+
+def _order_totals_from_db() -> list[Order]:
+    async def _fetch():
+        async for db in get_db():
+            return list((await db.scalars(select(Order))).all())
+        raise AssertionError("no session")
+
+    import asyncio
+
+    return asyncio.run(_fetch())
+
+
+def _order_items_from_db(order_id) -> list[OrderItem]:
+    async def _fetch():
+        async for db in get_db():
+            return list((await db.scalars(select(OrderItem).where(OrderItem.order_id == order_id))).all())
+        raise AssertionError("no session")
+
+    import asyncio
+
+    return asyncio.run(_fetch())
+
+
+def test_order_tax_value_report_matches_stored_order_totals():
+    """Part 18: report totals must equal source records, not be recomputed from display strings."""
+    headers = _login("admin@rcpa.local", "admin123")
+    orders = _order_totals_from_db()
+    if not orders:
+        pytest.skip("No orders exist in this environment to verify against")
+
+    response = client.get("/api/reports/order_tax_value_report", headers=headers, params={"size": 200})
+    response.raise_for_status()
+    rows_by_id = {row["order_id"]: row for row in response.json()["rows"]}
+
+    checked = 0
+    for order in orders:
+        row = rows_by_id.get(str(order.id))
+        if row is None:
+            continue  # outside this admin's report scope/page -- not a failure
+        checked += 1
+        expected_grand_total = order.grand_total if order.grand_total is not None else order.total_amount
+        if expected_grand_total is not None:
+            assert row["grand_total"] == pytest.approx(float(expected_grand_total)), f"Order {order.order_reference} grand_total mismatch"
+        if order.subtotal_amount is not None:
+            assert row["subtotal"] == pytest.approx(float(order.subtotal_amount)), f"Order {order.order_reference} subtotal mismatch"
+    assert checked > 0, "None of the seeded orders were found in the report output"
+
+
+def test_product_wise_orders_report_quantity_equals_sum_of_order_items():
+    headers = _login("admin@rcpa.local", "admin123")
+    response = client.get("/api/reports/product_wise_orders_report", headers=headers, params={"size": 200})
+    response.raise_for_status()
+    rows = response.json()["rows"]
+    if not rows:
+        pytest.skip("No order items exist in this environment to verify against")
+
+    orders = [order for order in _order_totals_from_db() if order.status != "cancelled"]
+    all_items: list[OrderItem] = []
+    for order in orders:
+        all_items.extend(_order_items_from_db(order.id))
+
+    by_product: dict[str, Decimal] = {}
+    for item in all_items:
+        by_product[item.product_name or "Unknown"] = by_product.get(item.product_name or "Unknown", Decimal("0")) + (item.quantity or Decimal("0"))
+
+    for row in rows:
+        expected = by_product.get(row["product"])
+        if expected is None:
+            continue
+        assert row["total_quantity"] == pytest.approx(float(expected)), f"Product {row['product']} quantity mismatch vs source OrderItems"

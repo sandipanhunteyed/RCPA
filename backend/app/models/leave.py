@@ -33,6 +33,8 @@ class Holiday(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     name: Mapped[str] = mapped_column(String(160))
     holiday_date: Mapped[date] = mapped_column(Date, index=True)
     is_optional: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Nullable: a holiday with no territory applies company-wide.
+    territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
 
     __table_args__ = (
         UniqueConstraint("company_id", "holiday_date", "name", "is_deleted", name="uq_holidays_company_date_name_deleted"),

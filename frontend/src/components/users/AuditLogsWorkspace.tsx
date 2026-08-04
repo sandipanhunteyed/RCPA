@@ -16,6 +16,7 @@ type AuditFilters = {
   action: string;
   status: string;
   actor_user_id: string;
+  entity_id: string;
   date_from: string;
   date_to: string;
   actor_email: string;
@@ -29,6 +30,7 @@ const defaultFilters: AuditFilters = {
   action: "",
   status: "",
   actor_user_id: "",
+  entity_id: "",
   date_from: "",
   date_to: "",
   actor_email: "",
@@ -104,6 +106,7 @@ const buildQuery = (filters: AuditFilters, page: number, size = 25) => pageUrl("
   action: filters.action || undefined,
   status: filters.status || undefined,
   actor_user_id: filters.actor_user_id || undefined,
+  entity_id: filters.entity_id || undefined,
   actor_email: filters.actor_email || undefined,
   date_from: filters.date_from || undefined,
   date_to: filters.date_to || undefined,
@@ -160,23 +163,25 @@ function DetailDrawer({ audit, onClose }: { audit?: AuditLogDetail; onClose: () 
 export function AuditLogsWorkspace({
   canExport,
   actorUserId,
+  entityId,
   users,
   onUserActivity,
 }: {
   canExport: boolean;
   actorUserId?: string;
+  entityId?: string;
   users: MasterRecord[];
   onUserActivity: (userId: string) => void;
 }) {
   const [page, setPage] = useState(1);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const [filters, setFilters] = useState<AuditFilters>({ ...defaultFilters, actor_user_id: actorUserId ?? "" });
+  const [filters, setFilters] = useState<AuditFilters>({ ...defaultFilters, actor_user_id: actorUserId ?? "", entity_id: entityId ?? "" });
   const [selectedAuditId, setSelectedAuditId] = useState<string>();
 
   useEffect(() => {
-    setFilters((current) => ({ ...current, actor_user_id: actorUserId ?? "" }));
+    setFilters((current) => ({ ...current, actor_user_id: actorUserId ?? "", entity_id: entityId ?? "" }));
     setPage(1);
-  }, [actorUserId]);
+  }, [actorUserId, entityId]);
 
   const summary = useQuery({ queryKey: ["audit-summary"], queryFn: () => api<AuditLogSummary>("/audit-logs/summary") });
   const logs = useQuery({ queryKey: ["audit-logs", filters, page], queryFn: () => api<AuditLogPage>(buildQuery(filters, page)) });
@@ -186,7 +191,7 @@ export function AuditLogsWorkspace({
   const moduleOptions = useMemo(() => Array.from(new Set(items.map((item) => item.module).filter(Boolean))).sort(), [items]);
   const actionOptions = useMemo(() => Array.from(new Set(items.map((item) => item.action).filter(Boolean))).sort(), [items]);
   const userNameById = Object.fromEntries(users.map((item) => [item.id, item.name]));
-  const chips = [filters.search ? ["search", `Search: ${filters.search}`] : null, filters.module ? ["module", `Module: ${humanModule(filters.module)}`] : null, filters.action ? ["action", `Action: ${humanAction(filters.action)}`] : null, filters.status ? ["status", `Status: ${filters.status}`] : null, filters.actor_user_id ? ["actor_user_id", `User: ${userNameById[filters.actor_user_id] || "Selected user"}`] : null, filters.date_from ? ["date_from", `From: ${filters.date_from}`] : null, filters.date_to ? ["date_to", `To: ${filters.date_to}`] : null].filter(Boolean) as [keyof AuditFilters, string][];
+  const chips = [filters.search ? ["search", `Search: ${filters.search}`] : null, filters.module ? ["module", `Module: ${humanModule(filters.module)}`] : null, filters.action ? ["action", `Action: ${humanAction(filters.action)}`] : null, filters.status ? ["status", `Status: ${filters.status}`] : null, filters.actor_user_id ? ["actor_user_id", `User: ${userNameById[filters.actor_user_id] || "Selected user"}`] : null, filters.entity_id ? ["entity_id", `Record: ${shortId(filters.entity_id)}`] : null, filters.date_from ? ["date_from", `From: ${filters.date_from}`] : null, filters.date_to ? ["date_to", `To: ${filters.date_to}`] : null].filter(Boolean) as [keyof AuditFilters, string][];
 
   const updateFilter = (key: keyof AuditFilters, value: string) => {
     setFilters((current) => ({ ...current, [key]: value }));

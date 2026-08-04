@@ -49,6 +49,18 @@ class WorkforceMasterRead(ORMModel):
     updated_at: datetime
 
 
+class RegionCreate(WorkforceMasterCreate):
+    zone_id: uuid.UUID | None = None
+
+
+class RegionUpdate(WorkforceMasterUpdate):
+    zone_id: uuid.UUID | None = None
+
+
+class RegionRead(WorkforceMasterRead):
+    zone_id: uuid.UUID | None = None
+
+
 class EmployeeBase(BaseModel):
     name: str | None = None
     email: EmailStr | None = None

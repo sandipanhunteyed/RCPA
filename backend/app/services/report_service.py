@@ -12,13 +12,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.attendance import Attendance
-from app.models.master import Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
-from app.models.order import Order, OrderStatus
-from app.models.retailer_visit import RetailerVisit, VisitStatus
+from app.models.beat import Beat
+from app.models.doctor_practice import DoctorPracticeLocation
+from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
+from app.models.order import Order, OrderItem, OrderStatus
+from app.models.product_price import ProductPrice
+from app.models.retailer_visit import (
+    RetailerVisit,
+    RetailerVisitCompetitor,
+    RetailerVisitDoctorReference,
+    RetailerVisitPrescription,
+    RetailerVisitProduct,
+    VisitStatus,
+)
 from app.models.survey import SurveyEntry, SurveyTemplate
 from app.models.user import Role, User
 from app.schemas.report import ReportCatalogItem, ReportColumn, ReportResult, ReportSummaryCard
 from app.services.audit_service import audit
+from app.services.organization_service import visible_user_ids
 from app.services.survey_entry_summary_service import serialize_entries
 
 DISPLAY_TZ = ZoneInfo("Asia/Kolkata")
@@ -72,17 +83,46 @@ REPORT_DEFINITIONS: list[ReportDefinition] = [
     ReportDefinition("district_wise_survey_report", "District-wise Survey Report", "Survey activity grouped by district.", "Territory Reports", ["date_from", "date_to", "territory_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "district_wise_survey_report"),
     ReportDefinition("state_wise_survey_report", "State-wise Survey Report", "Survey activity grouped by state.", "Territory Reports", ["date_from", "date_to", "territory_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "state_wise_survey_report"),
     ReportDefinition("territory_coverage_summary", "Territory Coverage Summary", "Master and survey coverage summary by territory.", "Territory Reports", ["territory_id", "search"], ["csv", "xlsx", "pdf"], "territory_coverage_summary"),
-    ReportDefinition("user_activity_report", "User Activity Report", "Team user directory enriched with survey activity.", "User & Productivity Reports", ["user_id", "territory_id", "search"], ["csv", "xlsx", "pdf"], "user_activity_report"),
-    ReportDefinition("user_wise_survey_count", "User-wise Survey Count", "Submission counts grouped by user.", "User & Productivity Reports", ["date_from", "date_to", "user_id", "territory_id", "search"], ["csv", "xlsx", "pdf"], "user_wise_survey_count"),
-    ReportDefinition("daily_user_productivity", "Daily User Productivity", "Day-wise productivity by field staff and managers.", "User & Productivity Reports", ["date_from", "date_to", "user_id", "territory_id"], ["csv", "xlsx", "pdf"], "daily_user_productivity"),
-    ReportDefinition("monthly_user_productivity", "Monthly User Productivity", "Month-wise productivity trend by user.", "User & Productivity Reports", ["date_from", "date_to", "user_id", "territory_id"], ["csv", "xlsx", "pdf"], "monthly_user_productivity"),
-    ReportDefinition("role_wise_user_report", "Role-wise User Report", "Role-level user and activation distribution.", "User & Productivity Reports", ["search"], ["csv", "xlsx", "pdf"], "role_wise_user_report"),
-    ReportDefinition("permission_assignment_report", "Permission Assignment Report", "Role-wise permission assignments from the live RBAC matrix.", "User & Productivity Reports", ["search"], ["csv", "xlsx", "pdf"], "permission_assignment_report"),
+    ReportDefinition("user_activity_report", "User Activity Report", "Team user directory enriched with survey activity.", "Employee Reports", ["user_id", "territory_id", "search"], ["csv", "xlsx", "pdf"], "user_activity_report"),
+    ReportDefinition("user_wise_survey_count", "User-wise Survey Count", "Submission counts grouped by user.", "Employee Reports", ["date_from", "date_to", "user_id", "territory_id", "search"], ["csv", "xlsx", "pdf"], "user_wise_survey_count"),
+    ReportDefinition("daily_user_productivity", "Daily User Productivity", "Day-wise productivity by field staff and managers.", "Employee Reports", ["date_from", "date_to", "user_id", "territory_id"], ["csv", "xlsx", "pdf"], "daily_user_productivity"),
+    ReportDefinition("monthly_user_productivity", "Monthly User Productivity", "Month-wise productivity trend by user.", "Employee Reports", ["date_from", "date_to", "user_id", "territory_id"], ["csv", "xlsx", "pdf"], "monthly_user_productivity"),
+    ReportDefinition("role_wise_user_report", "Role-wise User Report", "Role-level user and activation distribution.", "Employee Reports", ["search"], ["csv", "xlsx", "pdf"], "role_wise_user_report"),
+    ReportDefinition("permission_assignment_report", "Permission Assignment Report", "Role-wise permission assignments from the live RBAC matrix.", "Employee Reports", ["search"], ["csv", "xlsx", "pdf"], "permission_assignment_report"),
     ReportDefinition("top_retailers_by_sales", "Top Retailers by Sales", "Retailers ranked by total order value from collected orders.", "Retailer Visit Reports", ["territory_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_retailers_by_sales"),
     ReportDefinition("top_doctors_by_prescriptions", "Top Doctors by Prescriptions", "Doctors ranked by estimated prescription volume from submitted visits.", "Doctor Reports", ["territory_id", "product_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_doctors_by_prescriptions"),
-    ReportDefinition("top_employees_by_sales", "Top Employees (MRs) by Sales", "Field staff ranked by total order value collected.", "User & Productivity Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_employees_by_sales"),
+    ReportDefinition("top_employees_by_sales", "Top Employees (MRs) by Sales", "Field staff ranked by total order value collected.", "Employee Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "top_employees_by_sales"),
     ReportDefinition("attendance_report", "Attendance Report", "Daily attendance records with punch times and status.", "Attendance Reports", ["user_id", "territory_id", "status", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "attendance_report"),
     ReportDefinition("orders_report", "Orders Report", "Every order collected from field visits and its current status.", "Order Reports", ["territory_id", "user_id", "status", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "orders_report"),
+    # -- Retailer Visit Reports (real RetailerVisit SQL, not Survey-derived) --
+    ReportDefinition("visit_summary_report", "Visit Summary", "Full Retailer Visit detail: reference, MR, retailer, territory, beat, check-in/out, distance, status, order.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "user_id", "status", "search"], ["csv", "xlsx", "pdf"], "visit_summary_report"),
+    ReportDefinition("daily_visit_report", "Daily Visit Report", "Visit volume grouped by date.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "user_id", "status"], ["csv", "xlsx", "pdf"], "daily_visit_report"),
+    ReportDefinition("mr_wise_visit_report", "MR-wise Visit Report", "Visit volume grouped by Medical Representative.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "user_id", "status"], ["csv", "xlsx", "pdf"], "mr_wise_visit_report"),
+    ReportDefinition("territory_wise_visit_report", "Territory-wise Visit Report", "Visit volume grouped by Territory.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "status"], ["csv", "xlsx", "pdf"], "territory_wise_visit_report"),
+    ReportDefinition("beat_wise_visit_report", "Beat-wise Visit Report", "Visit volume grouped by Beat.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "status"], ["csv", "xlsx", "pdf"], "beat_wise_visit_report"),
+    ReportDefinition("visit_status_report", "Visit Status Report", "Visit funnel across draft, checked-in, submitted and cancelled.", "Retailer Visit Reports", ["date_from", "date_to", "territory_id", "user_id"], ["csv", "xlsx", "pdf"], "visit_status_report"),
+    ReportDefinition("gps_compliance_report", "GPS Compliance / Override Report", "Check-in distance and manual GPS override reasons per visit.", "GPS Reports", ["date_from", "date_to", "territory_id", "user_id", "status", "search"], ["csv", "xlsx", "pdf"], "gps_compliance_report"),
+    # -- Product Observation Reports (from RetailerVisitProduct / OrderItem, not master-only) --
+    ReportDefinition("product_wise_stock_report", "Product-wise Stock", "Stock availability and average stock quantity observed during visits.", "Product Reports", ["date_from", "date_to", "territory_id", "user_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "product_wise_stock_report"),
+    ReportDefinition("product_wise_monthly_sales_report", "Product-wise Monthly Sales", "Order quantity and value by product, grouped by month.", "Product Reports", ["date_from", "date_to", "territory_id", "user_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "product_wise_monthly_sales_report"),
+    ReportDefinition("product_wise_orders_report", "Product-wise Orders", "Order quantity and value by product.", "Product Reports", ["date_from", "date_to", "territory_id", "user_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "product_wise_orders_report"),
+    # -- Competitor Reports (from RetailerVisitCompetitor -- this category had zero reports before) --
+    ReportDefinition("competitor_observation_summary", "Competitor Observation Summary", "Competitor brand observations with average MRP/PTR from field visits.", "Competitor Reports", ["date_from", "date_to", "territory_id", "user_id", "search"], ["csv", "xlsx", "pdf"], "competitor_observation_summary"),
+    ReportDefinition("competitor_price_comparison", "Competitor Price Comparison", "Row-level competitor MRP/PTR observations mapped to our own products.", "Competitor Reports", ["date_from", "date_to", "territory_id", "user_id", "search"], ["csv", "xlsx", "pdf"], "competitor_price_comparison"),
+    # -- Doctor Reference Reports (from RetailerVisitDoctorReference, not Survey-derived) --
+    ReportDefinition("doctor_reference_summary", "Doctor Reference Summary", "Doctor references captured during visits, with retailer coverage.", "Doctor Reports", ["date_from", "date_to", "territory_id", "user_id", "search"], ["csv", "xlsx", "pdf"], "doctor_reference_summary"),
+    ReportDefinition("doctor_reference_history", "Doctor Reference History", "Row-level doctor reference history: visit, retailer, MR, relationship and feedback.", "Doctor Reports", ["date_from", "date_to", "territory_id", "user_id", "search"], ["csv", "xlsx", "pdf"], "doctor_reference_history"),
+    # -- Order Reports (expanded) --
+    ReportDefinition("pending_order_report", "Pending Order Report", "Orders awaiting confirmation.", "Order Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "pending_order_report"),
+    ReportDefinition("cancelled_orders_report", "Cancelled Orders", "Orders that were cancelled.", "Order Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "cancelled_orders_report"),
+    ReportDefinition("delivered_orders_report", "Delivered Orders", "Orders that have been delivered.", "Order Reports", ["territory_id", "user_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "delivered_orders_report"),
+    ReportDefinition("order_tax_value_report", "Tax and Value Report", "Subtotal, tax and grand total per order.", "Order Reports", ["territory_id", "date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "order_tax_value_report"),
+    # -- Attendance Reports (expanded) --
+    ReportDefinition("monthly_attendance_report", "Monthly Attendance", "Attendance status counts and total hours grouped by employee and month.", "Attendance Reports", ["user_id", "territory_id", "date_from", "date_to"], ["csv", "xlsx", "pdf"], "monthly_attendance_report"),
+    ReportDefinition("missing_punchout_report", "Missing Punch-Out Report", "Past attendance days with a punch-in but no punch-out recorded.", "Attendance Reports", ["user_id", "territory_id", "date_from", "date_to"], ["csv", "xlsx", "pdf"], "missing_punchout_report"),
+    ReportDefinition("working_hours_report", "Working Hours Report", "Total and average working hours per employee.", "Attendance Reports", ["user_id", "territory_id", "date_from", "date_to"], ["csv", "xlsx", "pdf"], "working_hours_report"),
+    # -- Master Data Reports (new category -- server-side equivalent of System Readiness checks) --
+    ReportDefinition("master_data_quality_report", "Master Data Quality Report", "Products without price, retailers without territory/beat/verified GPS, doctors without practice locations, employees without manager/territory.", "Master Data Reports", ["search"], ["csv", "xlsx", "pdf"], "master_data_quality_report"),
 ]
 REPORT_INDEX = {item.key: item for item in REPORT_DEFINITIONS}
 
@@ -204,7 +244,12 @@ async def _templates(db: AsyncSession, user: User) -> dict[str, SurveyTemplate]:
 
 
 def _sort_rows(rows: list[dict[str, Any]], primary: str, reverse: bool = False) -> list[dict[str, Any]]:
-    return sorted(rows, key=lambda row: (row.get(primary) is None, row.get(primary) or ""), reverse=reverse)
+    # `... or ""` previously coerced a legitimate 0 / 0.0 to "" (falsy), which then compared
+    # against real numbers from other rows and raised TypeError -- fixed by only substituting a
+    # fallback for genuinely missing (None) values, typed to match the column's own values.
+    sample = next((row.get(primary) for row in rows if row.get(primary) is not None), None)
+    fallback: Any = 0 if isinstance(sample, (int, float)) and not isinstance(sample, bool) else ""
+    return sorted(rows, key=lambda row: (row.get(primary) is None, row.get(primary) if row.get(primary) is not None else fallback), reverse=reverse)
 
 
 async def _survey_entry_summary(db: AsyncSession, user: User, filters: dict[str, Any]):
@@ -610,8 +655,9 @@ async def _permission_assignment_report(db: AsyncSession, user: User, filters: d
 
 async def _top_retailers_by_sales(db: AsyncSession, user: User, filters: dict[str, Any]):
     stmt = select(Order).options(selectinload(Order.items)).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value)
-    if user.role.code == "field_staff":
-        stmt = stmt.where(Order.mr_user_id == user.id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(Order.mr_user_id.in_(scope))
     if filters.get("territory_id"):
         stmt = stmt.where(Order.territory_id == filters["territory_id"])
     if filters.get("date_from"):
@@ -664,8 +710,9 @@ async def _top_retailers_by_sales(db: AsyncSession, user: User, filters: dict[st
 
 async def _top_doctors_by_prescriptions(db: AsyncSession, user: User, filters: dict[str, Any]):
     stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id, RetailerVisit.status == VisitStatus.SUBMITTED.value)
-    if user.role.code == "field_staff":
-        stmt = stmt.where(RetailerVisit.mr_user_id == user.id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(RetailerVisit.mr_user_id.in_(scope))
     if filters.get("territory_id"):
         stmt = stmt.where(RetailerVisit.territory_id == filters["territory_id"])
     if filters.get("date_from"):
@@ -724,9 +771,10 @@ async def _top_doctors_by_prescriptions(db: AsyncSession, user: User, filters: d
 async def _top_employees_by_sales(db: AsyncSession, user: User, filters: dict[str, Any]):
     order_stmt = select(Order).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value)
     visit_stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id, RetailerVisit.status == VisitStatus.SUBMITTED.value)
-    if user.role.code == "field_staff":
-        order_stmt = order_stmt.where(Order.mr_user_id == user.id)
-        visit_stmt = visit_stmt.where(RetailerVisit.mr_user_id == user.id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        order_stmt = order_stmt.where(Order.mr_user_id.in_(scope))
+        visit_stmt = visit_stmt.where(RetailerVisit.mr_user_id.in_(scope))
     if filters.get("territory_id"):
         order_stmt = order_stmt.where(Order.territory_id == filters["territory_id"])
         visit_stmt = visit_stmt.where(RetailerVisit.territory_id == filters["territory_id"])
@@ -786,8 +834,9 @@ async def _top_employees_by_sales(db: AsyncSession, user: User, filters: dict[st
 
 async def _attendance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
     stmt = select(Attendance).where(Attendance.company_id == user.company_id)
-    if user.role.code == "field_staff":
-        stmt = stmt.where(Attendance.user_id == user.id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(Attendance.user_id.in_(scope))
     if filters.get("user_id"):
         stmt = stmt.where(Attendance.user_id == filters["user_id"])
     if filters.get("status"):
@@ -835,8 +884,9 @@ async def _attendance_report(db: AsyncSession, user: User, filters: dict[str, An
 
 async def _orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
     stmt = select(Order).where(Order.company_id == user.company_id)
-    if user.role.code == "field_staff":
-        stmt = stmt.where(Order.mr_user_id == user.id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(Order.mr_user_id.in_(scope))
     if filters.get("territory_id"):
         stmt = stmt.where(Order.territory_id == filters["territory_id"])
     if filters.get("user_id"):
@@ -854,6 +904,7 @@ async def _orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
     territories = {territory.id: territory for territory in await _territories(db, user)}
     rows = [
         {
+            "order_id": str(order.id),
             "order_reference": order.order_reference,
             "retailer": retailers[order.retailer_id].name if order.retailer_id in retailers else "Unknown",
             "mr": users_by_id[order.mr_user_id].name if order.mr_user_id in users_by_id else "Unknown",
@@ -867,6 +918,8 @@ async def _orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
     ]
     rows = _filter_rows(rows, filters.get("search"))
     columns = [
+        # order_id is deliberately not a visible column (no raw UUIDs shown) -- it stays in each
+        # row dict so the frontend can turn "Order Reference" into a drill-down link.
         ReportColumn(key="order_reference", label="Order Reference"), ReportColumn(key="retailer", label="Retailer"),
         ReportColumn(key="mr", label="MR"), ReportColumn(key="territory", label="Territory"),
         ReportColumn(key="order_date", label="Order Date"), ReportColumn(key="status", label="Status"),
@@ -878,6 +931,514 @@ async def _orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
         _summary_card("Pending", sum(1 for row in rows if row["status"] == "pending")),
         _summary_card("Delivered", sum(1 for row in rows if row["status"] == "delivered")),
     ]
+    return columns, rows, summary
+
+
+def _order_status_report(status: str):
+    async def handler(db: AsyncSession, user: User, filters: dict[str, Any]):
+        return await _orders_report(db, user, {**filters, "status": status})
+
+    return handler
+
+
+async def _beats(db: AsyncSession, user: User, territory_id=None) -> list[Beat]:
+    stmt = select(Beat).where(Beat.company_id == user.company_id, Beat.is_deleted.is_(False))
+    if territory_id:
+        stmt = stmt.where(Beat.territory_id == territory_id)
+    return list((await db.scalars(stmt.order_by(Beat.name.asc()))).all())
+
+
+async def _scoped_visits(db: AsyncSession, user: User, filters: dict[str, Any]) -> list[RetailerVisit]:
+    stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(RetailerVisit.mr_user_id.in_(scope))
+    if filters.get("territory_id"):
+        stmt = stmt.where(RetailerVisit.territory_id == filters["territory_id"])
+    if filters.get("user_id"):
+        stmt = stmt.where(RetailerVisit.mr_user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(RetailerVisit.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(RetailerVisit.visit_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(RetailerVisit.visit_date <= filters["date_to"])
+    return list((await db.scalars(stmt.order_by(RetailerVisit.visit_date.desc()))).all())
+
+
+def _visit_row(visit: RetailerVisit) -> dict[str, Any]:
+    return {
+        "visit_id": str(visit.id),
+        "visit_reference": visit.visit_reference,
+        "visit_date": visit.visit_date.isoformat(),
+        "mr": visit.mr_name or "Unknown",
+        "retailer": visit.retailer_name or "Unknown",
+        "territory": visit.territory_name,
+        "beat": visit.beat_name,
+        "check_in_at": visit.check_in_at.isoformat() if visit.check_in_at else None,
+        "check_out_at": visit.check_out_at.isoformat() if visit.check_out_at else None,
+        "distance_meters": float(visit.retailer_distance_meters) if visit.retailer_distance_meters is not None else None,
+        "status": visit.status,
+        "products_count": len(visit.products),
+        "doctors_count": len(visit.doctor_references),
+        "order_reference": visit.order_reference,
+        "remarks": visit.remarks,
+    }
+
+
+async def _visit_summary_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, filters)
+    rows = _filter_rows([_visit_row(visit) for visit in visits], filters.get("search"))
+    columns = [
+        # visit_id is deliberately not a visible column (no raw UUIDs shown) -- it stays in each
+        # row dict so the frontend can turn "Visit Reference" into a drill-down link.
+        ReportColumn(key="visit_reference", label="Visit Reference"),
+        ReportColumn(key="visit_date", label="Date"), ReportColumn(key="mr", label="MR"), ReportColumn(key="retailer", label="Retailer"),
+        ReportColumn(key="territory", label="Territory"), ReportColumn(key="beat", label="Beat"),
+        ReportColumn(key="check_in_at", label="Check-In"), ReportColumn(key="check_out_at", label="Check-Out"),
+        ReportColumn(key="distance_meters", label="Distance (m)"), ReportColumn(key="status", label="Status"),
+        ReportColumn(key="products_count", label="Products"), ReportColumn(key="doctors_count", label="Doctors"),
+        ReportColumn(key="order_reference", label="Order Reference"), ReportColumn(key="remarks", label="Remarks"),
+    ]
+    summary = [
+        _summary_card("Total Visits", len(rows)),
+        _summary_card("Submitted", sum(1 for row in rows if row["status"] == VisitStatus.SUBMITTED.value)),
+        _summary_card("Cancelled", sum(1 for row in rows if row["status"] == VisitStatus.CANCELLED.value)),
+        _summary_card("With Order", sum(1 for row in rows if row["order_reference"])),
+    ]
+    return columns, rows, summary
+
+
+async def _visit_group_report(db: AsyncSession, user: User, filters: dict[str, Any], group_key: str, label: str):
+    visits = await _scoped_visits(db, user, filters)
+    rows_all = [_visit_row(visit) for visit in visits]
+    buckets: dict[str, dict[str, Any]] = {}
+    for row in rows_all:
+        key = row.get(group_key) or "Unassigned"
+        bucket = buckets.setdefault(key, {label.lower(): key, "visit_count": 0, "submitted_count": 0, "with_order_count": 0})
+        bucket["visit_count"] += 1
+        if row["status"] == VisitStatus.SUBMITTED.value:
+            bucket["submitted_count"] += 1
+        if row["order_reference"]:
+            bucket["with_order_count"] += 1
+    rows = _filter_rows(list(buckets.values()), filters.get("search"))
+    rows = _sort_rows(rows, "visit_count", reverse=True)
+    field_key = label.lower()
+    columns = [
+        ReportColumn(key=field_key, label=label), ReportColumn(key="visit_count", label="Visits"),
+        ReportColumn(key="submitted_count", label="Submitted"), ReportColumn(key="with_order_count", label="With Order"),
+    ]
+    summary = [_summary_card(f"{label} Groups", len(rows)), _summary_card("Total Visits", len(rows_all))]
+    return columns, rows, summary
+
+
+async def _visit_status_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    return await _visit_group_report(db, user, filters, "status", "Status")
+
+
+async def _gps_compliance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, filters)
+    rows = [
+        {
+            "visit_id": str(visit.id),
+            "visit_reference": visit.visit_reference,
+            "mr": visit.mr_name,
+            "retailer": visit.retailer_name,
+            "check_in_at": visit.check_in_at.isoformat() if visit.check_in_at else None,
+            "distance_meters": float(visit.retailer_distance_meters) if visit.retailer_distance_meters is not None else None,
+            "override_reason": visit.location_exception_reason,
+            "status": visit.status,
+        }
+        for visit in visits
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="visit_reference", label="Visit Reference"), ReportColumn(key="mr", label="MR"),
+        ReportColumn(key="retailer", label="Retailer"), ReportColumn(key="check_in_at", label="Check-In"),
+        ReportColumn(key="distance_meters", label="Distance (m)"), ReportColumn(key="override_reason", label="Override Reason"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    summary = [
+        _summary_card("Total Visits", len(rows)),
+        _summary_card("GPS Overrides", sum(1 for row in rows if row["override_reason"])),
+        _summary_card("No Check-In Recorded", sum(1 for row in rows if not row["check_in_at"])),
+    ]
+    return columns, rows, summary
+
+
+async def _daily_visit_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    return await _visit_group_report(db, user, filters, "visit_date", "Date")
+
+
+async def _mr_wise_visit_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    return await _visit_group_report(db, user, filters, "mr", "MR")
+
+
+async def _territory_wise_visit_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    return await _visit_group_report(db, user, filters, "territory", "Territory")
+
+
+async def _beat_wise_visit_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    return await _visit_group_report(db, user, filters, "beat", "Beat")
+
+
+async def _product_wise_stock_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, {**filters, "status": filters.get("status") or VisitStatus.SUBMITTED.value})
+    products = {product.id: product for product in await _products(db, user)}
+    product_filter = filters.get("product_id")
+    buckets: dict[Any, dict[str, Any]] = {}
+    for visit in visits:
+        for item in visit.products:
+            if product_filter and item.product_id != product_filter:
+                continue
+            product = products.get(item.product_id)
+            bucket = buckets.setdefault(item.product_id, {
+                "product": product.name if product else "Unknown", "observations": 0,
+                "total_stock_qty": Decimal("0"), "stock_readings": 0, "out_of_stock_count": 0,
+            })
+            bucket["observations"] += 1
+            if item.current_stock_qty is not None:
+                bucket["total_stock_qty"] += item.current_stock_qty
+                bucket["stock_readings"] += 1
+            if item.stock_available is False:
+                bucket["out_of_stock_count"] += 1
+    rows = [
+        {
+            "product": bucket["product"], "observations": bucket["observations"],
+            "average_stock_qty": round(float(bucket["total_stock_qty"] / bucket["stock_readings"]), 2) if bucket["stock_readings"] else None,
+            "out_of_stock_count": bucket["out_of_stock_count"],
+        }
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "observations", reverse=True)
+    columns = [
+        ReportColumn(key="product", label="Product"), ReportColumn(key="observations", label="Observations"),
+        ReportColumn(key="average_stock_qty", label="Average Stock Qty"), ReportColumn(key="out_of_stock_count", label="Out-of-Stock Incidents"),
+    ]
+    summary = [_summary_card("Products Observed", len(rows)), _summary_card("Total Observations", sum(row["observations"] for row in rows))]
+    return columns, rows, summary
+
+
+async def _order_items_scoped(db: AsyncSession, user: User, filters: dict[str, Any]) -> list[OrderItem]:
+    stmt = select(OrderItem).options(selectinload(OrderItem.product)).join(Order, Order.id == OrderItem.order_id).where(
+        Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value
+    )
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(Order.mr_user_id.in_(scope))
+    if filters.get("territory_id"):
+        stmt = stmt.where(Order.territory_id == filters["territory_id"])
+    if filters.get("user_id"):
+        stmt = stmt.where(Order.mr_user_id == filters["user_id"])
+    if filters.get("product_id"):
+        stmt = stmt.where(OrderItem.product_id == filters["product_id"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Order.order_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Order.order_date <= filters["date_to"])
+    return list((await db.scalars(stmt)).all())
+
+
+async def _product_wise_orders_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    items = await _order_items_scoped(db, user, filters)
+    buckets: dict[Any, dict[str, Any]] = {}
+    for item in items:
+        bucket = buckets.setdefault(item.product_id, {
+            "product": item.product_name or "Unknown", "orders": 0,
+            "total_quantity": Decimal("0"), "total_value": Decimal("0"),
+        })
+        bucket["orders"] += 1
+        bucket["total_quantity"] += item.quantity or Decimal("0")
+        bucket["total_value"] += item.line_amount or Decimal("0")
+    rows = [
+        {"product": bucket["product"], "orders": bucket["orders"], "total_quantity": float(bucket["total_quantity"]), "total_value": round(float(bucket["total_value"]), 2)}
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "total_value", reverse=True)
+    columns = [
+        ReportColumn(key="product", label="Product"), ReportColumn(key="orders", label="Order Lines"),
+        ReportColumn(key="total_quantity", label="Total Quantity"), ReportColumn(key="total_value", label="Total Value"),
+    ]
+    summary = [_summary_card("Products Ordered", len(rows)), _summary_card("Total Value", round(sum(row["total_value"] for row in rows), 2))]
+    return columns, rows, summary
+
+
+async def _product_wise_monthly_sales_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    items = await _order_items_scoped(db, user, filters)
+    orders_by_id = {}
+    if items:
+        order_ids = {item.order_id for item in items}
+        orders_by_id = {order.id: order for order in (await db.scalars(select(Order).where(Order.id.in_(order_ids)))).all()}
+    buckets: dict[tuple[Any, str], dict[str, Any]] = {}
+    for item in items:
+        order = orders_by_id.get(item.order_id)
+        if not order:
+            continue
+        month_label = order.order_date.strftime("%b %Y")
+        key = (item.product_id, month_label)
+        bucket = buckets.setdefault(key, {"product": item.product_name or "Unknown", "month": month_label, "total_quantity": Decimal("0"), "total_value": Decimal("0")})
+        bucket["total_quantity"] += item.quantity or Decimal("0")
+        bucket["total_value"] += item.line_amount or Decimal("0")
+    rows = [
+        {"product": bucket["product"], "month": bucket["month"], "total_quantity": float(bucket["total_quantity"]), "total_value": round(float(bucket["total_value"]), 2)}
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="product", label="Product"), ReportColumn(key="month", label="Month"),
+        ReportColumn(key="total_quantity", label="Total Quantity"), ReportColumn(key="total_value", label="Total Value"),
+    ]
+    summary = [_summary_card("Product-Months", len(rows)), _summary_card("Total Value", round(sum(row["total_value"] for row in rows), 2))]
+    return columns, rows, summary
+
+
+async def _competitor_observation_summary(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, {**filters, "status": filters.get("status") or VisitStatus.SUBMITTED.value})
+    buckets: dict[str, dict[str, Any]] = {}
+    for visit in visits:
+        for row in visit.competitors:
+            key = row.brand_name or "Unknown Brand"
+            bucket = buckets.setdefault(key, {
+                "brand": key, "observations": 0, "mrp_total": Decimal("0"), "mrp_count": 0,
+                "ptr_total": Decimal("0"), "ptr_count": 0,
+            })
+            bucket["observations"] += 1
+            if row.mrp is not None:
+                bucket["mrp_total"] += row.mrp
+                bucket["mrp_count"] += 1
+            if row.ptr is not None:
+                bucket["ptr_total"] += row.ptr
+                bucket["ptr_count"] += 1
+    rows = [
+        {
+            "brand": bucket["brand"], "observations": bucket["observations"],
+            "average_mrp": round(float(bucket["mrp_total"] / bucket["mrp_count"]), 2) if bucket["mrp_count"] else None,
+            "average_ptr": round(float(bucket["ptr_total"] / bucket["ptr_count"]), 2) if bucket["ptr_count"] else None,
+        }
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "observations", reverse=True)
+    columns = [
+        ReportColumn(key="brand", label="Competitor Brand"), ReportColumn(key="observations", label="Observations"),
+        ReportColumn(key="average_mrp", label="Average MRP"), ReportColumn(key="average_ptr", label="Average PTR"),
+    ]
+    summary = [_summary_card("Brands Observed", len(rows)), _summary_card("Total Observations", sum(row["observations"] for row in rows))]
+    return columns, rows, summary
+
+
+async def _competitor_price_comparison(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, {**filters, "status": filters.get("status") or VisitStatus.SUBMITTED.value})
+    products = {product.id: product for product in await _products(db, user)}
+    rows = []
+    for visit in visits:
+        for row in visit.competitors:
+            our_product = products.get(row.mapped_product_id) if row.mapped_product_id else None
+            rows.append({
+                "visit_id": str(visit.id),
+                "retailer": visit.retailer_name,
+                "our_product": our_product.name if our_product else None,
+                "competitor_brand": row.brand_name,
+                "our_mrp": None,
+                "competitor_mrp": float(row.mrp) if row.mrp is not None else None,
+                "competitor_ptr": float(row.ptr) if row.ptr is not None else None,
+                "visit_date": visit.visit_date.isoformat(),
+            })
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="visit_date", label="Date"), ReportColumn(key="retailer", label="Retailer"),
+        ReportColumn(key="our_product", label="Our Product"), ReportColumn(key="competitor_brand", label="Competitor Brand"),
+        ReportColumn(key="competitor_mrp", label="Competitor MRP"), ReportColumn(key="competitor_ptr", label="Competitor PTR"),
+    ]
+    summary = [_summary_card("Comparisons Captured", len(rows))]
+    return columns, rows, summary
+
+
+async def _doctor_reference_summary(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, {**filters, "status": filters.get("status") or VisitStatus.SUBMITTED.value})
+    doctors = {doctor.id: doctor for doctor in await _doctors(db, user)}
+    buckets: dict[Any, dict[str, Any]] = {}
+    for visit in visits:
+        for ref in visit.doctor_references:
+            doctor = doctors.get(ref.doctor_id)
+            bucket = buckets.setdefault(ref.doctor_id, {"doctor": doctor.name if doctor else "Unknown", "references": 0, "retailers": set()})
+            bucket["references"] += 1
+            bucket["retailers"].add(visit.retailer_id)
+    rows = [
+        {"doctor": bucket["doctor"], "references": bucket["references"], "retailers_covered": len(bucket["retailers"])}
+        for bucket in buckets.values()
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    rows = _sort_rows(rows, "references", reverse=True)
+    columns = [
+        ReportColumn(key="doctor", label="Doctor"), ReportColumn(key="references", label="References"),
+        ReportColumn(key="retailers_covered", label="Retailers Covered"),
+    ]
+    summary = [_summary_card("Doctors Referenced", len(rows)), _summary_card("Total References", sum(row["references"] for row in rows))]
+    return columns, rows, summary
+
+
+async def _doctor_reference_history(db: AsyncSession, user: User, filters: dict[str, Any]):
+    visits = await _scoped_visits(db, user, {**filters, "status": filters.get("status") or VisitStatus.SUBMITTED.value})
+    doctors = {doctor.id: doctor for doctor in await _doctors(db, user)}
+    rows = []
+    for visit in visits:
+        for ref in visit.doctor_references:
+            doctor = doctors.get(ref.doctor_id)
+            rows.append({
+                "visit_id": str(visit.id),
+                "visit_date": visit.visit_date.isoformat(),
+                "doctor": doctor.name if doctor else "Unknown",
+                "retailer": visit.retailer_name,
+                "mr": visit.mr_name,
+                "relationship_type": ref.relationship_type,
+                "retailer_feedback": ref.retailer_feedback,
+                "remarks": ref.remarks,
+            })
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="visit_date", label="Date"), ReportColumn(key="doctor", label="Doctor"),
+        ReportColumn(key="retailer", label="Retailer"), ReportColumn(key="mr", label="MR"),
+        ReportColumn(key="relationship_type", label="Relationship"), ReportColumn(key="retailer_feedback", label="Retailer Feedback"),
+        ReportColumn(key="remarks", label="Remarks"),
+    ]
+    summary = [_summary_card("References", len(rows))]
+    return columns, rows, summary
+
+
+async def _order_tax_value_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Order).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED.value)
+    scope = await visible_user_ids(db, user)
+    if scope is not None:
+        stmt = stmt.where(Order.mr_user_id.in_(scope))
+    if filters.get("territory_id"):
+        stmt = stmt.where(Order.territory_id == filters["territory_id"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Order.order_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Order.order_date <= filters["date_to"])
+    orders = list((await db.scalars(stmt.order_by(Order.order_date.desc()))).all())
+    rows = [
+        {
+            "order_id": str(order.id),
+            "order_reference": order.order_reference,
+            "retailer": order.retailer_name,
+            "subtotal": float(order.subtotal_amount) if order.subtotal_amount is not None else None,
+            "tax": float(order.tax_amount) if order.tax_amount is not None else None,
+            "grand_total": float(order.grand_total) if order.grand_total is not None else (float(order.total_amount) if order.total_amount is not None else None),
+        }
+        for order in orders
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="order_reference", label="Order Reference"), ReportColumn(key="retailer", label="Retailer"),
+        ReportColumn(key="subtotal", label="Subtotal"), ReportColumn(key="tax", label="Tax"), ReportColumn(key="grand_total", label="Grand Total"),
+    ]
+    summary = [
+        _summary_card("Orders", len(rows)),
+        _summary_card("Total Subtotal", round(sum(row["subtotal"] or 0 for row in rows), 2)),
+        _summary_card("Total Tax", round(sum(row["tax"] or 0 for row in rows), 2)),
+        _summary_card("Total Grand Total", round(sum(row["grand_total"] or 0 for row in rows), 2)),
+    ]
+    return columns, rows, summary
+
+
+async def _monthly_attendance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    columns, rows, _ = await _attendance_report(db, user, filters)
+    buckets: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        month_label = datetime.strptime(row["attendance_date"], "%Y-%m-%d").strftime("%b %Y")
+        key = (row["employee"], month_label)
+        bucket = buckets.setdefault(key, {"employee": row["employee"], "month": month_label, "present": 0, "absent": 0, "half_day": 0, "on_leave": 0, "total_hours": 0.0})
+        if row["status"] in bucket:
+            bucket[row["status"]] += 1
+        bucket["total_hours"] += row["total_hours"] or 0.0
+    out_rows = [dict(bucket, total_hours=round(bucket["total_hours"], 2)) for bucket in buckets.values()]
+    out_rows = _sort_rows(out_rows, "month")
+    out_columns = [
+        ReportColumn(key="employee", label="Employee"), ReportColumn(key="month", label="Month"),
+        ReportColumn(key="present", label="Present"), ReportColumn(key="absent", label="Absent"),
+        ReportColumn(key="half_day", label="Half Day"), ReportColumn(key="on_leave", label="On Leave"),
+        ReportColumn(key="total_hours", label="Total Hours"),
+    ]
+    summary = [_summary_card("Employee-Months", len(out_rows))]
+    return out_columns, out_rows, summary
+
+
+async def _missing_punchout_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    _, rows, _ = await _attendance_report(db, user, filters)
+    today_str = datetime.now(DISPLAY_TZ).date().isoformat()
+    missing = [row for row in rows if row["punch_in_at"] and not row["punch_out_at"] and row["attendance_date"] < today_str]
+    columns = [
+        ReportColumn(key="employee", label="Employee"), ReportColumn(key="attendance_date", label="Date"),
+        ReportColumn(key="punch_in_at", label="Punch In"), ReportColumn(key="status", label="Status"),
+    ]
+    summary = [_summary_card("Missing Punch-Outs", len(missing))]
+    return columns, missing, summary
+
+
+async def _working_hours_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    _, rows, _ = await _attendance_report(db, user, filters)
+    buckets: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        bucket = buckets.setdefault(row["employee"], {"employee": row["employee"], "days_recorded": 0, "total_hours": 0.0})
+        bucket["days_recorded"] += 1
+        bucket["total_hours"] += row["total_hours"] or 0.0
+    out_rows = [
+        dict(bucket, total_hours=round(bucket["total_hours"], 2), average_hours=round(bucket["total_hours"] / bucket["days_recorded"], 2) if bucket["days_recorded"] else None)
+        for bucket in buckets.values()
+    ]
+    out_rows = _sort_rows(out_rows, "total_hours", reverse=True)
+    columns = [
+        ReportColumn(key="employee", label="Employee"), ReportColumn(key="days_recorded", label="Days Recorded"),
+        ReportColumn(key="total_hours", label="Total Hours"), ReportColumn(key="average_hours", label="Average Hours / Day"),
+    ]
+    summary = [_summary_card("Employees", len(out_rows))]
+    return columns, out_rows, summary
+
+
+async def _master_data_quality_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    company_id = user.company_id
+    rows: list[dict[str, Any]] = []
+
+    products = list((await db.scalars(select(Product).where(Product.company_id == company_id, Product.is_deleted.is_(False)))).all())
+    for product in products:
+        if product.current_mrp is None and product.current_ptr is None and product.current_pts is None:
+            rows.append({"category": "Product Pricing", "entity_type": "Product", "entity_id": str(product.id), "entity_name": product.name, "issue": "No active price (MRP/PTR/PTS)"})
+
+    retailers = list((await db.scalars(select(Retailer).where(Retailer.company_id == company_id, Retailer.is_deleted.is_(False)))).all())
+    for retailer in retailers:
+        if not retailer.territory_id:
+            rows.append({"category": "Retailer Coverage", "entity_type": "Retailer", "entity_id": str(retailer.id), "entity_name": retailer.name, "issue": "No Territory assigned"})
+        if not retailer.beat_id:
+            rows.append({"category": "Retailer Coverage", "entity_type": "Retailer", "entity_id": str(retailer.id), "entity_name": retailer.name, "issue": "No Beat assigned"})
+        if retailer.location_verification_status != "verified":
+            rows.append({"category": "Retailer Coverage", "entity_type": "Retailer", "entity_id": str(retailer.id), "entity_name": retailer.name, "issue": "GPS location not verified"})
+
+    doctors = list((await db.scalars(select(Doctor).where(Doctor.company_id == company_id, Doctor.is_deleted.is_(False)))).all())
+    doctors_with_locations = set(
+        (await db.scalars(select(DoctorPracticeLocation.doctor_id).where(DoctorPracticeLocation.company_id == company_id, DoctorPracticeLocation.is_deleted.is_(False)))).all()
+    )
+    for doctor in doctors:
+        if doctor.id not in doctors_with_locations:
+            rows.append({"category": "Doctor Coverage", "entity_type": "Doctor", "entity_id": str(doctor.id), "entity_name": doctor.name, "issue": "No Practice Location recorded"})
+
+    employees = list((await db.scalars(select(User).where(User.company_id == company_id, User.is_deleted.is_(False)))).all())
+    for employee in employees:
+        if not employee.manager_id:
+            rows.append({"category": "Employee Assignment", "entity_type": "Employee", "entity_id": str(employee.id), "entity_name": employee.name, "issue": "No Manager assigned"})
+        if not employee.territory_id:
+            rows.append({"category": "Employee Assignment", "entity_type": "Employee", "entity_id": str(employee.id), "entity_name": employee.name, "issue": "No Territory assigned"})
+
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="category", label="Category"), ReportColumn(key="entity_type", label="Type"),
+        ReportColumn(key="entity_name", label="Record"), ReportColumn(key="issue", label="Issue"),
+    ]
+    by_category = Counter(row["category"] for row in rows)
+    summary = [_summary_card(category, count) for category, count in by_category.items()] or [_summary_card("Issues Found", 0)]
     return columns, rows, summary
 
 
@@ -914,8 +1475,8 @@ HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "territory_master_report": _territory_master_report,
     "area_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "area_name", "Area"),
     "city_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "city", "City"),
-    "district_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "city", "District"),
-    "state_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "city", "State"),
+    "district_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "district", "District"),
+    "state_wise_survey_report": lambda db, user, filters: _territory_entry_group(db, user, filters, "state", "State"),
     "territory_coverage_summary": _territory_coverage_summary,
     "user_activity_report": _user_activity_report,
     "user_wise_survey_count": _user_wise_survey_count,
@@ -928,6 +1489,28 @@ HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "top_employees_by_sales": _top_employees_by_sales,
     "attendance_report": _attendance_report,
     "orders_report": _orders_report,
+    "visit_summary_report": _visit_summary_report,
+    "daily_visit_report": _daily_visit_report,
+    "mr_wise_visit_report": _mr_wise_visit_report,
+    "territory_wise_visit_report": _territory_wise_visit_report,
+    "beat_wise_visit_report": _beat_wise_visit_report,
+    "visit_status_report": _visit_status_report,
+    "gps_compliance_report": _gps_compliance_report,
+    "product_wise_stock_report": _product_wise_stock_report,
+    "product_wise_monthly_sales_report": _product_wise_monthly_sales_report,
+    "product_wise_orders_report": _product_wise_orders_report,
+    "competitor_observation_summary": _competitor_observation_summary,
+    "competitor_price_comparison": _competitor_price_comparison,
+    "doctor_reference_summary": _doctor_reference_summary,
+    "doctor_reference_history": _doctor_reference_history,
+    "pending_order_report": _order_status_report("pending"),
+    "cancelled_orders_report": _order_status_report("cancelled"),
+    "delivered_orders_report": _order_status_report("delivered"),
+    "order_tax_value_report": _order_tax_value_report,
+    "monthly_attendance_report": _monthly_attendance_report,
+    "missing_punchout_report": _missing_punchout_report,
+    "working_hours_report": _working_hours_report,
+    "master_data_quality_report": _master_data_quality_report,
 }
 
 

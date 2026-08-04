@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
 import { LoaderCircle, MapPin, TriangleAlert, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,8 @@ const RELATION_SOURCE_TO_OPTIONS_SOURCE: Record<RelationSource, Parameters<typeo
   regions: "region_master",
   doctors: "doctor_master",
   retailers: "retailer_master",
+  beats: "beat_master",
+  practice_locations: "practice_location_master",
 };
 
 function createInitialValues(fields: MasterFormField[], record?: MasterRecord) {
@@ -227,6 +230,10 @@ export function MasterEditDrawer({
             for (const field of fields) {
               if (field.type === "readonly") continue;
               const raw = values[field.name];
+              if (field.type === "boolean") {
+                payload[field.name] = raw === "true";
+                continue;
+              }
               if (raw === undefined || raw === "") continue;
               payload[field.name] = raw.trim();
             }
@@ -277,6 +284,27 @@ export function MasterEditDrawer({
                             </option>
                           ))}
                         </select>
+                      ) : field.type === "select-static" ? (
+                        <select
+                          value={values[field.name] ?? ""}
+                          onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
+                          required={field.required}
+                        >
+                          <option value="">Select {field.label}</option>
+                          {(field.staticOptions ?? []).map((option) => (
+                            <option key={`${field.name}:${option.value}`} value={option.value}>{option.label}</option>
+                          ))}
+                        </select>
+                      ) : field.type === "boolean" ? (
+                        <label className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold normal-case tracking-normal text-slate-700">
+                          <input
+                            type="checkbox"
+                            className="size-4"
+                            checked={values[field.name] === "true"}
+                            onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.checked ? "true" : "false" }))}
+                          />
+                          {field.label}
+                        </label>
                       ) : field.type === "textarea" ? (
                         <textarea
                           name={field.name}
@@ -289,7 +317,7 @@ export function MasterEditDrawer({
                       ) : (
                         <input
                           name={field.name}
-                          type={field.type === "email" ? "email" : field.type === "number" ? "number" : "text"}
+                          type={field.type === "email" ? "email" : field.type === "number" ? "number" : field.type === "date" ? "date" : field.type === "time" ? "time" : "text"}
                           inputMode={field.inputMode}
                           value={values[field.name] ?? ""}
                           onChange={(event) => setValues((current) => ({ ...current, [field.name]: event.target.value }))}
@@ -342,6 +370,27 @@ export function MasterEditDrawer({
               ) : null}
             </section>
           ))}
+
+          {master === "products" && record ? (
+            <section className="rounded-2xl border border-brand-100 bg-brand-50/50 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-black text-brand-900">Current Product Price</h3>
+                  {record.current_mrp ? (
+                    <p className="mt-1 text-sm text-slate-600">
+                      MRP ₹{String(record.current_mrp)} · PTR ₹{String(record.current_ptr ?? "-")} · PTS ₹{String(record.current_pts ?? "-")}
+                      {record.current_price_effective_from ? ` (effective from ${String(record.current_price_effective_from)})` : ""}
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-sm text-slate-500">No active price set for this product yet.</p>
+                  )}
+                </div>
+                <Link href={`/admin/product-prices?product=${record.id}`}>
+                  <Button type="button" variant="secondary">Manage Prices</Button>
+                </Link>
+              </div>
+            </section>
+          ) : null}
 
           <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal text-slate-700"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} className="size-5" /> Active record</label>
           <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button>Save Master</Button></div>

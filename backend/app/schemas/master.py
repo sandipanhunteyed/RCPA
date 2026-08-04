@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from pydantic import BaseModel, EmailStr, Field, field_validator
@@ -16,6 +16,15 @@ class ProductCreate(BaseModel):
     pack: str | None = None
     strength: str | None = None
     description: str | None = None
+    manufacturer_id: uuid.UUID | None = None
+    product_group: str | None = None
+    composition: str | None = None
+    dosage_form: str | None = None
+    unit_of_measure: str | None = None
+    hsn_code: str | None = None
+    launch_date: date | None = None
+    marketing_status: str | None = None
+    image_url: str | None = None
     is_active: bool = True
 
 
@@ -27,6 +36,15 @@ class ProductUpdate(BaseModel):
     pack: str | None = None
     strength: str | None = None
     description: str | None = None
+    manufacturer_id: uuid.UUID | None = None
+    product_group: str | None = None
+    composition: str | None = None
+    dosage_form: str | None = None
+    unit_of_measure: str | None = None
+    hsn_code: str | None = None
+    launch_date: date | None = None
+    marketing_status: str | None = None
+    image_url: str | None = None
     is_active: bool | None = None
 
 
@@ -39,9 +57,20 @@ class ProductRead(BaseRead):
     pack: str | None = None
     strength: str | None = None
     description: str | None = None
+    manufacturer_id: uuid.UUID | None = None
+    manufacturer_name: str | None = None
+    product_group: str | None = None
+    composition: str | None = None
+    dosage_form: str | None = None
+    unit_of_measure: str | None = None
+    hsn_code: str | None = None
+    launch_date: date | None = None
+    marketing_status: str | None = None
+    image_url: str | None = None
     current_mrp: Decimal | None = None
     current_ptr: Decimal | None = None
     current_pts: Decimal | None = None
+    current_price_effective_from: date | None = None
 
 
 class TerritoryBase(BaseModel):
@@ -103,7 +132,7 @@ class TerritoryPincodeLookup(TerritoryPincodeOption):
     options: list[TerritoryPincodeOption] = Field(default_factory=list)
 
 
-class NameCreate(BaseModel):
+class DegreeCreate(BaseModel):
     name: str
     code: str | None = None
     description: str | None = None
@@ -111,7 +140,7 @@ class NameCreate(BaseModel):
     is_active: bool = True
 
 
-class NameUpdate(BaseModel):
+class DegreeUpdate(BaseModel):
     name: str | None = None
     code: str | None = None
     description: str | None = None
@@ -119,7 +148,7 @@ class NameUpdate(BaseModel):
     is_active: bool | None = None
 
 
-class NameRead(BaseRead):
+class DegreeRead(BaseRead):
     company_id: uuid.UUID
     name: str
     code: str | None = None
@@ -127,9 +156,31 @@ class NameRead(BaseRead):
     short_name: str | None = None
 
 
+class SpecialityCreate(BaseModel):
+    name: str
+    code: str | None = None
+    description: str | None = None
+    is_active: bool = True
+
+
+class SpecialityUpdate(BaseModel):
+    name: str | None = None
+    code: str | None = None
+    description: str | None = None
+    is_active: bool | None = None
+
+
+class SpecialityRead(BaseRead):
+    company_id: uuid.UUID
+    name: str
+    code: str | None = None
+    description: str | None = None
+
+
 class RetailerCreate(BaseModel):
     name: str
     retailer_code: str | None = None
+    retailer_type: str | None = None
     contact_person: str | None = None
     phone: str | None = None
     email: EmailStr | None = None
@@ -170,6 +221,7 @@ class RetailerCreate(BaseModel):
 class RetailerUpdate(BaseModel):
     name: str | None = None
     retailer_code: str | None = None
+    retailer_type: str | None = None
     contact_person: str | None = None
     phone: str | None = None
     email: EmailStr | None = None
@@ -211,6 +263,7 @@ class RetailerRead(BaseRead):
     company_id: uuid.UUID
     name: str
     retailer_code: str | None = None
+    retailer_type: str | None = None
     contact_person: str | None = None
     phone: str | None = None
     email: str | None = None
@@ -317,6 +370,7 @@ class HospitalCreate(BaseModel):
     hospital_type: str | None = None
     ownership: str | None = None
     territory_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
     address: str | None = None
     phone: str | None = None
     alternate_phone: str | None = None
@@ -346,6 +400,7 @@ class HospitalUpdate(BaseModel):
     hospital_type: str | None = None
     ownership: str | None = None
     territory_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
     address: str | None = None
     phone: str | None = None
     alternate_phone: str | None = None
@@ -376,6 +431,7 @@ class HospitalRead(BaseRead):
     hospital_type: str | None = None
     ownership: str | None = None
     territory_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
     address: str | None = None
     phone: str | None = None
     alternate_phone: str | None = None

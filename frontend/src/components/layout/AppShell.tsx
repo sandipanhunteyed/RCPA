@@ -60,6 +60,7 @@ const nav = [
   { href: "/admin/masters?master=retailers", label: "Retailers", icon: Store, group: "Masters" },
   { href: "/admin/masters?master=doctors", label: "Doctors", icon: Stethoscope, group: "Masters" },
   { href: "/admin/masters?master=practice_locations", label: "Practice Locations", icon: MapPin, group: "Masters" },
+  { href: "/admin/masters?master=practice_schedules", label: "Practice Schedules", icon: CalendarDays, group: "Masters" },
   { href: "/admin/masters?master=hospitals", label: "Hospitals", icon: Building2, group: "Masters" },
   { href: "/admin/masters?master=products", label: "Products", icon: Database, group: "Masters" },
   { href: "/admin/product-prices", label: "Product Prices", icon: Wallet, group: "Masters", permission: "product_prices.view" },
@@ -88,6 +89,8 @@ const nav = [
   { href: "/reports?category=Order%20Reports", label: "Order Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Attendance%20Reports", label: "Attendance Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=GPS%20Reports", label: "GPS Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Employee%20Reports", label: "Employee Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Master%20Data%20Reports", label: "Master Data Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Survey%20Reports", label: "Legacy Survey Reports", icon: BarChart3, group: "Reports", permission: "reports.view", legacy: true },
 
   { href: "/admin/users", label: "Users & Employees", icon: Users, group: "Administration" },

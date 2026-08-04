@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import ALGORITHM, utcnow
+from app.models.beat import Beat
+from app.models.doctor_practice import DoctorPracticeLocation
+from app.models.leave import Holiday
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
 from app.models.user import Company, Role, User
 from app.services.master_csv_service import import_metadata_payload, normalize_pincode
@@ -94,10 +97,26 @@ async def resolve_import_relations(db: AsyncSession, user: User, model: type, pa
             resolved_region = await resolve_single("region", row.get("region_code") or row.get("region"), Region, "name", "code")
             if resolved_region is not None:
                 payload["region_id"] = resolved_region.id
-    elif model in {Retailer, Hospital, Doctor} and territory_value:
+    elif model in {Retailer, Hospital, Doctor, Beat, DoctorPracticeLocation, Holiday} and territory_value:
         territory = await resolve_single("territory", territory_value, Territory, "name", "code")
         if territory is not None:
             payload["territory_id"] = territory.id
+    if model is DoctorPracticeLocation:
+        doctor_value = row.get("doctor_code") or row.get("doctor")
+        if doctor_value:
+            doctor = await resolve_single("doctor", doctor_value, Doctor, "name", "doctor_code")
+            if doctor is not None:
+                payload["doctor_id"] = doctor.id
+        hospital_value = row.get("hospital_code") or row.get("hospital")
+        if hospital_value:
+            hospital = await resolve_single("hospital", hospital_value, Hospital, "name", "hospital_code")
+            if hospital is not None:
+                payload["hospital_id"] = hospital.id
+        retailer_value = row.get("retailer_code") or row.get("retailer")
+        if retailer_value:
+            retailer = await resolve_single("retailer", retailer_value, Retailer, "name", "retailer_code")
+            if retailer is not None:
+                payload["retailer_id"] = retailer.id
     if model is Competitor:
         product_value = row.get("product_code") or row.get("product")
         if product_value:

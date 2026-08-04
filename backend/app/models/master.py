@@ -2,9 +2,9 @@
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Numeric, String, Text, UniqueConstraint, and_
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, foreign, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
 
@@ -24,6 +24,31 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     pack: Mapped[str | None] = mapped_column(String(120))
     strength: Mapped[str | None] = mapped_column(String(120))
     description: Mapped[str | None] = mapped_column(Text)
+
+    # Read-only: resolves the single currently-effective, active, default price row for this
+    # product (see ProductPrice / product_price_service.get_active_price for the same rule
+    # applied server-side). viewonly -- writes always go through product_price_service so
+    # price history is preserved, never through this relationship.
+    current_price: Mapped["ProductPrice | None"] = relationship(
+        "ProductPrice",
+        primaryjoin="and_(Product.id == foreign(ProductPrice.product_id), ProductPrice.is_default.is_(True), ProductPrice.is_active.is_(True))",
+        viewonly=True,
+        uselist=False,
+        lazy="selectin",
+    )
+
+    @property
+    def current_mrp(self) -> Decimal | None:
+        return self.current_price.mrp if self.current_price else None
+
+    @property
+    def current_ptr(self) -> Decimal | None:
+        return self.current_price.ptr if self.current_price else None
+
+    @property
+    def current_pts(self) -> Decimal | None:
+        return self.current_price.pts if self.current_price else None
+
     __table_args__ = (
         UniqueConstraint("company_id", "name", "is_deleted", name="uq_products_company_name_deleted"),
         Index("ix_products_company_active", "company_id", "is_active", "is_deleted"),

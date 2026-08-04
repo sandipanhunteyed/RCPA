@@ -109,6 +109,7 @@ export function makeVisit(overrides: Partial<RetailerVisitDetail>): RetailerVisi
     territory_name: null,
     beat_name: null,
     mr_name: null,
+    order_id: null,
     order_reference: null,
     order_status: null,
     created_at: "",

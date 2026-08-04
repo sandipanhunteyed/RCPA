@@ -13,8 +13,8 @@ export type MatrixRole = { id: string; name: string; description?: string };
  * codes. A module only shows up here if `/permissions` can actually return codes for it --
  * nothing in this file invents a code that doesn't exist in the backend's permission table. */
 const MODULE_GROUPS: { group: string; modules: string[] }[] = [
-  { group: "Masters", modules: ["retailers", "doctors", "hospitals", "products", "competitors", "territories", "users"] },
-  { group: "Operations", modules: ["survey", "master_requests", "notifications", "reminders", "workforce"] },
+  { group: "Masters", modules: ["retailers", "doctors", "hospitals", "products", "product_prices", "competitors", "territories", "users"] },
+  { group: "Operations", modules: ["survey", "attendance", "orders", "leave_requests", "master_requests", "notifications", "reminders", "workforce"] },
   { group: "Reports", modules: ["reports"] },
   { group: "Configuration", modules: ["templates", "roles", "settings", "audit_logs"] },
 ];
@@ -39,6 +39,7 @@ const ACTION_COLUMNS: { key: string; label: string }[] = [
   { key: "edit", label: "Edit" },
   { key: "delete", label: "Delete" },
   { key: "approve", label: "Approve" },
+  { key: "review", label: "Review" },
   { key: "import", label: "Import" },
   { key: "export", label: "Export" },
   { key: "assign", label: "Assign" },
@@ -49,12 +50,13 @@ function moduleLabel(module: string) {
   return module.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
-export type PresetKey = "administrator" | "manager" | "mr" | "read_only" | "custom";
+export type PresetKey = "administrator" | "manager" | "mr" | "order_fulfilment" | "read_only" | "custom";
 
 const PRESETS: { key: PresetKey; label: string }[] = [
   { key: "administrator", label: "Administrator" },
   { key: "manager", label: "Manager" },
   { key: "mr", label: "Medical Representative" },
+  { key: "order_fulfilment", label: "Order Fulfilment User" },
   { key: "read_only", label: "Read Only" },
   { key: "custom", label: "Custom" },
 ];
@@ -63,6 +65,9 @@ const MR_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "comp
 const MR_ACTIONS = new Set(["view", "create", "acknowledge", "complete", "view_own", "edit_own", "submit", "cancel"]);
 const MANAGER_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "competitors", "territories", "specialities", "degrees", "notifications", "reminders", "reports", "workforce", "master_requests"]);
 const MANAGER_ACTIONS = new Set(["view", "create", "edit", "export", "assign", "acknowledge", "complete", "recommend", "view_own", "view_team", "view_hierarchy"]);
+/** Order fulfilment is deliberately narrow -- just enough to see orders and their fulfilment
+ * status, plus enough attendance visibility to know who's on the floor today. */
+const ORDER_FULFILMENT_CODES = new Set(["orders.view", "orders.manage", "attendance.view"]);
 
 /** Presets are a starting point computed from whatever real codes exist, never a hardcoded
  * fake list -- so they stay correct even as the backend's permission set grows. Admins can
@@ -71,6 +76,7 @@ export function applyPreset(preset: PresetKey, allCodes: string[]): string[] | n
   if (preset === "custom") return null;
   if (preset === "administrator") return allCodes;
   if (preset === "read_only") return allCodes.filter((code) => code.endsWith(".view"));
+  if (preset === "order_fulfilment") return allCodes.filter((code) => ORDER_FULFILMENT_CODES.has(code));
   if (preset === "mr") {
     return allCodes.filter((code) => {
       const [module, action] = code.split(".");
@@ -88,21 +94,42 @@ function ModuleRow({
   codesByAction,
   selected,
   onToggle,
+  onToggleRow,
 }: {
   module: string;
   codesByAction: Map<string, string>;
   selected: Set<string>;
   onToggle: (code: string, checked: boolean) => void;
+  onToggleRow: (codes: string[], checked: boolean) => void;
 }) {
+  const rowCodes = Array.from(codesByAction.values());
+  const rowAllSelected = rowCodes.length > 0 && rowCodes.every((code) => selected.has(code));
   return (
     <tr className="border-t border-slate-100">
-      <td className="p-3 font-bold text-slate-900">{moduleLabel(module)}</td>
+      <td className="p-3">
+        <label className="flex items-center gap-2 font-bold text-slate-900">
+          <input
+            type="checkbox"
+            className="size-4"
+            checked={rowAllSelected}
+            onChange={(event) => onToggleRow(rowCodes, event.target.checked)}
+            title={`Select every action for ${moduleLabel(module)}`}
+          />
+          {moduleLabel(module)}
+        </label>
+      </td>
       {ACTION_COLUMNS.map((column) => {
         const code = codesByAction.get(column.key);
         return (
           <td key={column.key} className="p-3 text-center">
             {code ? (
-              <input type="checkbox" className="size-4" checked={selected.has(code)} onChange={(event) => onToggle(code, event.target.checked)} />
+              <input
+                type="checkbox"
+                className="size-4"
+                checked={selected.has(code)}
+                onChange={(event) => onToggle(code, event.target.checked)}
+                aria-label={`Toggle ${code}`}
+              />
             ) : (
               <span className="text-slate-300">-</span>
             )}
@@ -119,6 +146,7 @@ export function PermissionMatrix({
   onSelectRole,
   allPermissions,
   selectedCodes,
+  savedCodes,
   onChange,
   onSave,
   saving,
@@ -129,6 +157,9 @@ export function PermissionMatrix({
   onSelectRole: (roleId: string) => void;
   allPermissions: PermissionRecord[];
   selectedCodes: Set<string>;
+  /** The role's currently-persisted permission set, used for the unsaved-changes indicator
+   * and "Reset to Role Defaults" -- distinct from `selectedCodes`, the in-progress working set. */
+  savedCodes: Set<string>;
   onChange: (codes: Set<string>) => void;
   onSave: () => void;
   saving: boolean;
@@ -152,12 +183,37 @@ export function PermissionMatrix({
   const namedModules = new Set(MODULE_GROUPS.flatMap((group) => group.modules));
   const leftoverModules = useMemo(() => Array.from(byModule.keys()).filter((module) => !namedModules.has(module) && !OTHER_MODULES.includes(module)), [byModule, namedModules]);
 
+  const dirty = selectedCodes.size !== savedCodes.size || Array.from(selectedCodes).some((code) => !savedCodes.has(code));
+
   function toggle(code: string, checked: boolean) {
     const next = new Set(selectedCodes);
     if (checked) next.add(code);
     else next.delete(code);
     setPreset("custom");
     onChange(next);
+  }
+
+  function toggleRow(codes: string[], checked: boolean) {
+    const next = new Set(selectedCodes);
+    codes.forEach((code) => (checked ? next.add(code) : next.delete(code)));
+    setPreset("custom");
+    onChange(next);
+  }
+
+  /** Selects/clears one action (e.g. "Delete") across every module currently visible in the
+   * matrix -- not just the modules in one group -- so a single header checkbox behaves the
+   * way an admin expects ("give everyone Export rights"), not group-scoped. */
+  function toggleColumn(actionKey: string, checked: boolean) {
+    const codes = Array.from(byModule.values()).map((actions) => actions.get(actionKey)).filter((code): code is string => Boolean(code));
+    const next = new Set(selectedCodes);
+    codes.forEach((code) => (checked ? next.add(code) : next.delete(code)));
+    setPreset("custom");
+    onChange(next);
+  }
+
+  function resetToSaved() {
+    setPreset("custom");
+    onChange(new Set(savedCodes));
   }
 
   function toggleGroup(group: string) {
@@ -173,6 +229,21 @@ export function PermissionMatrix({
     setPreset(key);
     const codes = applyPreset(key, allCodes);
     if (codes) onChange(new Set(codes));
+  }
+
+  function columnHeaderCheckbox(actionKey: string) {
+    const codes = Array.from(byModule.values()).map((actions) => actions.get(actionKey)).filter((code): code is string => Boolean(code));
+    if (!codes.length) return null;
+    const allSelected = codes.every((code) => selectedCodes.has(code));
+    return (
+      <input
+        type="checkbox"
+        className="size-4"
+        checked={allSelected}
+        onChange={(event) => toggleColumn(actionKey, event.target.checked)}
+        title={`Select this action for every module`}
+      />
+    );
   }
 
   return (
@@ -199,7 +270,17 @@ export function PermissionMatrix({
 
       <div className="space-y-4">
         <Card className="p-4">
-          <p className="text-xs font-black uppercase tracking-wide text-slate-400">Presets</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-black uppercase tracking-wide text-slate-400">Presets</p>
+            {dirty && (
+              <span className="flex items-center gap-2">
+                <Badge tone="amber">Unsaved changes</Badge>
+                <button type="button" onClick={resetToSaved} className="text-xs font-black text-brand-700 underline">
+                  Reset to Role Defaults
+                </button>
+              </span>
+            )}
+          </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {PRESETS.map((item) => (
               <button
@@ -238,13 +319,18 @@ export function PermissionMatrix({
                           <tr>
                             <th className="p-3">Module</th>
                             {ACTION_COLUMNS.map((column) => (
-                              <th key={column.key} className="p-3 text-center">{column.label}</th>
+                              <th key={column.key} className="p-3 text-center">
+                                <span className="flex flex-col items-center gap-1">
+                                  {column.label}
+                                  {columnHeaderCheckbox(column.key)}
+                                </span>
+                              </th>
                             ))}
                           </tr>
                         </thead>
                         <tbody>
                           {present.map((module) => (
-                            <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} />
+                            <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} onToggleRow={toggleRow} />
                           ))}
                           {group === "Masters" || group === "Operations"
                             ? ROLE_GATED_ONLY.filter((item) => (group === "Masters" ? item.module === "beats" : item.module === "retailer_visits")).map((item) => (
@@ -276,13 +362,18 @@ export function PermissionMatrix({
                       <tr>
                         <th className="p-3">Module</th>
                         {ACTION_COLUMNS.map((column) => (
-                          <th key={column.key} className="p-3 text-center">{column.label}</th>
+                          <th key={column.key} className="p-3 text-center">
+                            <span className="flex flex-col items-center gap-1">
+                              {column.label}
+                              {columnHeaderCheckbox(column.key)}
+                            </span>
+                          </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {[...OTHER_MODULES, ...leftoverModules].filter((module) => byModule.has(module)).map((module) => (
-                        <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} />
+                        <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} onToggleRow={toggleRow} />
                       ))}
                     </tbody>
                   </table>

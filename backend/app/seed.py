@@ -60,6 +60,8 @@ DEFAULT_PERMISSION_MAP = {
         "profile.view", "profile.edit",
         "attendance.view", "attendance.manage",
         "orders.view", "orders.manage",
+        "leave_requests.review",
+        "product_prices.view", "product_prices.manage",
         *WORKFORCE_PERMISSIONS,
         *MASTER_REQUEST_PERMISSIONS,
     ],
@@ -84,6 +86,8 @@ DEFAULT_PERMISSION_MAP = {
         "settings.view", "settings.manage",
         "attendance.view", "attendance.manage",
         "orders.view", "orders.manage",
+        "leave_requests.review",
+        "product_prices.view", "product_prices.manage",
         *WORKFORCE_PERMISSIONS,
         *MASTER_REQUEST_PERMISSIONS,
     ],
@@ -104,6 +108,8 @@ DEFAULT_PERMISSION_MAP = {
         "workforce.view", "workforce.view_hierarchy",
         "master_requests.view_own", "master_requests.view_team", "master_requests.recommend",
         "attendance.view", "orders.view",
+        "leave_requests.review",
+        "product_prices.view",
     ],
     RoleCode.FIELD_STAFF.value: [
         "dashboard.view",
@@ -120,6 +126,7 @@ DEFAULT_PERMISSION_MAP = {
         "reminders.view", "reminders.acknowledge", "reminders.complete",
         "profile.view", "profile.edit",
         "master_requests.create", "master_requests.view_own", "master_requests.edit_own", "master_requests.submit", "master_requests.cancel",
+        "product_prices.view",
     ],
 }
 

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import utcnow
 from app.models.master import Retailer
 from app.models.order import Order, OrderItem, OrderStatus
+from app.models.product_price import ProductPrice
 from app.models.retailer_visit import RetailerVisit
 from app.models.user import RoleCode, User
 from app.schemas.order import OrderStatusUpdateRequest
@@ -84,18 +85,43 @@ async def promote_visit_to_order(db: AsyncSession, actor: User, visit: RetailerV
     if order is None:
         raise HTTPException(409, "Could not generate a unique order reference, please retry")
 
-    total_amount: Decimal | None = None
+    # Amounts are always computed here, server-side, from the visit-product rows' own
+    # snapshotted mrp/ptr/pts (and that row's resolved ProductPrice.tax_percent, if any) --
+    # never trusted from a frontend-supplied total. This is also where each OrderItem's
+    # price snapshot is captured, so a later change to ProductPrice never retroactively
+    # changes an already-created order.
+    subtotal_amount: Decimal | None = None
+    tax_amount: Decimal | None = None
     for item in line_items:
         unit_price = item.ptr if item.ptr is not None else item.mrp
-        line_amount = (item.retailer_order_qty * unit_price) if unit_price is not None else None
-        if line_amount is not None:
-            total_amount = (total_amount or Decimal("0")) + line_amount
-        db.add(OrderItem(order_id=order.id, product_id=item.product_id, retailer_visit_product_id=item.id, quantity=item.retailer_order_qty, unit_price=unit_price, line_amount=line_amount))
-    order.total_amount = total_amount
+        line_subtotal = (item.retailer_order_qty * unit_price) if unit_price is not None else None
+        tax_percent = None
+        if item.product_price_id:
+            price_row = await db.get(ProductPrice, item.product_price_id)
+            tax_percent = price_row.tax_percent if price_row else None
+        line_tax = (line_subtotal * tax_percent / Decimal("100")) if (line_subtotal is not None and tax_percent is not None) else None
+        line_amount = (line_subtotal + line_tax) if (line_subtotal is not None and line_tax is not None) else line_subtotal
+        if line_subtotal is not None:
+            subtotal_amount = (subtotal_amount or Decimal("0")) + line_subtotal
+        if line_tax is not None:
+            tax_amount = (tax_amount or Decimal("0")) + line_tax
+        db.add(
+            OrderItem(
+                order_id=order.id, product_id=item.product_id, retailer_visit_product_id=item.id,
+                quantity=item.retailer_order_qty, unit_price=unit_price, line_amount=line_amount,
+                mrp_snapshot=item.mrp, ptr_snapshot=item.ptr, pts_snapshot=item.pts,
+                tax_percent=tax_percent, scheme=item.scheme,
+            )
+        )
+    grand_total = (subtotal_amount or Decimal("0")) + (tax_amount or Decimal("0")) if (subtotal_amount is not None or tax_amount is not None) else None
+    order.subtotal_amount = subtotal_amount
+    order.tax_amount = tax_amount
+    order.grand_total = grand_total
+    order.total_amount = grand_total
 
     await audit(
         db, visit.company_id, actor.id, "order", order.id, "order.created",
-        after={"order_reference": order.order_reference, "retailer_visit_id": str(visit.id), "line_items": len(line_items), "total_amount": str(total_amount) if total_amount is not None else None},
+        after={"order_reference": order.order_reference, "retailer_visit_id": str(visit.id), "line_items": len(line_items), "grand_total": str(grand_total) if grand_total is not None else None},
         request=request, entity_label=order.order_reference,
     )
     return order

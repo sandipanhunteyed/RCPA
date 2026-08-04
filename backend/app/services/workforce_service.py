@@ -53,6 +53,16 @@ async def _ensure_unique_employee_code(db: AsyncSession, *, company_id: uuid.UUI
         raise HTTPException(422, f"Employee code {employee_code} already exists")
 
 
+async def _ensure_unique_email(db: AsyncSession, *, email: str | None, exclude_user_id: uuid.UUID | None = None) -> None:
+    if not email:
+        return
+    stmt = select(User).where(User.email == email, User.is_deleted.is_(False))
+    if exclude_user_id:
+        stmt = stmt.where(User.id != exclude_user_id)
+    if await db.scalar(stmt):
+        raise HTTPException(422, f"An account with email {email} already exists")
+
+
 async def _validate_employee_links(db: AsyncSession, *, company_id: uuid.UUID, data: EmployeeCreate | EmployeeUpdate) -> None:
     if data.role_id is not None:
         await _get_role(db, company_id=company_id, role_id=data.role_id)
@@ -202,6 +212,7 @@ async def get_employee(db: AsyncSession, *, actor: User, user_id: uuid.UUID) -> 
 async def create_employee(db: AsyncSession, *, actor: User, data: EmployeeCreate, request: Request | None = None) -> EmployeeRead:
     await _validate_employee_links(db, company_id=actor.company_id, data=data)
     await _ensure_unique_employee_code(db, company_id=actor.company_id, employee_code=data.employee_code)
+    await _ensure_unique_email(db, email=data.email)
     payload = data.model_dump(exclude={"password", "manager_id", "territory_id"}, mode="json")
     item = User(company_id=actor.company_id, hashed_password=hash_password(data.password), **payload)
     db.add(item)
@@ -238,6 +249,8 @@ async def update_employee(db: AsyncSession, *, actor: User, user_id: uuid.UUID, 
     await ensure_user_in_scope(db, actor, item)
     await _validate_employee_links(db, company_id=actor.company_id, data=data)
     await _ensure_unique_employee_code(db, company_id=actor.company_id, employee_code=data.employee_code, exclude_user_id=item.id)
+    if "email" in data.model_fields_set:
+        await _ensure_unique_email(db, email=data.email, exclude_user_id=item.id)
     before = _employee_base_snapshot(item)
     before_manager_id = item.manager_id
     before_territory_id = item.territory_id

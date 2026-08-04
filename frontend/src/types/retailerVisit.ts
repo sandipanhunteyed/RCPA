@@ -41,6 +41,7 @@ export type RetailerVisitProduct = {
   mrp: NumericLike;
   ptr: NumericLike;
   pts: NumericLike;
+  product_price_id: string | null;
   scheme: string | null;
   availability_status: string | null;
   observation: string | null;
@@ -109,6 +110,7 @@ export type RetailerVisitPrescription = {
 };
 
 export type RetailerVisitDetail = RetailerVisitListItem & {
+  order_id: string | null;
   order_reference: string | null;
   order_status: OrderStatus | null;
   custom_values: Record<string, unknown>;

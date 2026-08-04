@@ -146,33 +146,33 @@ export function MasterDataTable({
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
             <tr>
-              <th className="p-4"><input ref={headerRef} type="checkbox" className="size-4" checked={allVisibleSelected} onChange={onToggleAll} /></th>
-              {activeColumns.map((column) => <th key={column.key} className="p-4">{column.heading}</th>)}
-              <th className="p-4 text-right">Actions</th>
+              <th className="px-5 py-4"><input ref={headerRef} type="checkbox" className="size-4" checked={allVisibleSelected} onChange={onToggleAll} /></th>
+              {activeColumns.map((column) => <th key={column.key} className="whitespace-nowrap px-5 py-4">{column.heading}</th>)}
+              <th className="px-5 py-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.id} className="border-t border-slate-100 transition hover:bg-brand-50/40">
-                <td className="p-4"><input type="checkbox" className="size-4" checked={selectedIds.includes(row.id)} onChange={() => onToggleRow(row.id)} /></td>
+                <td className="px-5 py-4"><input type="checkbox" className="size-4" checked={selectedIds.includes(row.id)} onChange={() => onToggleRow(row.id)} /></td>
                 {activeColumns.map((column) => {
                   const value = column.getValue(row, lookups);
                   const secondary = column.getSecondary?.(row, lookups);
                   if (column.type === "identity") {
-                    return <td key={column.key} className="p-4"><p className="font-black text-slate-900">{value}</p><p className="text-xs font-semibold text-slate-400">{secondary || `ID ${row.id.slice(0, 8)}`}</p></td>;
+                    return <td key={column.key} className="whitespace-nowrap px-5 py-4"><p className="font-black text-slate-900">{value}</p><p className="text-xs font-semibold text-slate-400">{secondary || `ID ${row.id.slice(0, 8)}`}</p></td>;
                   }
                   if (column.type === "phone") {
-                    return <td key={column.key} className="p-4 text-slate-600"><div>{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}<div className="mt-2"><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></div></td>;
+                    return <td key={column.key} className="px-5 py-4 text-slate-600"><div className="whitespace-nowrap">{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}<div className="mt-2"><PhoneActions phone={String(row.phone ?? "")} alternatePhone={String(row.alternate_phone ?? "")} entityType={title.replace(" Master", "")} entityName={row.name} compact /></div></td>;
                   }
                   if (column.type === "status") {
-                    return <td key={column.key} className="p-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>;
+                    return <td key={column.key} className="whitespace-nowrap px-5 py-4"><Badge tone={row.is_active ? "green" : "slate"}>{row.is_active ? "Active" : "Inactive"}</Badge></td>;
                   }
                   if (column.type === "updated") {
-                    return <td key={column.key} className="p-4 text-slate-500">{formatDate(String(row.updated_at ?? ""))}</td>;
+                    return <td key={column.key} className="whitespace-nowrap px-5 py-4 text-slate-500">{formatDate(String(row.updated_at ?? ""))}</td>;
                   }
-                  return <td key={column.key} className="p-4 text-slate-600"><div>{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}</td>;
+                  return <td key={column.key} className="px-5 py-4 text-slate-600"><div>{value}</div>{secondary ? <div className="mt-1 text-xs text-slate-400">{secondary}</div> : null}</td>;
                 })}
-                <td className="p-4">
+                <td className="px-5 py-4">
                   <div className="flex justify-end gap-1">
                     <Button variant="ghost" title="Edit" onClick={() => onEdit(row)}><Edit2 size={15} /></Button>
                     <div className="relative">

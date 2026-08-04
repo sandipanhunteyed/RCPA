@@ -39,6 +39,9 @@ class ProductRead(BaseRead):
     pack: str | None = None
     strength: str | None = None
     description: str | None = None
+    current_mrp: Decimal | None = None
+    current_ptr: Decimal | None = None
+    current_pts: Decimal | None = None
 
 
 class TerritoryBase(BaseModel):

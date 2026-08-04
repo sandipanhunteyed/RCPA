@@ -202,6 +202,26 @@ export function HierarchyWorkspace({
     enabled: !!selectedUserId,
   });
 
+  // Attendance/visit/order counts for the selected employee -- reuses the same list
+  // endpoints the dedicated Attendance/Retailer Visits/Orders pages already call, each
+  // with size=1 purely to read `.total` cheaply (same convention as useSystemReadiness).
+  const activitySummary = useQuery({
+    queryKey: ["workforce-hierarchy-activity", selectedUserId],
+    queryFn: async () => {
+      const [attendance, visits, orders] = await Promise.allSettled([
+        api<Page<MasterRecord>>(pageUrl("/attendance", { user_id: selectedUserId, size: 1 })),
+        api<Page<MasterRecord>>(pageUrl("/retailer-visits", { mr_user_id: selectedUserId, size: 1 })),
+        api<Page<MasterRecord>>(pageUrl("/orders", { mr_user_id: selectedUserId, size: 1 })),
+      ]);
+      return {
+        attendanceDays: attendance.status === "fulfilled" ? attendance.value.total : null,
+        visits: visits.status === "fulfilled" ? visits.value.total : null,
+        orders: orders.status === "fulfilled" ? orders.value.total : null,
+      };
+    },
+    enabled: !!selectedUserId,
+  });
+
   const filterSelect = (
     label: string,
     value: string,
@@ -361,7 +381,7 @@ export function HierarchyWorkspace({
               </div>
             </div>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            <div className="grid gap-3 md:grid-cols-3">
               <Card className="p-4">
                 <p className="text-xs font-black uppercase tracking-wide text-slate-400">Reporting Chain</p>
                 <div className="mt-3 space-y-2">
@@ -386,6 +406,14 @@ export function HierarchyWorkspace({
                   <p>Total descendants: <span className="font-bold text-slate-900">{detail.data.descendants.length}</span></p>
                   <p>Manager assignment history: <span className="font-bold text-slate-900">{detail.data.manager_assignment_history.length}</span></p>
                   <p>Territory assignment history: <span className="font-bold text-slate-900">{detail.data.territory_assignment_history.length}</span></p>
+                </div>
+              </Card>
+              <Card className="p-4">
+                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Activity Summary</p>
+                <div className="mt-3 space-y-2 text-sm text-slate-600">
+                  <p>Attendance records: <span className="font-bold text-slate-900">{activitySummary.data?.attendanceDays ?? "-"}</span></p>
+                  <p>Retailer visits: <span className="font-bold text-slate-900">{activitySummary.data?.visits ?? "-"}</span></p>
+                  <p>Orders generated: <span className="font-bold text-slate-900">{activitySummary.data?.orders ?? "-"}</span></p>
                 </div>
               </Card>
             </div>

@@ -32,9 +32,9 @@ function formatAmount(value: string | number | null) {
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
-    <Card className="p-4">
+    <Card className="p-5">
       <p className="text-xs font-black uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 text-2xl font-black text-brand-900">{value}</p>
+      <p className="mt-2 text-2xl font-black text-brand-900">{value}</p>
     </Card>
   );
 }
@@ -61,7 +61,7 @@ export default function OrdersPage() {
 
   return (
     <AppShell>
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
             <ShoppingCart size={14} /> Operations
@@ -76,15 +76,15 @@ export default function OrdersPage() {
           nextStep="For sales totals by retailer or MR, see Reports -> Retail Visit Reports / User & Productivity Reports."
         />
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard label="Pending" value={pendingCount.data?.total ?? 0} />
           <StatCard label="Confirmed" value={confirmedCount.data?.total ?? 0} />
           <StatCard label="Dispatched" value={dispatchedCount.data?.total ?? 0} />
           <StatCard label="Delivered" value={deliveredCount.data?.total ?? 0} />
         </div>
 
-        <Card className="p-4">
-          <div className="grid gap-3 md:grid-cols-4">
+        <Card className="p-5">
+          <div className="grid gap-4 md:grid-cols-4">
             <label className="relative block text-sm">
               <span className="text-xs text-slate-500">Search</span>
               <span className="relative mt-1 block">

@@ -16,7 +16,7 @@ type VisitDraft = {
 
 function draftFromVisit(visit: RetailerVisitDetail): VisitDraft {
   return {
-    visit_date: visit.visit_date,
+    visit_date: visit.visit_date ?? "",
     contact_person: visit.contact_person ?? "",
     visit_purpose: visit.visit_purpose ?? "",
     remarks: visit.remarks ?? "",

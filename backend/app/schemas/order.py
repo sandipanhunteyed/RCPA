@@ -17,6 +17,12 @@ class OrderItemRead(ORMModel):
     quantity: Decimal
     unit_price: Decimal | None = None
     line_amount: Decimal | None = None
+    mrp_snapshot: Decimal | None = None
+    ptr_snapshot: Decimal | None = None
+    pts_snapshot: Decimal | None = None
+    tax_percent: Decimal | None = None
+    discount_amount: Decimal | None = None
+    scheme: str | None = None
 
 
 class OrderListItem(ORMModel):
@@ -30,6 +36,10 @@ class OrderListItem(ORMModel):
     order_date: date
     status: str
     total_amount: Decimal | None = None
+    subtotal_amount: Decimal | None = None
+    discount_amount: Decimal | None = None
+    tax_amount: Decimal | None = None
+    grand_total: Decimal | None = None
     retailer_name: str | None = None
     territory_name: str | None = None
     beat_name: str | None = None

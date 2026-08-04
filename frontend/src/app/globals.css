@@ -58,3 +58,32 @@ label {
     @apply animate-pulse rounded-xl bg-slate-200/70;
   }
 }
+
+@layer utilities {
+  @keyframes gradient-drift {
+    0% {
+      transform: translate(0, 0) scale(1);
+    }
+    50% {
+      transform: translate(-4%, 3%) scale(1.08);
+    }
+    100% {
+      transform: translate(0, 0) scale(1);
+    }
+  }
+
+  .animate-gradient-drift {
+    animation: gradient-drift 16s ease-in-out infinite;
+  }
+
+  .animate-gradient-drift-slow {
+    animation: gradient-drift 22s ease-in-out infinite reverse;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-gradient-drift,
+  .animate-gradient-drift-slow {
+    animation: none;
+  }
+}

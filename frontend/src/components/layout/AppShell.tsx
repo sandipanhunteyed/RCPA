@@ -4,10 +4,13 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import {
   BarChart3,
   BellRing,
   Building2,
+  CalendarCheck,
+  CalendarDays,
   CheckSquare,
   ChevronRight,
   ChevronsLeft,
@@ -33,6 +36,7 @@ import {
   Swords,
   UserCircle2,
   Users,
+  Wallet,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { logout, me } from "@/lib/auth";
@@ -40,7 +44,7 @@ import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
 
-const NAV_GROUPS = ["Dashboard", "Configuration", "Masters", "Operations", "Reports", "Settings"];
+const NAV_GROUPS = ["Dashboard", "Configuration", "Masters", "Operations", "Reports", "Administration"];
 
 const nav = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Dashboard" },
@@ -49,7 +53,7 @@ const nav = [
   { href: "/admin/setup-wizard", label: "Setup Wizard", icon: CheckSquare, group: "Configuration" },
   { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration" },
   { href: "/admin/visit-templates", label: "Visit Templates", icon: ListChecks, group: "Configuration" },
-  { href: "/admin/templates", label: "Survey Templates", icon: LayoutTemplate, group: "Configuration" },
+  { href: "/admin/templates", label: "Survey Templates", icon: LayoutTemplate, group: "Configuration", legacy: true },
 
   { href: "/admin/masters?master=territories", label: "Territories", icon: MapPinned, group: "Masters" },
   { href: "/admin/masters?master=beats", label: "Beats", icon: MapPin, group: "Masters" },
@@ -58,33 +62,40 @@ const nav = [
   { href: "/admin/masters?master=practice_locations", label: "Practice Locations", icon: MapPin, group: "Masters" },
   { href: "/admin/masters?master=hospitals", label: "Hospitals", icon: Building2, group: "Masters" },
   { href: "/admin/masters?master=products", label: "Products", icon: Database, group: "Masters" },
+  { href: "/admin/product-prices", label: "Product Prices", icon: Wallet, group: "Masters", permission: "product_prices.view" },
   { href: "/admin/masters?master=competitors", label: "Competitors", icon: Swords, group: "Masters" },
-  { href: "/admin/users", label: "Users", icon: Users, group: "Masters" },
+  { href: "/admin/masters?master=leave_types", label: "Leave Types", icon: CalendarDays, group: "Masters" },
+  { href: "/admin/masters?master=holidays", label: "Holidays", icon: CalendarDays, group: "Masters" },
 
-  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Operations" },
-  { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Operations" },
-  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Operations" },
-  { href: "/orders", label: "Orders", icon: ShoppingCart, group: "Operations", permission: "orders.view" },
   { href: "/attendance", label: "My Attendance", icon: Clock, group: "Operations" },
   { href: "/admin/attendance", label: "Attendance", icon: Clock, group: "Operations", permission: "attendance.view" },
+  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Operations" },
+  { href: "/admin/retailer-visit-entries", label: "Retailer Visit Entries", icon: ClipboardList, group: "Operations" },
+  { href: "/orders", label: "Orders", icon: ShoppingCart, group: "Operations", permission: "orders.view" },
   { href: "/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.create" },
   { href: "/admin/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.review" },
+  { href: "/leave-requests", label: "Leave Requests", icon: CalendarDays, group: "Operations" },
+  { href: "/admin/leave-requests", label: "Leave Approvals", icon: CalendarCheck, group: "Operations", permission: "leave_requests.review" },
+  { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Operations", legacy: true },
+  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Operations", legacy: true },
   { href: "/notifications", label: "Notifications", icon: BellRing, group: "Operations" },
   { href: "/reminders", label: "Reminders", icon: BellRing, group: "Operations", permission: "reminders.view" },
 
-  { href: "/reports?category=Retailer%20Visit%20Reports", label: "Retail Visit Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Survey%20Reports", label: "Survey Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Retailer%20Visit%20Reports", label: "Retailer Visit Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Product%20Reports", label: "Product Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Doctor%20Reports", label: "Doctor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Competitor%20Reports", label: "Competitor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Product%20Reports", label: "Product Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=GPS%20Reports", label: "GPS Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Order%20Reports", label: "Order Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
   { href: "/reports?category=Attendance%20Reports", label: "Attendance Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=GPS%20Reports", label: "GPS Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
+  { href: "/reports?category=Survey%20Reports", label: "Legacy Survey Reports", icon: BarChart3, group: "Reports", permission: "reports.view", legacy: true },
 
-  { href: "/admin/users?tab=roles", label: "Roles", icon: ShieldCheck, group: "Settings" },
-  { href: "/admin/users?tab=matrix", label: "Permission Matrix", icon: Grid3x3, group: "Settings" },
-  { href: "/admin/users?tab=audit-logs", label: "Audit Logs", icon: Files, group: "Settings" },
-  { href: "/profile", label: "Profile", icon: UserCircle2, group: "Settings" },
+  { href: "/admin/users", label: "Users & Employees", icon: Users, group: "Administration" },
+  { href: "/admin/users?tab=roles", label: "Roles", icon: ShieldCheck, group: "Administration" },
+  { href: "/admin/users?tab=matrix", label: "Permission Matrix", icon: Grid3x3, group: "Administration" },
+  { href: "/admin/users?tab=sessions", label: "Sessions", icon: Clock, group: "Administration" },
+  { href: "/admin/users?tab=audit-logs", label: "Audit Logs", icon: Files, group: "Administration" },
+  { href: "/profile", label: "Profile", icon: UserCircle2, group: "Administration" },
 ];
 
 function ShellSkeleton() {
@@ -129,7 +140,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-transparent text-slate-950">
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex print:hidden ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
         <div className="flex shrink-0 items-center justify-between">
           <Link href="/survey" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
             <div className="grid size-8 place-items-center rounded-lg bg-white/15 text-sm font-black">R</div>
@@ -163,10 +174,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                       key={item.href}
                       href={item.href}
                       title={desktopCollapsed ? item.label : undefined}
-                      className={`flex items-center rounded-xl text-sm font-bold transition ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}
+                      className={`relative flex items-center rounded-xl text-sm font-bold transition-colors duration-150 ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}
                     >
-                      <Icon size={18} />
-                      {!desktopCollapsed && item.label}
+                      {active && (
+                        <motion.div
+                          layoutId="sidebar-active-pill"
+                          className="absolute inset-0 rounded-xl bg-brand-50"
+                          transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                        />
+                      )}
+                      <Icon size={18} className="relative" />
+                      {!desktopCollapsed && (
+                        <span className="relative flex min-w-0 items-center gap-1.5">
+                          <span className="truncate">{item.label}</span>
+                          {item.legacy && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-amber-700">Legacy</span>}
+                        </span>
+                      )}
                     </Link>
                   );
                 })}
@@ -176,7 +199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
+      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl print:hidden ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
         <div className={`flex items-center gap-3 px-4 ${isSurveyPage ? "py-2.5" : "py-3"} lg:px-5`}>
           <Button variant="ghost" className="px-3 lg:hidden"><Menu size={18} /></Button>
           <div className="min-w-0 flex-1">
@@ -203,11 +226,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const active = path === item.href;
-            return <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600"}`}><Icon size={16} /> {item.label}</Link>;
+            return (
+              <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors duration-150 ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
+                <Icon size={16} /> {item.label}
+                {item.legacy && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${active ? "bg-white/20 text-white" : "bg-amber-100 text-amber-700"}`}>Legacy</span>}
+              </Link>
+            );
           })}
         </nav>
       </header>
-      <main className={`px-4 pb-28 ${isSurveyPage ? "py-3" : "py-5"} ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"} ${isSurveyPage ? "lg:px-5 lg:py-4" : "lg:px-7 lg:py-7"}`}>{children}</main>
+      <main className={`px-5 pb-28 print:m-0 print:p-0 ${isSurveyPage ? "py-3" : "py-6"} ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"} ${isSurveyPage ? "lg:px-5 lg:py-4" : "lg:px-8 lg:py-8"} print:lg:m-0`}>{children}</main>
     </div>
   );
 }

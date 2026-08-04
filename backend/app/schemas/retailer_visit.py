@@ -23,6 +23,7 @@ def _reject_negative(value: Decimal | None) -> Decimal | None:
 
 class RetailerVisitProductBase(BaseModel):
     product_id: uuid.UUID
+    product_price_id: uuid.UUID | None = None
     stock_available: bool | None = None
     current_stock_qty: Decimal | None = None
     monthly_sale_qty: Decimal | None = None
@@ -50,6 +51,7 @@ class RetailerVisitProductCreate(RetailerVisitProductBase):
 
 class RetailerVisitProductUpdate(BaseModel):
     product_id: uuid.UUID | None = None
+    product_price_id: uuid.UUID | None = None
     stock_available: bool | None = None
     current_stock_qty: Decimal | None = None
     monthly_sale_qty: Decimal | None = None
@@ -75,6 +77,7 @@ class RetailerVisitProductRead(BaseModel):
     id: uuid.UUID
     retailer_visit_id: uuid.UUID
     product_id: uuid.UUID
+    product_price_id: uuid.UUID | None = None
     stock_available: bool | None = None
     current_stock_qty: Decimal | None = None
     monthly_sale_qty: Decimal | None = None
@@ -358,6 +361,7 @@ class RetailerVisitDetailRead(RetailerVisitRead):
     # Set once this visit has been submitted with at least one retailer_order_qty > 0 line item
     # (see order_service.promote_visit_to_order) -- lets the MR see their order was collected
     # without needing the separate orders.view permission.
+    order_id: uuid.UUID | None = None
     order_reference: str | None = None
     order_status: str | None = None
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, pageUrl } from "@/lib/api";
 import { fetchDefaultVisitTemplate } from "@/lib/visitTemplateApi";
@@ -34,8 +35,18 @@ async function countOf(endpoint: string): Promise<number> {
   return response.total ?? 0;
 }
 
+async function listOf<T>(endpoint: string): Promise<T[]> {
+  const response = await api<Page<T>>(pageUrl(endpoint, { size: 200 }));
+  return response.items;
+}
+
 type RoleRecord = { id: string; name: string };
 type PermissionRecord = { id: string; code: string };
+type ProductRecord = { id: string; current_mrp: string | number | null; current_ptr: string | number | null; current_pts: string | number | null };
+type RetailerRecord = { id: string; territory_id: string | null; beat_id: string | null; location_verification_status: string | null };
+type DoctorRecord = { id: string };
+type PracticeLocationRecord = { id: string; doctor_id: string };
+type EmployeeRecord = { id: string; manager_id: string | null; territory_id: string | null };
 
 /** Aggregates readiness signal from existing, unmodified read endpoints -- no new backend
  * endpoint was added for this. Each count query uses size=1 purely to read `.total` cheaply. */
@@ -58,7 +69,7 @@ export function useSystemReadiness() {
 
   const roles = useQuery({
     queryKey: ["readiness-roles"],
-    queryFn: () => api<Page<RoleRecord>>(pageUrl("/roles", { size: 5 })),
+    queryFn: () => api<Page<RoleRecord>>(pageUrl("/roles", { size: 50 })),
   });
   const firstRoleId = roles.data?.items[0]?.id;
   const firstRolePermissions = useQuery({
@@ -67,8 +78,49 @@ export function useSystemReadiness() {
     enabled: Boolean(firstRoleId),
   });
 
+  const roleIds = useMemo(() => (roles.data?.items ?? []).map((role) => role.id), [roles.data]);
+  const rolePermissionQueries = useQueries({
+    queries: roleIds.map((roleId) => ({
+      queryKey: ["readiness-role-permission-count", roleId],
+      queryFn: () => api<PermissionRecord[]>(`/roles/${roleId}/permissions`),
+      enabled: Boolean(roleId),
+    })),
+  });
+  const rolesWithoutPermissions = rolePermissionQueries.filter((q) => q.isSuccess && (q.data?.length ?? 0) === 0).length;
+
+  const dataQualityQueries = useQueries({
+    queries: [
+      { queryKey: ["readiness-dq", "products"], queryFn: () => listOf<ProductRecord>("/products") },
+      { queryKey: ["readiness-dq", "retailers"], queryFn: () => listOf<RetailerRecord>("/retailers") },
+      { queryKey: ["readiness-dq", "doctors"], queryFn: () => listOf<DoctorRecord>("/doctors") },
+      { queryKey: ["readiness-dq", "practice-locations"], queryFn: () => listOf<PracticeLocationRecord>("/doctor-practice-locations") },
+      { queryKey: ["readiness-dq", "employees"], queryFn: () => listOf<EmployeeRecord>("/employees") },
+    ],
+  });
+  const [dqProducts, dqRetailers, dqDoctors, dqPracticeLocations, dqEmployees] = dataQualityQueries;
+
+  const productsWithoutPrice = (dqProducts.data ?? []).filter((p) => p.current_mrp === null && p.current_ptr === null && p.current_pts === null).length;
+  const retailersWithoutTerritory = (dqRetailers.data ?? []).filter((r) => !r.territory_id).length;
+  const retailersWithoutBeat = (dqRetailers.data ?? []).filter((r) => !r.beat_id).length;
+  const retailersWithoutVerifiedGps = (dqRetailers.data ?? []).filter((r) => r.location_verification_status !== "verified").length;
+  const doctorsWithPracticeLocation = new Set((dqPracticeLocations.data ?? []).map((location) => location.doctor_id));
+  const doctorsWithoutPracticeLocation = (dqDoctors.data ?? []).filter((doctor) => !doctorsWithPracticeLocation.has(doctor.id)).length;
+  const employeesWithoutManager = (dqEmployees.data ?? []).filter((employee) => !employee.manager_id).length;
+  const employeesWithoutTerritory = (dqEmployees.data ?? []).filter((employee) => !employee.territory_id).length;
+  const templateHasNoRequiredSections = Boolean(
+    template.data &&
+      !template.data.require_visit_outcome &&
+      !template.data.require_product &&
+      !template.data.require_doctor_reference &&
+      !template.data.require_prescription
+  );
+
   const isLoading =
-    template.isLoading || countQueries.some((q) => q.isLoading) || roles.isLoading || (Boolean(firstRoleId) && firstRolePermissions.isLoading);
+    template.isLoading ||
+    countQueries.some((q) => q.isLoading) ||
+    roles.isLoading ||
+    (Boolean(firstRoleId) && firstRolePermissions.isLoading) ||
+    dataQualityQueries.some((q) => q.isLoading);
 
   const activeProductCount = template.data?.active_products.length ?? 0;
 
@@ -177,6 +229,92 @@ export function useSystemReadiness() {
       label: "Permissions",
       status: (firstRolePermissions.data?.length ?? 0) > 0 ? "ready" : "warning",
       detail: (firstRolePermissions.data?.length ?? 0) > 0 ? "Roles have permissions assigned" : "No permissions assigned to roles yet",
+      configureHref: "/admin/users?tab=matrix",
+      configureLabel: "Configure Permissions",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "product_pricing",
+      label: "Product Pricing",
+      status: productsWithoutPrice === 0 ? "ready" : "warning",
+      detail: productsWithoutPrice === 0 ? "Every product has an active price" : `${productsWithoutPrice} product(s) have no active MRP/PTR/PTS`,
+      configureHref: "/admin/product-prices",
+      configureLabel: "Set Product Prices",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "retailer_territory",
+      label: "Retailer Territory Coverage",
+      status: retailersWithoutTerritory === 0 ? "ready" : "warning",
+      detail: retailersWithoutTerritory === 0 ? "Every retailer has a Territory" : `${retailersWithoutTerritory} retailer(s) have no Territory assigned`,
+      configureHref: "/admin/masters?master=retailers",
+      configureLabel: "Fix Retailers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "retailer_beat",
+      label: "Retailer Beat Coverage",
+      status: retailersWithoutBeat === 0 ? "ready" : "warning",
+      detail: retailersWithoutBeat === 0 ? "Every retailer has a Beat" : `${retailersWithoutBeat} retailer(s) have no Beat assigned`,
+      configureHref: "/admin/masters?master=retailers",
+      configureLabel: "Fix Retailers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "retailer_gps",
+      label: "Retailer Location Verification",
+      status: retailersWithoutVerifiedGps === 0 ? "ready" : "warning",
+      detail: retailersWithoutVerifiedGps === 0 ? "Every retailer's location is verified" : `${retailersWithoutVerifiedGps} retailer(s) have unverified GPS`,
+      configureHref: "/admin/masters?master=retailers",
+      configureLabel: "Fix Retailers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "doctor_practice_location",
+      label: "Doctor Practice Locations",
+      status: doctorsWithoutPracticeLocation === 0 ? "ready" : "warning",
+      detail:
+        doctorsWithoutPracticeLocation === 0 ? "Every doctor has a practice location" : `${doctorsWithoutPracticeLocation} doctor(s) have no practice location`,
+      configureHref: "/admin/masters?master=doctors",
+      configureLabel: "Fix Doctors",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "employee_manager",
+      label: "Employee Manager Assignment",
+      status: employeesWithoutManager === 0 ? "ready" : "warning",
+      detail: employeesWithoutManager === 0 ? "Every employee has a manager" : `${employeesWithoutManager} employee(s) have no manager assigned`,
+      configureHref: "/admin/users",
+      configureLabel: "Fix Employees",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "employee_territory",
+      label: "Employee Territory Assignment",
+      status: employeesWithoutTerritory === 0 ? "ready" : "warning",
+      detail: employeesWithoutTerritory === 0 ? "Every employee has a territory" : `${employeesWithoutTerritory} employee(s) have no territory assigned`,
+      configureHref: "/admin/users",
+      configureLabel: "Fix Employees",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "template_required_sections",
+      label: "Visit Template Required Sections",
+      status: !template.data ? "not_configured" : templateHasNoRequiredSections ? "warning" : "ready",
+      detail: !template.data
+        ? "Cannot check until a default template exists"
+        : templateHasNoRequiredSections
+          ? "No section is marked required -- MRs could submit an effectively empty visit"
+          : "At least one section is required before submission",
+      configureHref: "/admin/visit-templates",
+      configureLabel: "Configure Template Rules",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "roles_without_permissions",
+      label: "Roles Without Permissions",
+      status: rolesWithoutPermissions === 0 ? "ready" : "warning",
+      detail: rolesWithoutPermissions === 0 ? "Every role has at least one permission" : `${rolesWithoutPermissions} role(s) have zero permissions assigned`,
       configureHref: "/admin/users?tab=matrix",
       configureLabel: "Configure Permissions",
       blocksVisitCreation: false,

@@ -7,6 +7,12 @@ export type OrderItem = {
   quantity: string | number;
   unit_price: string | number | null;
   line_amount: string | number | null;
+  mrp_snapshot: string | number | null;
+  ptr_snapshot: string | number | null;
+  pts_snapshot: string | number | null;
+  tax_percent: string | number | null;
+  discount_amount: string | number | null;
+  scheme: string | null;
 };
 
 export type OrderListItem = {
@@ -20,6 +26,10 @@ export type OrderListItem = {
   order_date: string;
   status: OrderStatus;
   total_amount: string | number | null;
+  subtotal_amount: string | number | null;
+  discount_amount: string | number | null;
+  tax_amount: string | number | null;
+  grand_total: string | number | null;
   retailer_name: string | null;
   territory_name: string | null;
   beat_name: string | null;

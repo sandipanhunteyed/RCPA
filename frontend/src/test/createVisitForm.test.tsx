@@ -31,6 +31,7 @@ vi.mock("@/lib/visitMasterOptions", () => ({
     data: [
       { id: "retailer-1", name: "North Pharmacy", territory_id: "territory-1", beat_id: "beat-1" },
       { id: "retailer-2", name: "South Pharmacy", territory_id: "territory-2", beat_id: "beat-2" },
+      { id: "retailer-3", name: "Unassigned Pharmacy", territory_id: null, beat_id: null },
     ],
   }),
   useEmployees: () => ({ data: [] }),
@@ -42,17 +43,22 @@ describe("CreateVisitForm", () => {
     createMock.mockReset();
   });
 
-  it("only shows beats and retailers belonging to the selected territory", async () => {
+  it("auto-fills territory and beat from the selected retailer's own master data", async () => {
     renderWithClient(<CreateVisitForm />);
 
-    expect(screen.getByLabelText(/retailer/i)).toBeDisabled();
-    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
+    await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
 
-    expect(screen.getByRole("option", { name: "Beat A" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "Beat B" })).not.toBeInTheDocument();
+    expect(await screen.findByText("North Zone")).toBeInTheDocument();
+    expect(screen.getByText("Beat A")).toBeInTheDocument();
+  });
 
-    expect(screen.getByRole("option", { name: "North Pharmacy" })).toBeInTheDocument();
-    expect(screen.queryByRole("option", { name: "South Pharmacy" })).not.toBeInTheDocument();
+  it("blocks visit creation and warns when the selected retailer has no territory assigned", async () => {
+    renderWithClient(<CreateVisitForm />);
+
+    await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-3");
+
+    expect(await screen.findByText(/no territory assigned/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /create visit & continue/i })).toBeDisabled();
   });
 
   it("does not expose an MR selector to field staff", () => {
@@ -64,7 +70,6 @@ describe("CreateVisitForm", () => {
     createMock.mockResolvedValueOnce({ id: "visit-9", visit_reference: "RV-202607-00009" });
     renderWithClient(<CreateVisitForm />);
 
-    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
     await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
     await userEvent.click(screen.getByRole("button", { name: /create visit & continue/i }));
 
@@ -80,7 +85,6 @@ describe("CreateVisitForm", () => {
     window.addEventListener("rcpa-toast", listener);
 
     renderWithClient(<CreateVisitForm />);
-    await userEvent.selectOptions(screen.getByLabelText(/territory/i), "territory-1");
     await userEvent.selectOptions(screen.getByLabelText(/retailer/i), "retailer-1");
     await userEvent.click(screen.getByRole("button", { name: /create visit & continue/i }));
 

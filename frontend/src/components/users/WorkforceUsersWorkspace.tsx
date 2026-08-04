@@ -23,6 +23,7 @@ import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { toast } from "@/components/ui/toast";
+import { Stepper, type StepperStep } from "@/components/shared/Stepper";
 import { api, pageUrl } from "@/lib/api";
 import { hasPermission } from "@/lib/permissions";
 import { workforceApi } from "@/services/workforceApi";
@@ -502,229 +503,324 @@ function EmployeeFormDrawer({
     effective_from?: string | null;
   }) => void;
 }) {
-  const [values, setValues] = useState({
+  const emptyValues = () => ({
     name: employee?.name ?? "",
     email: employee?.email ?? "",
     phone: employee?.phone ?? "",
     employee_code: employee?.employee_code ?? "",
+    joining_date: employee?.joining_date ?? "",
+    employment_status: employee?.employment_status ?? "",
     role_id: employee?.role_id ?? roles[0]?.id ?? "",
-    is_active: employee?.is_active ?? true,
-    password: "",
     designation_id: employee?.designation_id ?? "",
     division_id: employee?.division_id ?? "",
     work_type: employee?.work_type ?? "",
-    joining_date: employee?.joining_date ?? "",
-    employment_status: employee?.employment_status ?? "",
     manager_id: employee?.manager_id ?? "",
     territory_id: employee?.territory_id ?? "",
     effective_from: new Date().toISOString().slice(0, 10),
+    is_active: employee?.is_active ?? true,
+    password: "",
   });
+  const [values, setValues] = useState(emptyValues);
+  const [step, setStep] = useState(0);
 
   useEffect(() => {
     if (!open) return;
-    setValues({
-      name: employee?.name ?? "",
-      email: employee?.email ?? "",
-      phone: employee?.phone ?? "",
-      employee_code: employee?.employee_code ?? "",
-      role_id: employee?.role_id ?? roles[0]?.id ?? "",
-      is_active: employee?.is_active ?? true,
-      password: "",
-      designation_id: employee?.designation_id ?? "",
-      division_id: employee?.division_id ?? "",
-      work_type: employee?.work_type ?? "",
-      joining_date: employee?.joining_date ?? "",
-      employment_status: employee?.employment_status ?? "",
-      manager_id: employee?.manager_id ?? "",
-      territory_id: employee?.territory_id ?? "",
-      effective_from: new Date().toISOString().slice(0, 10),
-    });
+    setValues(emptyValues());
+    setStep(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [employee, open, roles]);
+
+  const rolePermissions = useQuery({
+    queryKey: ["employee-form-role-permissions", values.role_id],
+    queryFn: () => api<Array<{ id: string; code: string; description?: string }>>(`/roles/${values.role_id}/permissions`),
+    enabled: open && Boolean(values.role_id),
+  });
 
   if (!open) return null;
 
+  const STEPS: StepperStep[] = [
+    { key: "personal", label: "Personal Information" },
+    { key: "organization", label: "Organization" },
+    { key: "field", label: "Field Assignment" },
+    { key: "access", label: "Access" },
+    { key: "review", label: "Review and Create" },
+  ];
+
+  const selectedRole = roles.find((role) => role.id === values.role_id);
+  const selectedManager = managers.find((manager) => manager.id === values.manager_id);
+  const selectedTerritory = territories.find((territory) => territory.id === values.territory_id);
+  const selectedDesignation = designations.find((designation) => designation.id === values.designation_id);
+  const selectedDivision = divisions.find((division) => division.id === values.division_id);
+
+  const stepValid =
+    step !== 0 || (values.name.trim() && values.email.trim() && (employee || values.password.length >= 8));
+
+  function handleSubmit() {
+    const profile: EmployeeCreatePayload | EmployeeUpdatePayload = {
+      name: values.name.trim(),
+      email: values.email.trim(),
+      phone: values.phone.trim() || null,
+      employee_code: values.employee_code.trim() || null,
+      role_id: values.role_id,
+      designation_id: values.designation_id || null,
+      division_id: values.division_id || null,
+      work_type: values.work_type || null,
+      joining_date: values.joining_date || null,
+      employment_status: values.employment_status || null,
+      is_active: values.is_active,
+    };
+    if (!employee) {
+      (profile as EmployeeCreatePayload).password = values.password;
+    }
+    onSubmit({
+      profile,
+      manager_id: canAssignManager ? values.manager_id || null : undefined,
+      territory_id: canAssignTerritory ? values.territory_id || null : undefined,
+      effective_from: values.effective_from || null,
+    });
+  }
+
   return (
     <div className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-sm">
-      <aside className="ml-auto h-full w-full max-w-3xl overflow-y-auto bg-white shadow-soft">
-        <div className="sticky top-0 z-10 border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
-          <h2 className="text-xl font-black text-brand-900">{employee ? "Edit Employee" : "Add User / Employee"}</h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Manage identity, account role, employment profile, reporting manager, and primary territory.
-          </p>
+      <aside className="ml-auto flex h-full w-full max-w-3xl flex-col overflow-y-auto bg-white shadow-soft">
+        <div className="sticky top-0 z-10 space-y-3 border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
+          <div>
+            <h2 className="text-xl font-black text-brand-900">{employee ? "Edit Employee" : "Add User / Employee"}</h2>
+            <p className="mt-1 text-sm text-slate-500">Personal details, organization, field assignment, and access -- in the order you'll fill them.</p>
+          </div>
+          <Stepper steps={STEPS} activeIndex={step} completedKeys={new Set(STEPS.slice(0, step).map((item) => item.key))} onStepClick={setStep} allowJumpToAny />
         </div>
+
         <form
-          className="space-y-5 p-5"
+          className="flex-1 space-y-5 p-5"
           onSubmit={(event) => {
             event.preventDefault();
-            const profile: EmployeeCreatePayload | EmployeeUpdatePayload = {
-              name: values.name.trim(),
-              email: values.email.trim(),
-              phone: values.phone.trim() || null,
-              employee_code: values.employee_code.trim() || null,
-              role_id: values.role_id,
-              designation_id: values.designation_id || null,
-              division_id: values.division_id || null,
-              work_type: values.work_type || null,
-              joining_date: values.joining_date || null,
-              employment_status: values.employment_status || null,
-              is_active: values.is_active,
-            };
-            if (!employee) {
-              (profile as EmployeeCreatePayload).password = values.password;
+            if (step < STEPS.length - 1) {
+              setStep((current) => current + 1);
+              return;
             }
-            onSubmit({
-              profile,
-              manager_id: canAssignManager ? values.manager_id || null : undefined,
-              territory_id: canAssignTerritory ? values.territory_id || null : undefined,
-              effective_from: values.effective_from || null,
-            });
+            handleSubmit();
           }}
         >
-          <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-            <h3 className="mb-3 font-black text-brand-900">Identity</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label>Full Name</label>
-                <input value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} required />
-              </div>
-              <div>
-                <label>Email</label>
-                <input type="email" value={values.email} onChange={(event) => setValues((current) => ({ ...current, email: event.target.value }))} required />
-              </div>
-              <div>
-                <label>Phone</label>
-                <input value={values.phone} onChange={(event) => setValues((current) => ({ ...current, phone: event.target.value }))} />
-                <PhoneActions phone={values.phone} entityType="User" entityName={values.name || "Employee"} compact />
-              </div>
-              <div>
-                <label>Employee Code</label>
-                <input value={values.employee_code} onChange={(event) => setValues((current) => ({ ...current, employee_code: event.target.value.toUpperCase() }))} />
-              </div>
-            </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-            <h3 className="mb-3 font-black text-brand-900">Account</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label>Role</label>
-                <select value={values.role_id} onChange={(event) => setValues((current) => ({ ...current, role_id: event.target.value }))}>
-                  {roles.map((role) => (
-                    <option key={role.id} value={role.id}>
-                      {role.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {!employee ? (
+          {step === 0 && (
+            <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+              <h3 className="mb-3 font-black text-brand-900">Personal Information</h3>
+              <div className="grid gap-3 md:grid-cols-2">
                 <div>
-                  <label>Temporary Password</label>
-                  <input
-                    type="password"
-                    minLength={8}
-                    value={values.password}
-                    onChange={(event) => setValues((current) => ({ ...current, password: event.target.value }))}
-                    required
+                  <label>Full Name</label>
+                  <input value={values.name} onChange={(event) => setValues((current) => ({ ...current, name: event.target.value }))} required />
+                </div>
+                <div>
+                  <label>Email</label>
+                  <input type="email" value={values.email} onChange={(event) => setValues((current) => ({ ...current, email: event.target.value }))} required />
+                </div>
+                <div>
+                  <label>Phone</label>
+                  <input value={values.phone} onChange={(event) => setValues((current) => ({ ...current, phone: event.target.value }))} />
+                  <PhoneActions phone={values.phone} entityType="User" entityName={values.name || "Employee"} compact />
+                </div>
+                <div>
+                  <label>Employee Code</label>
+                  <input value={values.employee_code} onChange={(event) => setValues((current) => ({ ...current, employee_code: event.target.value.toUpperCase() }))} />
+                </div>
+                <div>
+                  <label>Joining Date</label>
+                  <input type="date" value={values.joining_date} onChange={(event) => setValues((current) => ({ ...current, joining_date: event.target.value }))} />
+                </div>
+                <div>
+                  <label>Employment Status</label>
+                  <select value={values.employment_status} onChange={(event) => setValues((current) => ({ ...current, employment_status: event.target.value }))}>
+                    <option value="">Select status</option>
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="on_hold">On Hold</option>
+                    <option value="resigned">Resigned</option>
+                  </select>
+                </div>
+                {!employee && (
+                  <div>
+                    <label>Temporary Password</label>
+                    <input
+                      type="password"
+                      minLength={8}
+                      value={values.password}
+                      onChange={(event) => setValues((current) => ({ ...current, password: event.target.value }))}
+                      required
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {step === 1 && (
+            <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+              <h3 className="mb-3 font-black text-brand-900">Organization</h3>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div>
+                  <label>Role</label>
+                  <select value={values.role_id} onChange={(event) => setValues((current) => ({ ...current, role_id: event.target.value }))}>
+                    {roles.map((role) => (
+                      <option key={role.id} value={role.id}>{role.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Designation</label>
+                  <select value={values.designation_id} onChange={(event) => setValues((current) => ({ ...current, designation_id: event.target.value }))}>
+                    <option value="">Select designation</option>
+                    {designations.map((designation) => (
+                      <option key={designation.id} value={designation.id}>{designation.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Division</label>
+                  <select value={values.division_id} onChange={(event) => setValues((current) => ({ ...current, division_id: event.target.value }))}>
+                    <option value="">Select division</option>
+                    {divisions.map((division) => (
+                      <option key={division.id} value={division.id}>{division.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label>Work Type</label>
+                  <select value={values.work_type} onChange={(event) => setValues((current) => ({ ...current, work_type: event.target.value }))}>
+                    <option value="">Select work type</option>
+                    <option value="on_field">On Field</option>
+                    <option value="office">Office</option>
+                    <option value="hybrid">Hybrid</option>
+                  </select>
+                </div>
+                <div className="md:col-span-2">
+                  <SearchableSelect
+                    label="Manager"
+                    renderLabel="Reporting Manager"
+                    value={values.manager_id}
+                    onChange={(nextValue) => setValues((current) => ({ ...current, manager_id: nextValue }))}
+                    options={managers}
+                    placeholder="No manager"
+                    disabled={!canAssignManager}
                   />
                 </div>
-              ) : null}
+              </div>
+            </section>
+          )}
+
+          {step === 2 && (
+            <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+              <h3 className="mb-3 font-black text-brand-900">Field Assignment</h3>
+              <p className="mb-3 text-xs text-slate-500">
+                Territory is the primary field assignment this system tracks today (with full effective-dated history). Region/Zone/Beat and
+                per-retailer assignment aren't yet modeled at the employee level -- assign those via Territories/Beats master data instead.
+              </p>
+              <div className="grid gap-3 md:grid-cols-2">
+                <SearchableSelect
+                  label="Territory"
+                  renderLabel="Primary Territory"
+                  value={values.territory_id}
+                  onChange={(nextValue) => setValues((current) => ({ ...current, territory_id: nextValue }))}
+                  options={territories}
+                  placeholder="No territory"
+                  disabled={!canAssignTerritory}
+                />
+                <div>
+                  <label>Effective From</label>
+                  <input type="date" value={values.effective_from} onChange={(event) => setValues((current) => ({ ...current, effective_from: event.target.value }))} />
+                </div>
+              </div>
+            </section>
+          )}
+
+          {step === 3 && (
+            <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+              <h3 className="mb-3 font-black text-brand-900">Access</h3>
+              <p className="mb-3 text-xs text-slate-500">
+                Permissions in this system are granted per Role (see Permission Matrix), not per employee. The role selected in Organization
+                determines exactly what this account can do -- shown here for confirmation before you finish.
+              </p>
+              <div className="rounded-xl border border-slate-100 bg-white p-3">
+                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Permissions granted by &quot;{selectedRole?.label ?? "-"}&quot;</p>
+                {rolePermissions.isLoading ? (
+                  <p className="mt-2 text-sm text-slate-500">Loading...</p>
+                ) : !rolePermissions.data?.length ? (
+                  <p className="mt-2 text-sm text-amber-700">This role currently has no permissions assigned.</p>
+                ) : (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {rolePermissions.data.map((permission) => (
+                      <Badge key={permission.id} tone="slate">{permission.code}</Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <label className="mt-4 flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={values.is_active}
+                  onChange={(event) => setValues((current) => ({ ...current, is_active: event.target.checked }))}
+                  className="size-5"
+                />
+                Active account
+              </label>
+            </section>
+          )}
+
+          {step === 4 && (
+            <section className="space-y-3">
+              <h3 className="font-black text-brand-900">Review and Create</h3>
+              <div className="grid gap-3 md:grid-cols-2">
+                <Card className="p-4">
+                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Personal</p>
+                  <dl className="mt-2 space-y-1 text-sm text-slate-700">
+                    <div><dt className="inline text-slate-400">Name: </dt><dd className="inline font-bold">{values.name || "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Email: </dt><dd className="inline font-bold">{values.email || "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Phone: </dt><dd className="inline font-bold">{values.phone || "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Employee Code: </dt><dd className="inline font-bold">{values.employee_code || "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Joining Date: </dt><dd className="inline font-bold">{values.joining_date || "-"}</dd></div>
+                  </dl>
+                </Card>
+                <Card className="p-4">
+                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Organization</p>
+                  <dl className="mt-2 space-y-1 text-sm text-slate-700">
+                    <div><dt className="inline text-slate-400">Role: </dt><dd className="inline font-bold">{selectedRole?.label ?? "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Designation: </dt><dd className="inline font-bold">{selectedDesignation?.label ?? "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Division: </dt><dd className="inline font-bold">{selectedDivision?.label ?? "-"}</dd></div>
+                    <div><dt className="inline text-slate-400">Manager: </dt><dd className="inline font-bold">{selectedManager?.label ?? "None"}</dd></div>
+                  </dl>
+                </Card>
+                <Card className="p-4">
+                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Field Assignment</p>
+                  <dl className="mt-2 space-y-1 text-sm text-slate-700">
+                    <div><dt className="inline text-slate-400">Territory: </dt><dd className="inline font-bold">{selectedTerritory?.label ?? "None"}</dd></div>
+                  </dl>
+                </Card>
+                <Card className="p-4">
+                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Access</p>
+                  <dl className="mt-2 space-y-1 text-sm text-slate-700">
+                    <div><dt className="inline text-slate-400">Status: </dt><dd className="inline font-bold">{values.is_active ? "Active" : "Inactive"}</dd></div>
+                    <div><dt className="inline text-slate-400">Permissions: </dt><dd className="inline font-bold">{rolePermissions.data?.length ?? 0} via role</dd></div>
+                  </dl>
+                </Card>
+              </div>
+            </section>
+          )}
+
+          <div className="sticky bottom-0 -mx-5 flex justify-between gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur">
+            <div>
+              {step > 0 && (
+                <Button type="button" variant="secondary" onClick={() => setStep((current) => current - 1)}>
+                  Back
+                </Button>
+              )}
             </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-            <h3 className="mb-3 font-black text-brand-900">Employment</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label>Designation</label>
-                <select value={values.designation_id} onChange={(event) => setValues((current) => ({ ...current, designation_id: event.target.value }))}>
-                  <option value="">Select designation</option>
-                  {designations.map((designation) => (
-                    <option key={designation.id} value={designation.id}>
-                      {designation.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label>Division</label>
-                <select value={values.division_id} onChange={(event) => setValues((current) => ({ ...current, division_id: event.target.value }))}>
-                  <option value="">Select division</option>
-                  {divisions.map((division) => (
-                    <option key={division.id} value={division.id}>
-                      {division.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label>Work Type</label>
-                <select value={values.work_type} onChange={(event) => setValues((current) => ({ ...current, work_type: event.target.value }))}>
-                  <option value="">Select work type</option>
-                  <option value="on_field">On Field</option>
-                  <option value="office">Office</option>
-                  <option value="hybrid">Hybrid</option>
-                </select>
-              </div>
-              <div>
-                <label>Joining Date</label>
-                <input type="date" value={values.joining_date} onChange={(event) => setValues((current) => ({ ...current, joining_date: event.target.value }))} />
-              </div>
-              <div>
-                <label>Employment Status</label>
-                <select value={values.employment_status} onChange={(event) => setValues((current) => ({ ...current, employment_status: event.target.value }))}>
-                  <option value="">Select status</option>
-                  <option value="active">Active</option>
-                  <option value="inactive">Inactive</option>
-                  <option value="on_hold">On Hold</option>
-                  <option value="resigned">Resigned</option>
-                </select>
-              </div>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={!stepValid}>
+                {step < STEPS.length - 1 ? "Next" : employee ? "Save Employee" : "Create Employee"}
+              </Button>
             </div>
-          </section>
-
-          <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-            <h3 className="mb-3 font-black text-brand-900">Assignments</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <SearchableSelect
-                label="Manager"
-                renderLabel="Reporting Manager"
-                value={values.manager_id}
-                onChange={(nextValue) => setValues((current) => ({ ...current, manager_id: nextValue }))}
-                options={managers}
-                placeholder="No manager"
-                disabled={!canAssignManager}
-              />
-              <SearchableSelect
-                label="Territory"
-                renderLabel="Primary Territory"
-                value={values.territory_id}
-                onChange={(nextValue) => setValues((current) => ({ ...current, territory_id: nextValue }))}
-                options={territories}
-                placeholder="No territory"
-                disabled={!canAssignTerritory}
-              />
-              <div>
-                <label>Effective From</label>
-                <input type="date" value={values.effective_from} onChange={(event) => setValues((current) => ({ ...current, effective_from: event.target.value }))} />
-              </div>
-            </div>
-          </section>
-
-          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold text-slate-700">
-            <input
-              type="checkbox"
-              checked={values.is_active}
-              onChange={(event) => setValues((current) => ({ ...current, is_active: event.target.checked }))}
-              className="size-5"
-            />
-            Active account
-          </label>
-
-          <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button>{employee ? "Save Employee" : "Create Employee"}</Button>
           </div>
         </form>
       </aside>

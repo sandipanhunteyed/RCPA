@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
+import { fetchCurrentProductPrice } from "@/lib/productPriceApi";
 import { productRowApi } from "@/lib/retailerVisitApi";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
 import type { RetailerVisitDetail, RetailerVisitProduct } from "@/types/retailerVisit";
@@ -79,10 +80,29 @@ export function ProductObservationSection({
   const { create, update, remove } = useChildRowMutations<RetailerVisitProduct>(visit.id, productRowApi);
   const fields = useMemo(() => effectiveFields(section).filter((field) => field.field_key !== "product_id"), [section]);
   const [selected, setSelected] = useState("");
+  const [resolvingPrice, setResolvingPrice] = useState(false);
 
   const usedProductIds = new Set(visit.products.map((row) => row.product_id));
   const availableToAdd = activeProducts.filter((product) => !usedProductIds.has(product.product_id));
   const nameFor = (productId: string) => activeProducts.find((product) => product.product_id === productId)?.product_name ?? "Product";
+
+  async function handleAddProduct() {
+    if (!selected) return;
+    const productId = selected;
+    setSelected("");
+    let payload: Record<string, unknown> = { product_id: productId };
+    setResolvingPrice(true);
+    try {
+      const price = await fetchCurrentProductPrice(productId);
+      if (price) payload = { ...payload, mrp: price.mrp, ptr: price.ptr, pts: price.pts, product_price_id: price.id };
+    } catch {
+      // No active price configured for this product yet -- add the row with blank pricing,
+      // still fully editable by the MR, same as before pricing existed.
+    } finally {
+      setResolvingPrice(false);
+    }
+    create.mutate(payload);
+  }
 
   return (
     <div className="space-y-3">
@@ -108,17 +128,8 @@ export function ProductObservationSection({
               </option>
             ))}
           </select>
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={!selected || create.isPending}
-            onClick={() => {
-              if (!selected) return;
-              create.mutate({ product_id: selected });
-              setSelected("");
-            }}
-          >
-            <Plus size={15} /> Add Product
+          <Button type="button" variant="secondary" disabled={!selected || create.isPending || resolvingPrice} onClick={handleAddProduct}>
+            <Plus size={15} /> {resolvingPrice ? "Resolving price..." : "Add Product"}
           </Button>
         </div>
       )}

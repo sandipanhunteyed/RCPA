@@ -2,7 +2,9 @@ from app.models.attendance import Attendance, AttendanceStatus
 from app.models.audit import AuditLog
 from app.models.beat import Beat
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
+from app.models.leave import Holiday, LeaveRequest, LeaveRequestStatus, LeaveType
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
+from app.models.product_price import ProductPrice
 from app.models.master_request import (
     MasterRequest,
     MasterRequestComment,
@@ -51,7 +53,11 @@ __all__ = [
     "DoctorPracticeSchedule",
     "EmployeeManagerAssignment",
     "EmployeeTerritoryAssignment",
+    "Holiday",
     "Hospital",
+    "LeaveRequest",
+    "LeaveRequestStatus",
+    "LeaveType",
     "MasterRequest",
     "MasterRequestComment",
     "MasterRequestLink",
@@ -71,6 +77,7 @@ __all__ = [
     "Permission",
     "PracticeLocationType",
     "Product",
+    "ProductPrice",
     "RefreshSession",
     "Region",
     "Retailer",

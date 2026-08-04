@@ -190,6 +190,7 @@ function UsersPageContent() {
   );
 
   const openTab = (nextTab: TabKey) => {
+    if (tab === "matrix" && nextTab !== "matrix" && matrixDirty && !window.confirm("You have unsaved permission changes. Leave this tab and discard them?")) return;
     setTab(nextTab);
     replaceParams({ tab: nextTab });
   };
@@ -242,9 +243,11 @@ function UsersPageContent() {
     return items.reduce<Record<string, number>>((acc, user) => ({ ...acc, [user.role_id]: (acc[user.role_id] ?? 0) + 1 }), {});
   }, [usersForAudit.data?.items]);
   const [matrixCodes, setMatrixCodes] = useState<Set<string>>(new Set());
+  const matrixSavedCodes = useMemo(() => new Set((rolePermissions.data ?? []).map((permission) => permission.code)), [rolePermissions.data]);
   useEffect(() => {
-    setMatrixCodes(new Set((rolePermissions.data ?? []).map((permission) => permission.code)));
-  }, [rolePermissions.data]);
+    setMatrixCodes(new Set(matrixSavedCodes));
+  }, [matrixSavedCodes]);
+  const matrixDirty = matrixCodes.size !== matrixSavedCodes.size || Array.from(matrixCodes).some((code) => !matrixSavedCodes.has(code));
 
   const saveRole = useMutation({
     mutationFn: (values: Partial<LegacyRoleRecord>) =>
@@ -404,9 +407,13 @@ function UsersPageContent() {
         <PermissionMatrix
           roles={roleItems.map((role) => ({ id: role.id, name: role.name, description: role.description || humanPermission(role.code) }))}
           selectedRoleId={selectedRoleId}
-          onSelectRole={setSelectedRoleId}
+          onSelectRole={(roleId) => {
+            if (matrixDirty && !window.confirm("You have unsaved permission changes. Switch roles and discard them?")) return;
+            setSelectedRoleId(roleId);
+          }}
           allPermissions={permissions.data ?? []}
           selectedCodes={matrixCodes}
+          savedCodes={matrixSavedCodes}
           onChange={setMatrixCodes}
           onSave={() => saveRolePermissions.mutate(Array.from(matrixCodes))}
           saving={saveRolePermissions.isPending}

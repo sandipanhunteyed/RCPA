@@ -25,10 +25,10 @@ const STEPS: StepperStep[] = [
   { key: "products", label: "Products" },
   { key: "competitors", label: "Competitors" },
   { key: "doctors", label: "Doctors" },
-  { key: "prescription", label: "Prescription" },
+  { key: "prescription", label: "Prescriptions" },
   { key: "outcome", label: "Outcome" },
   { key: "rules", label: "Rules" },
-  { key: "preview", label: "Preview" },
+  { key: "preview", label: "Preview and Publish" },
 ];
 
 export default function VisitTemplatesAdminPage() {
@@ -85,8 +85,8 @@ export default function VisitTemplatesAdminPage() {
           purpose="Configures the complete Retailer Visit form and its behavior -- which sections and fields field staff see, GPS strictness, what's required before submission, who can do what, and which notifications fire."
           workflow={[
             "Pick or create the template on the left",
-            "Walk the steps in order: Details, Sections, Products, Competitors, Doctors, Prescription, Outcome, Rules",
-            "Finish on Preview to check it looks right on Desktop and Mobile before field staff see it",
+            "Walk the steps in order: Details, Sections, Products, Competitors, Doctors, Prescriptions, Outcome, Rules",
+            "Finish on Preview and Publish to check it looks right on Desktop and Mobile before field staff see it",
           ]}
           nextStep="Changes save per step and take effect immediately for new and in-progress visits."
         />

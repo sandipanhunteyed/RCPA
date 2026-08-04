@@ -181,7 +181,7 @@ function MastersPageContent() {
 
   return (
     <AppShell>
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace.</p></div>
         <div className="flex flex-wrap gap-2">
           <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
@@ -189,8 +189,8 @@ function MastersPageContent() {
           <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
         </div>
       </div>
-      <Card className="mb-5 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => selectMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
-      <div className="mb-4 grid gap-3 md:grid-cols-3"><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-1 text-xl font-black text-brand-900">{LABELS[master]}</p></Card><Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-1 text-xl font-black text-brand-900">{totalRecords}</p></Card><Card className="flex items-center justify-between p-4"><div><p className="text-xs font-black uppercase text-slate-400">Duplicate identity</p><p className="mt-1 text-sm font-bold text-emerald-700">{config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection"}</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
+      <Card className="mb-6 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => selectMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
+      <div className="mb-6 grid gap-4 md:grid-cols-3"><Card className="p-5"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-2 text-xl font-black text-brand-900">{LABELS[master]}</p></Card><Card className="p-5"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-2 text-xl font-black text-brand-900">{totalRecords}</p></Card><Card className="flex items-center justify-between p-5"><div><p className="text-xs font-black uppercase text-slate-400">Duplicate identity</p><p className="mt-2 text-sm font-bold text-emerald-700">{config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection"}</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
       <MasterDataTable
         masterKey={master}
         title={`${LABELS[master]} Master`}

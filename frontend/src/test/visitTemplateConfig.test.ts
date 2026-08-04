@@ -120,6 +120,7 @@ function visit(overrides: Partial<RetailerVisitDetail>): RetailerVisitDetail {
     territory_name: null,
     beat_name: null,
     mr_name: null,
+    order_id: null,
     order_reference: null,
     order_status: null,
     created_at: "",

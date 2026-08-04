@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PhoneActions } from "@/components/ui/PhoneActions";
+import { LegacyBadge } from "@/components/shared/LegacyBadge";
 import { api, downloadSurveyEntriesAdminExport, pageUrl } from "@/lib/api";
 import { normalizeApiList } from "@/lib/apiListNormalizer";
 import type { MasterRecord, Page } from "@/types/master";
@@ -178,6 +179,7 @@ export default function SurveyEntriesPage() {
     <AppShell>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
+          <div className="mb-1"><LegacyBadge /></div>
           <h2 className="text-2xl font-black tracking-tight text-brand-900">Survey Entries</h2>
           <p className="muted-copy">Browse draft, submitted, and archived RCPA records with business-ready context and detail views.</p>
         </div>

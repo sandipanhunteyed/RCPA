@@ -97,6 +97,10 @@ class RetailerVisit(UUIDMixin, TimestampMixin, Base):
         return self.beat.name if self.beat else None
 
     @property
+    def order_id(self) -> uuid.UUID | None:
+        return self.order.id if self.order else None
+
+    @property
     def order_reference(self) -> str | None:
         return self.order.order_reference if self.order else None
 
@@ -123,6 +127,7 @@ class RetailerVisitProduct(UUIDMixin, TimestampMixin, Base):
 
     retailer_visit_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("retailer_visits.id", ondelete="CASCADE"), index=True)
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="RESTRICT"), index=True)
+    product_price_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("product_prices.id", ondelete="SET NULL"), index=True)
     stock_available: Mapped[bool | None] = mapped_column(Boolean)
     current_stock_qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     monthly_sale_qty: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))

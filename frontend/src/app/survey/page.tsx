@@ -12,6 +12,7 @@ import { ProductTabs } from "@/components/survey/ProductTabs";
 import { SurveyEntryCard } from "@/components/survey/SurveyEntryCard";
 import { SurveyProgressCard } from "@/components/survey/SurveyProgressCard";
 import { StickySurveyActions } from "@/components/survey/StickySurveyActions";
+import { LegacyBadge } from "@/components/shared/LegacyBadge";
 import { api, downloadExport, getToken, pageUrl } from "@/lib/api";
 import { normalizeApiList } from "@/lib/apiListNormalizer";
 import type { Page, Product } from "@/types/master";
@@ -188,7 +189,10 @@ export default function SurveyPage() {
     <AppShell>
       <div className="mb-3 flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="min-w-0">
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-black text-brand-700"><ShieldCheck size={12} /> Field workflow</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-2.5 py-1 text-[11px] font-black text-brand-700"><ShieldCheck size={12} /> Field workflow</div>
+            <LegacyBadge />
+          </div>
           <h2 className="mt-1 text-lg font-black tracking-tight text-brand-900 sm:text-xl">Medical RCPA Survey</h2>
           <p className="text-sm text-slate-500">Retailer, competitor, doctor and hospital capture with Excel-compatible import/export.</p>
         </div>

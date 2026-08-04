@@ -19,6 +19,7 @@ describe("PermissionMatrix", () => {
         selectedRoleId="role-1"
         onSelectRole={() => {}}
         allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
         selectedCodes={new Set(["retailers.view"])}
         onChange={() => {}}
         onSave={() => {}}
@@ -39,6 +40,7 @@ describe("PermissionMatrix", () => {
         selectedRoleId="role-1"
         onSelectRole={() => {}}
         allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
         selectedCodes={new Set()}
         onChange={onChange}
         onSave={() => {}}
@@ -47,8 +49,7 @@ describe("PermissionMatrix", () => {
       />,
     );
 
-    const checkboxes = screen.getAllByRole("checkbox");
-    await userEvent.click(checkboxes[0]);
+    await userEvent.click(screen.getByRole("checkbox", { name: "Toggle retailers.view" }));
 
     expect(onChange).toHaveBeenCalledWith(expect.any(Set));
     const passedSet = onChange.mock.calls[0][0] as Set<string>;
@@ -70,6 +71,7 @@ describe("PermissionMatrix", () => {
         selectedRoleId="role-1"
         onSelectRole={() => {}}
         allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
         selectedCodes={new Set(["retailers.view"])}
         onChange={() => {}}
         onSave={onSave}
@@ -89,6 +91,7 @@ describe("PermissionMatrix", () => {
         selectedRoleId={undefined}
         onSelectRole={() => {}}
         allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
         selectedCodes={new Set()}
         onChange={() => {}}
         onSave={() => {}}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation } from "@tanstack/react-query";
 import { useForm } from "react-hook-form";
+import { AlertTriangle } from "lucide-react";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -47,14 +48,27 @@ export function CreateVisitForm() {
     defaultValues: { visit_date: today(), territory_id: "", beat_id: "", retailer_id: "", mr_user_id: "", visit_purpose: "", contact_person: "", remarks: "" },
   });
 
-  const territoryId = form.watch("territory_id");
-  const beatId = form.watch("beat_id");
+  const retailerId = form.watch("retailer_id");
 
-  const filteredBeats = useMemo(() => (beats.data ?? []).filter((beat) => !territoryId || beat.territory_id === territoryId), [beats.data, territoryId]);
-  const filteredRetailers = useMemo(
-    () => (retailers.data ?? []).filter((retailer) => (!territoryId || retailer.territory_id === territoryId) && (!beatId || retailer.beat_id === beatId)),
-    [retailers.data, territoryId, beatId]
+  const selectedRetailer = useMemo(() => (retailers.data ?? []).find((retailer) => retailer.id === retailerId), [retailers.data, retailerId]);
+  const retailerTerritory = useMemo(
+    () => (territories.data ?? []).find((territory) => territory.id === (selectedRetailer?.territory_id as string | undefined)),
+    [territories.data, selectedRetailer]
   );
+  const retailerBeat = useMemo(
+    () => (beats.data ?? []).find((beat) => beat.id === (selectedRetailer?.beat_id as string | undefined)),
+    [beats.data, selectedRetailer]
+  );
+  const retailerMissingTerritory = Boolean(selectedRetailer) && !selectedRetailer?.territory_id;
+  const retailerMissingBeat = Boolean(selectedRetailer) && !selectedRetailer?.beat_id;
+
+  // Territory and Beat are derived from the selected Retailer, not chosen independently --
+  // keeps them from ever drifting apart from the retailer's own master-data assignment.
+  useEffect(() => {
+    form.setValue("territory_id", (selectedRetailer?.territory_id as string | undefined) ?? "");
+    form.setValue("beat_id", (selectedRetailer?.beat_id as string | undefined) ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedRetailer]);
 
   const createMutation = useMutation({
     mutationFn: createRetailerVisit,
@@ -102,69 +116,59 @@ export function CreateVisitForm() {
             </label>
           )}
 
-          <label className="block text-sm" htmlFor="territory_id">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Territory</span>
-            <select
-              id="territory_id"
-              {...form.register("territory_id", {
-                onChange: () => {
-                  form.setValue("beat_id", "");
-                  form.setValue("retailer_id", "");
-                },
-              })}
-            >
-              <option value="">Select territory...</option>
-              {territories.data?.map((territory) => (
-                <option key={territory.id} value={territory.id}>
-                  {territory.name}
-                </option>
-              ))}
-            </select>
-            {form.formState.errors.territory_id && <p className="mt-1 text-xs text-rose-600">{form.formState.errors.territory_id.message}</p>}
-          </label>
-
-          <label className="block text-sm" htmlFor="beat_id">
-            <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Beat</span>
-            <select id="beat_id" {...form.register("beat_id", { onChange: () => form.setValue("retailer_id", "") })} disabled={!territoryId}>
-              <option value="">{territoryId ? "All beats" : "Select a territory first"}</option>
-              {filteredBeats.map((beat) => (
-                <option key={beat.id} value={beat.id}>
-                  {beat.name}
-                </option>
-              ))}
-            </select>
-            {territoryId && !filteredBeats.length && (
-              <p className="mt-1 text-xs text-slate-400">
-                No Beats configured for this Territory. Beat is optional, so you can continue without one, or{" "}
-                <Link href="/master-requests" className="font-bold text-brand-700 underline">
-                  request a new Beat
-                </Link>
-                .
-              </p>
-            )}
-          </label>
-
           <label className="block text-sm sm:col-span-2" htmlFor="retailer_id">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Retailer</span>
-            <select id="retailer_id" {...form.register("retailer_id")} disabled={!territoryId}>
-              <option value="">{territoryId ? "Select retailer..." : "Select a territory first"}</option>
-              {filteredRetailers.map((retailer) => (
+            <select id="retailer_id" {...form.register("retailer_id")}>
+              <option value="">Select retailer...</option>
+              {(retailers.data ?? []).map((retailer) => (
                 <option key={retailer.id} value={retailer.id}>
                   {retailer.name}
                 </option>
               ))}
             </select>
             {form.formState.errors.retailer_id && <p className="mt-1 text-xs text-rose-600">{form.formState.errors.retailer_id.message}</p>}
-            {territoryId && !filteredRetailers.length && (
-              <p className="mt-1 text-xs text-slate-400">
-                No retailers found for this territory/beat. Ask an administrator to configure retailers, or{" "}
-                <Link href="/master-requests" className="font-bold text-brand-700 underline">
-                  request a new Retailer
-                </Link>
-                .
-              </p>
-            )}
+            <p className="mt-1 text-xs text-slate-400">
+              Territory and Beat are filled in automatically from the retailer's own master data.{" "}
+              <Link href="/master-requests" className="font-bold text-brand-700 underline">
+                Don't see a retailer?
+              </Link>
+            </p>
           </label>
+
+          {selectedRetailer && (
+            <>
+              <div className="block text-sm">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Territory</span>
+                <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-700">
+                  {retailerTerritory?.name ?? retailerTerritory?.area ?? "Not assigned"}
+                </p>
+                {retailerMissingTerritory && (
+                  <p className="mt-1 flex items-start gap-1.5 text-xs font-semibold text-rose-600">
+                    <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    This retailer has no Territory assigned, so a visit cannot be created yet.{" "}
+                    <Link href="/master-requests" className="underline">
+                      Request a correction
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
+              <div className="block text-sm">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Beat</span>
+                <p className="mt-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-700">{retailerBeat?.name ?? "Not assigned"}</p>
+                {retailerMissingBeat && (
+                  <p className="mt-1 flex items-start gap-1.5 text-xs text-amber-600">
+                    <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                    This retailer has no Beat assigned.{" "}
+                    <Link href="/master-requests" className="underline">
+                      Request a correction
+                    </Link>
+                    .
+                  </p>
+                )}
+              </div>
+            </>
+          )}
 
           <label className="block text-sm" htmlFor="visit_purpose">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Visit Purpose</span>
@@ -183,7 +187,7 @@ export function CreateVisitForm() {
         </div>
 
         <div className="flex justify-end gap-2 pt-2">
-          <Button type="submit" disabled={createMutation.isPending}>
+          <Button type="submit" disabled={createMutation.isPending || retailerMissingTerritory}>
             {createMutation.isPending ? "Creating..." : "Create Visit & Continue"}
           </Button>
         </div>

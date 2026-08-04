@@ -39,9 +39,9 @@ function formatTime(value: string | null) {
 
 function StatCard({ label, value, tone }: { label: string; value: number; tone?: "warning" | "danger" }) {
   return (
-    <Card className="p-4">
+    <Card className="p-5">
       <p className="text-xs font-black uppercase tracking-wide text-slate-400">{label}</p>
-      <p className={`mt-1 text-2xl font-black ${tone === "warning" ? "text-amber-600" : tone === "danger" ? "text-rose-600" : "text-brand-900"}`}>{value}</p>
+      <p className={`mt-2 text-2xl font-black ${tone === "warning" ? "text-amber-600" : tone === "danger" ? "text-rose-600" : "text-brand-900"}`}>{value}</p>
     </Card>
   );
 }
@@ -83,7 +83,7 @@ export default function AdminAttendancePage() {
 
   return (
     <AppShell>
-      <div className="space-y-5">
+      <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Operations</p>
@@ -106,7 +106,7 @@ export default function AdminAttendancePage() {
           <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         </label>
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <StatCard label="Present" value={summary.data?.present ?? 0} />
           <StatCard label="Half Day" value={summary.data?.half_day ?? 0} tone="warning" />
           <StatCard label="On Leave" value={summary.data?.on_leave ?? 0} />
@@ -114,8 +114,8 @@ export default function AdminAttendancePage() {
           <StatCard label="Late Arrivals" value={summary.data?.late ?? 0} tone="warning" />
         </div>
 
-        <Card className="p-4">
-          <div className="grid gap-3 md:grid-cols-3">
+        <Card className="p-5">
+          <div className="grid gap-4 md:grid-cols-3">
             <label className="block text-sm">
               <span className="text-xs text-slate-500">Territory</span>
               <select value={territoryId} onChange={(event) => setTerritoryId(event.target.value)}>

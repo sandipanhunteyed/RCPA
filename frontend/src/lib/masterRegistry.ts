@@ -14,7 +14,9 @@ export type MasterKey =
   | "designations"
   | "zones"
   | "regions"
-  | "roles";
+  | "roles"
+  | "leave_types"
+  | "holidays";
 
 export type RelationSource =
   | "products"
@@ -315,6 +317,34 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
   zones: simpleMaster("Zones", "Zone", "/zones"),
   regions: simpleMaster("Regions", "Region", "/regions"),
   roles: simpleMaster("Roles", "Role", "/roles"),
+  leave_types: {
+    key: "leave_types",
+    label: "Leave Types",
+    singularLabel: "Leave Type",
+    endpoint: "/leave-types",
+    primaryField: "name",
+    codeField: "code",
+    searchableFields: ["name", "code"],
+    duplicateIdentityRules: ["Normalized name per company"],
+    formFields: [
+      { name: "name", label: "Leave Type Name", section: "Leave Type", required: true, placeholder: "e.g. Casual Leave" },
+      { name: "code", label: "Code", section: "Leave Type", placeholder: "e.g. CL" },
+      { name: "annual_quota_days", label: "Annual Quota (days)", section: "Leave Type", type: "number", inputMode: "numeric" },
+    ],
+  },
+  holidays: {
+    key: "holidays",
+    label: "Holidays",
+    singularLabel: "Holiday",
+    endpoint: "/holidays",
+    primaryField: "name",
+    searchableFields: ["name"],
+    duplicateIdentityRules: ["Name plus date per company"],
+    formFields: [
+      { name: "name", label: "Holiday Name", section: "Holiday", required: true, placeholder: "e.g. Independence Day" },
+      { name: "holiday_date", label: "Date", section: "Holiday", type: "date", required: true, placeholder: "YYYY-MM-DD" },
+    ],
+  },
 };
 
 export const MASTER_KEYS = Object.keys(MASTER_REGISTRY) as MasterKey[];

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { TemplateBuilder } from "@/components/templates/TemplateBuilder";
+import { LegacyBadge } from "@/components/shared/LegacyBadge";
 import { api, pageUrl } from "@/lib/api";
 import { normalizeApiList } from "@/lib/apiListNormalizer";
 import type { Page, Product } from "@/types/master";
@@ -202,7 +203,10 @@ export default function TemplatesPage() {
     <AppShell>
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><Layers3 size={14} /> Form builder</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><Layers3 size={14} /> Form builder</div>
+            <LegacyBadge />
+          </div>
           <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Survey Template Builder</h2>
           <p className="muted-copy">Configure section-wise RCPA forms that match the live web survey experience.</p>
         </div>

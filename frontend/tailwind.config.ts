@@ -14,7 +14,8 @@ const config: Config = {
         }
       },
       boxShadow: {
-        soft: "0 12px 35px rgba(15, 61, 54, 0.08)"
+        soft: "0 12px 35px rgba(15, 61, 54, 0.08)",
+        glow: "0 0 0 3px rgba(24, 166, 135, 0.12), 0 12px 28px rgba(15, 61, 54, 0.16)"
       }
     }
   },

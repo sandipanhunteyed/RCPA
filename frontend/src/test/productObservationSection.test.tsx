@@ -15,6 +15,10 @@ vi.mock("@/lib/retailerVisitApi", () => ({
   },
 }));
 
+vi.mock("@/lib/productPriceApi", () => ({
+  fetchCurrentProductPrice: vi.fn().mockResolvedValue(null),
+}));
+
 describe("ProductObservationSection", () => {
   it("lets the user add a product row from the active product list", async () => {
     const visit = makeVisit({ products: [] });
@@ -39,6 +43,7 @@ describe("ProductObservationSection", () => {
           id: "row-1",
           retailer_visit_id: "visit-1",
           product_id: "product-1",
+          product_price_id: null,
           stock_available: null,
           current_stock_qty: null,
           monthly_sale_qty: null,

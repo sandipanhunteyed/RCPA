@@ -22,6 +22,13 @@ function shortId(row: MasterRecord) {
   return `ID ${row.id.slice(0, 8)}`;
 }
 
+function currency(value: unknown) {
+  if (value === null || value === undefined || value === "") return "Not priced";
+  const numeric = Number(value);
+  if (Number.isNaN(numeric)) return "Not priced";
+  return `₹${numeric.toFixed(2)}`;
+}
+
 function lookupName(lookups: LookupMaps | undefined, key: MasterKey, id: unknown, fallback?: unknown) {
   const found = id ? lookups?.[key]?.[String(id)] : undefined;
   return text(found?.name ?? fallback);
@@ -58,7 +65,9 @@ export const MASTER_TABLE_REGISTRY: Record<MasterKey, MasterColumn[]> = {
   products: [
     { key: "product", heading: "Product", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.sku || row.code, shortId(row)) },
     { key: "product_code", heading: "Product Code", type: "text", getValue: (row) => text(row.sku || row.code) },
-    { key: "company", heading: "Company", type: "text", getValue: (row) => text(row.company_name || row.company, "Not assigned") },
+    { key: "current_mrp", heading: "Current MRP", type: "text", getValue: (row) => currency(row.current_mrp) },
+    { key: "current_ptr", heading: "Current PTR", type: "text", getValue: (row) => currency(row.current_ptr) },
+    { key: "current_pts", heading: "Current PTS", type: "text", getValue: (row) => currency(row.current_pts) },
     { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
     { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
   ],
@@ -186,6 +195,20 @@ export const MASTER_TABLE_REGISTRY: Record<MasterKey, MasterColumn[]> = {
     { key: "role", heading: "Role", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.code, shortId(row)) },
     { key: "code", heading: "Code", type: "text", getValue: (row) => text(row.code) },
     { key: "description", heading: "Description", type: "text", getValue: (row) => text(row.description) },
+    { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
+    { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
+  ],
+  leave_types: [
+    { key: "leave_type", heading: "Leave Type", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.code, shortId(row)) },
+    { key: "quota", heading: "Annual Quota (days)", type: "text", getValue: (row) => text(row.annual_quota_days) },
+    { key: "paid", heading: "Paid", type: "text", getValue: (row) => (row.is_paid ? "Paid" : "Unpaid") },
+    { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
+    { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
+  ],
+  holidays: [
+    { key: "holiday", heading: "Holiday", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.holiday_date, shortId(row)) },
+    { key: "date", heading: "Date", type: "text", getValue: (row) => text(row.holiday_date) },
+    { key: "optional", heading: "Type", type: "text", getValue: (row) => (row.is_optional ? "Restricted" : "Mandatory") },
     { key: "status", heading: "Status", type: "status", required: true, getValue: (row) => (row.is_active ? "Active" : "Inactive") },
     { key: "updated", heading: "Updated", type: "updated", required: true, getValue: (row) => text(row.updated_at) },
   ],

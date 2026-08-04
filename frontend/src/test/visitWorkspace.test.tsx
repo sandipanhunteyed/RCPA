@@ -84,6 +84,7 @@ function visitWithOneRowPerSection() {
         id: "row-product",
         retailer_visit_id: "visit-1",
         product_id: "product-1",
+        product_price_id: null,
         stock_available: true,
         current_stock_qty: null,
         monthly_sale_qty: null,

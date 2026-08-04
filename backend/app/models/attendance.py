@@ -46,6 +46,7 @@ class Attendance(UUIDMixin, TimestampMixin, Base):
     is_late: Mapped[bool] = mapped_column(Boolean, default=False)
     remarks: Mapped[str | None] = mapped_column(Text)
     marked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    leave_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leave_requests.id", ondelete="SET NULL"), index=True)
 
     # Read-only display relationships -- resolved server-side so the admin attendance list
     # always shows the right employee name regardless of how many users the company has (a

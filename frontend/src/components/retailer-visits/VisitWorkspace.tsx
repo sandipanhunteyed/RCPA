@@ -64,6 +64,7 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
   const [auditOpen, setAuditOpen] = useState(false);
   const [submitDialogOpen, setSubmitDialogOpen] = useState(false);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
+  const [submitResult, setSubmitResult] = useState<RetailerVisitDetail | null>(null);
 
   const visitQuery = useQuery({ queryKey: ["retailer-visit", visitId], queryFn: () => fetchRetailerVisit(visitId) });
   const templateQuery = useQuery({ queryKey: ["default-visit-template"], queryFn: fetchDefaultVisitTemplate });
@@ -104,6 +105,7 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
     onSuccess: (updated) => {
       handleVisitUpdated(updated);
       setSubmitDialogOpen(false);
+      setSubmitResult(updated);
       toast({ title: "Visit submitted", tone: "success" });
     },
     onError: (error) => toast({ title: "Could not submit visit", description: error instanceof Error ? error.message : "Please resolve the issues and try again.", tone: "error" }),
@@ -336,6 +338,34 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
       <SubmitVisitDialog open={submitDialogOpen} requirements={requirements} submitting={submitMutation.isPending} onCancel={() => setSubmitDialogOpen(false)} onConfirm={() => submitMutation.mutate()} />
       <CancelVisitDialog open={cancelDialogOpen} submitting={cancelMutation.isPending} onCancel={() => setCancelDialogOpen(false)} onConfirm={(reason) => cancelMutation.mutate(reason)} />
       <VisitAuditDrawer visitId={visitId} open={auditOpen} onClose={() => setAuditOpen(false)} />
+
+      {submitResult && (
+        <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
+          <Card className="w-full max-w-md p-6 text-center">
+            <div className={`mx-auto grid size-12 place-items-center rounded-full ${submitResult.order_reference ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+              {submitResult.order_reference ? <ShoppingCart size={22} /> : <Send size={22} />}
+            </div>
+            <h2 className="mt-4 text-lg font-black text-brand-900">
+              {submitResult.order_reference ? "Order Created Successfully" : "Visit Submitted"}
+            </h2>
+            <p className="mt-2 text-sm text-slate-500">
+              {submitResult.order_reference
+                ? `Order ${submitResult.order_reference} was created from this visit's product lines.`
+                : "This visit was submitted without an order -- no product line had a retailer order quantity greater than zero."}
+            </p>
+            <div className="mt-5 flex justify-center gap-2">
+              <Button type="button" variant="secondary" onClick={() => setSubmitResult(null)}>
+                Return to Visit
+              </Button>
+              {submitResult.order_reference && submitResult.order_id && (
+                <Link href={`/orders/${submitResult.order_id}`}>
+                  <Button type="button">View Order</Button>
+                </Link>
+              )}
+            </div>
+          </Card>
+        </div>
+      )}
     </AppShell>
   );
 }

@@ -133,7 +133,7 @@ export default function RetailerVisitsPage() {
 
   return (
     <AppShell>
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
             <MapPin size={14} /> Field workflow
@@ -163,12 +163,12 @@ export default function RetailerVisitsPage() {
         nextStep={draftToContinue ? `Continue your draft visit ${draftToContinue.visit_reference}, or create a new one.` : "Create Visit to start your next Retailer Visit."}
       />
 
-      <div className="my-4">
+      <div className="my-5">
         <VisitsDashboardSummary user={user} />
       </div>
 
       <Card className="overflow-hidden">
-        <div className="grid gap-3 border-b border-slate-100 p-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 border-b border-slate-100 p-5 md:grid-cols-2 xl:grid-cols-4">
           <label className="relative normal-case tracking-normal" htmlFor="visit-search">
             <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
             <input

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
-import { LoaderCircle, MapPin, TriangleAlert, X } from "lucide-react";
+import { LoaderCircle, MapPin, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneActions } from "@/components/ui/PhoneActions";
+import { SlideOverDrawer } from "@/components/shared/SlideOverDrawer";
 import { api } from "@/lib/api";
 import { normalizeApiList } from "@/lib/apiListNormalizer";
 import { getMasterConfig, type MasterFormField, type MasterKey, type RelationSource } from "@/lib/masterRegistry";
@@ -209,21 +210,23 @@ export function MasterEditDrawer({
     return () => window.clearTimeout(timer);
   }, [master, open, values.pincode]);
 
-  if (!open) return null;
-
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-sm">
-      <aside className="ml-auto h-full w-full max-w-3xl overflow-y-auto bg-white shadow-soft">
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
-          <div>
-            <h2 className="text-xl font-black text-brand-900">{record ? "Edit" : "Add"} {config.singularLabel}</h2>
-            <p className="muted-copy">Maintain connected, searchable master data for field workflows.</p>
-          </div>
-          <Button variant="ghost" onClick={onClose}><X size={18} /></Button>
+    <SlideOverDrawer
+      open={open}
+      title={`${record ? "Edit" : "Add"} ${config.singularLabel}`}
+      description="Maintain connected, searchable master data for field workflows."
+      onClose={onClose}
+      width="lg"
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="master-edit-form">Save Master</Button>
         </div>
-
+      }
+    >
         <form
-          className="space-y-5 p-5"
+          id="master-edit-form"
+          className="space-y-5"
           onSubmit={(event) => {
             event.preventDefault();
             const payload: Partial<MasterRecord> = { is_active: isActive };
@@ -324,7 +327,7 @@ export function MasterEditDrawer({
                           placeholder={field.placeholder}
                           required={field.required}
                           readOnly={field.type === "readonly"}
-                          className={field.type === "readonly" ? "bg-slate-100 text-slate-600" : undefined}
+                          className={field.type === "readonly" ? "bg-slate-100 text-slate-600 dark:bg-surface-muted dark:text-ink-muted" : undefined}
                         />
                       )}
                       {field.helperText ? <p className="mt-1 text-xs text-slate-500">{field.helperText}</p> : null}
@@ -342,7 +345,7 @@ export function MasterEditDrawer({
               </div>
 
               {master === "territories" ? (
-                <div className="mt-4 space-y-3 rounded-2xl border border-dashed border-slate-200 bg-white/80 p-4">
+                <div className="mt-4 space-y-3 rounded-2xl border border-dashed border-slate-200 bg-white/80 p-4 dark:bg-surface/80">
                   <div className="flex items-center gap-2 text-sm font-bold text-brand-900"><MapPin size={16} /> Pincode lookup {isLookingUp ? <LoaderCircle size={15} className="animate-spin text-slate-500" /> : null}</div>
                   <p className="text-xs font-semibold text-slate-500">Enter a 6-digit Indian pincode to auto-fill area, city, district and state. Zone and Region should be selected from their own masters.</p>
                   {lookupOptions.length > 1 ? (
@@ -392,10 +395,8 @@ export function MasterEditDrawer({
             </section>
           ) : null}
 
-          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal text-slate-700"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} className="size-5" /> Active record</label>
-          <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur"><Button type="button" variant="secondary" onClick={onClose}>Cancel</Button><Button>Save Master</Button></div>
+          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal text-slate-700 dark:border-line dark:bg-surface dark:text-ink-secondary"><input type="checkbox" checked={isActive} onChange={(event) => setIsActive(event.target.checked)} className="size-5" /> Active record</label>
         </form>
-      </aside>
-    </div>
+    </SlideOverDrawer>
   );
 }

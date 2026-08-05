@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   LayoutTemplate,
   ListChecks,
+  LocateFixed,
   MapPin,
   MapPinned,
   ShieldCheck,
@@ -57,6 +58,7 @@ const ADMIN_ROLES = ["admin", "super_admin"];
 export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Dashboard" },
 
+  { href: "/nearby", label: "Nearby", icon: LocateFixed, group: "Field Operations", permission: "nearby.view" },
   { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Field Operations" },
   { href: "/admin/retailer-visit-entries", label: "Retailer Visit Entries", icon: ClipboardList, group: "Field Operations", roles: WORKFORCE_ROLES },
   { href: "/attendance", label: "My Attendance", icon: Clock, group: "Field Operations" },
@@ -86,6 +88,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/setup-wizard", label: "Setup Wizard", icon: CheckSquare, group: "Configuration", roles: ADMIN_ROLES },
   { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration", roles: ADMIN_ROLES },
   { href: "/admin/company", label: "Company Settings", icon: Building2, group: "Configuration", roles: ADMIN_ROLES },
+  { href: "/admin/location-intelligence", label: "Location Intelligence", icon: LocateFixed, group: "Configuration", roles: ADMIN_ROLES, permission: "location_intelligence.manage" },
 
   { href: "/reports", label: "Reports Centre", icon: BarChart3, group: "Reports", permission: "reports.view" },
 

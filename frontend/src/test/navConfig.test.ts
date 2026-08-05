@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isNavItemActive, isRoleAllowed, parseNavHref } from "@/components/layout/navConfig";
+import { isNavItemActive, isRoleAllowed, NAV_ITEMS, parseNavHref } from "@/components/layout/navConfig";
+import { hasPermission } from "@/lib/permissions";
 
 describe("parseNavHref / isNavItemActive", () => {
   it("splits pathname and query params", () => {
@@ -38,5 +39,19 @@ describe("isRoleAllowed", () => {
 
   it("denies an undefined role when the item is restricted", () => {
     expect(isRoleAllowed(undefined, ["admin"])).toBe(false);
+  });
+});
+
+describe("Nearby nav entry", () => {
+  it("is permission-gated on nearby.view and hidden from a user without it", () => {
+    const nearby = NAV_ITEMS.find((item) => item.href === "/nearby");
+    expect(nearby?.permission).toBe("nearby.view");
+    expect(hasPermission({ id: "u1", company_id: "c1", name: "MR", email: "mr@x.com", role: "field_staff", permissions: [] }, nearby!.permission!)).toBe(false);
+    expect(hasPermission({ id: "u1", company_id: "c1", name: "MR", email: "mr@x.com", role: "field_staff", permissions: ["nearby.view"] }, nearby!.permission!)).toBe(true);
+  });
+
+  it("lives under Field Operations, not a new top-level sidebar group", () => {
+    const nearby = NAV_ITEMS.find((item) => item.href === "/nearby");
+    expect(nearby?.group).toBe("Field Operations");
   });
 });

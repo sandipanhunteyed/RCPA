@@ -5,7 +5,7 @@ import { renderWithClient } from "@/test/testUtils";
 
 vi.mock("@/components/layout/AppShell", () => ({ AppShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
 vi.mock("@/lib/retailerVisitApi", () => ({ createRetailerVisit: vi.fn() }));
 

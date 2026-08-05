@@ -1,5 +1,7 @@
 "use client";
 
+import { Suspense } from "react";
+import { useSearchParams } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
@@ -7,8 +9,10 @@ import { CreateVisitForm } from "@/components/retailer-visits/CreateVisitForm";
 import { ReadinessChecklist } from "@/components/shared/ReadinessChecklist";
 import { useCanCreateVisit } from "@/lib/systemReadiness";
 
-export default function NewRetailerVisitPage() {
+function NewRetailerVisitPageContent() {
   const { isLoading, canCreate, blockingIssues } = useCanCreateVisit();
+  const searchParams = useSearchParams();
+  const retailerId = searchParams.get("retailer_id") ?? undefined;
 
   return (
     <AppShell>
@@ -35,8 +39,16 @@ export default function NewRetailerVisitPage() {
           <ReadinessChecklist items={blockingIssues} />
         </Card>
       ) : (
-        <CreateVisitForm />
+        <CreateVisitForm defaultRetailerId={retailerId} />
       )}
     </AppShell>
+  );
+}
+
+export default function NewRetailerVisitPage() {
+  return (
+    <Suspense fallback={<AppShell><Card className="p-6 text-sm text-slate-500">Loading...</Card></AppShell>}>
+      <NewRetailerVisitPageContent />
+    </Suspense>
   );
 }

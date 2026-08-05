@@ -93,6 +93,16 @@ describe("CreateVisitForm", () => {
     window.removeEventListener("rcpa-toast", listener);
   });
 
+  it("preselects the retailer and auto-resolves territory/beat when deep-linked with defaultRetailerId, without auto-creating a visit", async () => {
+    renderWithClient(<CreateVisitForm defaultRetailerId="retailer-2" />);
+
+    expect(await screen.findByText("South Zone")).toBeInTheDocument();
+    expect(screen.getByText("Beat B")).toBeInTheDocument();
+    expect(screen.getByLabelText(/retailer/i)).toHaveValue("retailer-2");
+    // Opening the deep link alone must never create a draft -- only submitting does.
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   it("explains that this is the first of two steps and previews the rest of the workflow", () => {
     renderWithClient(<CreateVisitForm />);
     expect(screen.getByText(/what happens next/i)).toBeInTheDocument();

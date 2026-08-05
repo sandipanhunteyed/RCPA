@@ -33,7 +33,7 @@ function today() {
   return new Date().toLocaleDateString("en-CA");
 }
 
-export function CreateVisitForm() {
+export function CreateVisitForm({ defaultRetailerId }: { defaultRetailerId?: string }) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const canPickMr = Boolean(user && ADMIN_ROLES.has(user.role));
@@ -45,7 +45,11 @@ export function CreateVisitForm() {
 
   const form = useForm<z.infer<typeof retailerVisitCreateSchema>>({
     resolver: zodResolver(retailerVisitCreateSchema),
-    defaultValues: { visit_date: today(), territory_id: "", beat_id: "", retailer_id: "", mr_user_id: "", visit_purpose: "", contact_person: "", remarks: "" },
+    // defaultRetailerId comes from the Nearby page's Start Visit deep link
+    // (/retailer-visits/new?retailer_id=...) -- preselects the retailer only; territory/beat
+    // still resolve from it via the effect below, and nothing is created until the user
+    // submits this form.
+    defaultValues: { visit_date: today(), territory_id: "", beat_id: "", retailer_id: defaultRetailerId ?? "", mr_user_id: "", visit_purpose: "", contact_person: "", remarks: "" },
   });
 
   const retailerId = form.watch("retailer_id");

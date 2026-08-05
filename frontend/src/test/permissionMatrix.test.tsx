@@ -84,6 +84,49 @@ describe("PermissionMatrix", () => {
     expect(onSave).toHaveBeenCalled();
   });
 
+  it("filters module rows by search and auto-expands matching groups", async () => {
+    const user = userEvent.setup();
+    render(
+      <PermissionMatrix
+        roles={[{ id: "role-1", name: "Manager" }]}
+        selectedRoleId="role-1"
+        onSelectRole={() => {}}
+        allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
+        selectedCodes={new Set()}
+        onChange={() => {}}
+        onSave={() => {}}
+        saving={false}
+        loading={false}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Search modules"), "doctor");
+    expect(await screen.findByText("Doctors")).toBeInTheDocument();
+    expect(screen.queryByText("Retailers")).not.toBeInTheDocument();
+  });
+
+  it("shows a no-match message when the search matches no module", async () => {
+    const user = userEvent.setup();
+    render(
+      <PermissionMatrix
+        roles={[{ id: "role-1", name: "Manager" }]}
+        selectedRoleId="role-1"
+        onSelectRole={() => {}}
+        allPermissions={PERMISSIONS}
+        savedCodes={new Set()}
+        selectedCodes={new Set()}
+        onChange={() => {}}
+        onSave={() => {}}
+        saving={false}
+        loading={false}
+      />,
+    );
+
+    await user.type(screen.getByLabelText("Search modules"), "zzznotamodule");
+    expect(await screen.findByText(/No modules match/)).toBeInTheDocument();
+  });
+
   it("prompts to select a role when none is selected", () => {
     render(
       <PermissionMatrix

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -167,6 +167,13 @@ export function PermissionMatrix({
 }) {
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(["Masters", "Operations", "Reports", "Configuration"]));
   const [preset, setPreset] = useState<PresetKey>("custom");
+  const [moduleSearch, setModuleSearch] = useState("");
+  const searchTerm = moduleSearch.trim().toLowerCase();
+  const isSearching = searchTerm.length > 0;
+
+  function matchesSearch(module: string) {
+    return !searchTerm || moduleLabel(module).toLowerCase().includes(searchTerm);
+  }
 
   const byModule = useMemo(() => {
     const map = new Map<string, Map<string, string>>();
@@ -259,9 +266,9 @@ export function PermissionMatrix({
                 onSelectRole(role.id);
                 setPreset("custom");
               }}
-              className={`w-full rounded-2xl border px-4 py-3 text-left transition ${selectedRoleId === role.id ? "border-brand-200 bg-brand-50" : "border-slate-100 bg-white hover:bg-slate-50"}`}
+              className={`w-full rounded-2xl border px-4 py-3 text-left transition ${selectedRoleId === role.id ? "border-brand-200 bg-brand-50 dark:border-brand-900/60 dark:bg-brand-950/50" : "border-slate-100 bg-white hover:bg-slate-50 dark:border-line dark:bg-surface dark:hover:bg-surface-muted"}`}
             >
-              <p className="font-black text-brand-900">{role.name}</p>
+              <p className="font-black text-brand-900 dark:text-brand-200">{role.name}</p>
               {role.description ? <p className="text-xs text-slate-500">{role.description}</p> : null}
             </button>
           ))}
@@ -303,19 +310,31 @@ export function PermissionMatrix({
           <Card className="p-6 text-sm text-slate-500">Loading permissions...</Card>
         ) : (
           <>
+            <Card className="p-3">
+              <label className="relative block max-w-sm normal-case tracking-normal">
+                <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
+                <input className="pl-9" placeholder="Search modules..." value={moduleSearch} onChange={(event) => setModuleSearch(event.target.value)} aria-label="Search modules" />
+              </label>
+            </Card>
+
             {MODULE_GROUPS.map(({ group, modules }) => {
-              const present = modules.filter((module) => byModule.has(module));
-              const open = openGroups.has(group);
+              const present = modules.filter((module) => byModule.has(module) && matchesSearch(module));
+              const gatedRows = (group === "Masters" || group === "Operations"
+                ? ROLE_GATED_ONLY.filter((item) => (group === "Masters" ? item.module === "beats" : item.module === "retailer_visits"))
+                : []
+              ).filter((item) => matchesSearch(item.module));
+              if (isSearching && !present.length && !gatedRows.length) return null;
+              const open = isSearching || openGroups.has(group);
               return (
                 <Card key={group} className="overflow-hidden p-0">
-                  <button type="button" onClick={() => toggleGroup(group)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-left">
-                    <span className="font-black text-brand-900">{group}</span>
+                  <button type="button" onClick={() => toggleGroup(group)} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-left dark:border-line dark:bg-surface-muted/70">
+                    <span className="font-black text-brand-900 dark:text-brand-200">{group}</span>
                     <ChevronDown size={18} className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
                   </button>
                   {open && (
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[860px] text-sm">
-                        <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400">
+                        <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 dark:bg-surface">
                           <tr>
                             <th className="p-3">Module</th>
                             {ACTION_COLUMNS.map((column) => (
@@ -332,16 +351,14 @@ export function PermissionMatrix({
                           {present.map((module) => (
                             <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} onToggleRow={toggleRow} />
                           ))}
-                          {group === "Masters" || group === "Operations"
-                            ? ROLE_GATED_ONLY.filter((item) => (group === "Masters" ? item.module === "beats" : item.module === "retailer_visits")).map((item) => (
-                                <tr key={item.module} className="border-t border-slate-100 bg-slate-50/50">
-                                  <td className="p-3 font-bold text-slate-500">{item.label}</td>
-                                  <td className="p-3 text-slate-400" colSpan={ACTION_COLUMNS.length}>
-                                    <span className="text-xs italic">{item.note}</span>
-                                  </td>
-                                </tr>
-                              ))
-                            : null}
+                          {gatedRows.map((item) => (
+                            <tr key={item.module} className="border-t border-slate-100 bg-slate-50/50 dark:border-line dark:bg-surface-muted/40">
+                              <td className="p-3 font-bold text-slate-500 dark:text-ink-muted">{item.label}</td>
+                              <td className="p-3 text-slate-400" colSpan={ACTION_COLUMNS.length}>
+                                <span className="text-xs italic">{item.note}</span>
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     </div>
@@ -350,36 +367,47 @@ export function PermissionMatrix({
               );
             })}
 
-            <Card className="overflow-hidden p-0">
-              <button type="button" onClick={() => toggleGroup("Other")} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-left">
-                <span className="font-black text-brand-900">Other</span>
-                <ChevronDown size={18} className={`text-slate-400 transition-transform ${openGroups.has("Other") ? "rotate-180" : ""}`} />
-              </button>
-              {openGroups.has("Other") && (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[860px] text-sm">
-                    <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400">
-                      <tr>
-                        <th className="p-3">Module</th>
-                        {ACTION_COLUMNS.map((column) => (
-                          <th key={column.key} className="p-3 text-center">
-                            <span className="flex flex-col items-center gap-1">
-                              {column.label}
-                              {columnHeaderCheckbox(column.key)}
-                            </span>
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...OTHER_MODULES, ...leftoverModules].filter((module) => byModule.has(module)).map((module) => (
-                        <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} onToggleRow={toggleRow} />
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Card>
+            {(() => {
+              const otherModules = [...OTHER_MODULES, ...leftoverModules].filter((module) => byModule.has(module) && matchesSearch(module));
+              if (isSearching && !otherModules.length) return null;
+              const open = isSearching || openGroups.has("Other");
+              return (
+                <Card className="overflow-hidden p-0">
+                  <button type="button" onClick={() => toggleGroup("Other")} className="flex w-full items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3 text-left dark:border-line dark:bg-surface-muted/70">
+                    <span className="font-black text-brand-900 dark:text-brand-200">Other</span>
+                    <ChevronDown size={18} className={`text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
+                  </button>
+                  {open && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full min-w-[860px] text-sm">
+                        <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 dark:bg-surface">
+                          <tr>
+                            <th className="p-3">Module</th>
+                            {ACTION_COLUMNS.map((column) => (
+                              <th key={column.key} className="p-3 text-center">
+                                <span className="flex flex-col items-center gap-1">
+                                  {column.label}
+                                  {columnHeaderCheckbox(column.key)}
+                                </span>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {otherModules.map((module) => (
+                            <ModuleRow key={module} module={module} codesByAction={byModule.get(module)!} selected={selectedCodes} onToggle={toggle} onToggleRow={toggleRow} />
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              );
+            })()}
+
+            {isSearching && MODULE_GROUPS.every(({ modules }) => !modules.some((module) => byModule.has(module) && matchesSearch(module))) && ![...OTHER_MODULES, ...leftoverModules].some((module) => byModule.has(module) && matchesSearch(module)) && (
+              <Card className="p-6 text-center text-sm text-slate-500 dark:text-ink-muted">No modules match &quot;{moduleSearch}&quot;.</Card>
+            )}
 
             <Card className="p-4">
               <div className="flex items-center justify-between gap-3">

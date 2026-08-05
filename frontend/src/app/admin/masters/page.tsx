@@ -8,6 +8,9 @@ import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
 import { MasterDataTable, type StatusFilter } from "@/components/masters/MasterDataTable";
 import { MasterEditDrawer } from "@/components/masters/MasterEditDrawer";
+import { MasterSwitcher } from "@/components/masters/MasterSwitcher";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SummaryCards, type SummaryCardItem } from "@/components/shared/SummaryCards";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/dialog";
@@ -218,19 +221,30 @@ function MastersPageContent() {
   });
 
   const visibleIds = rows.map((row) => row.id);
+  const summaryItems: SummaryCardItem[] = [
+    { key: "active-master", label: "Active master", value: LABELS[master] },
+    { key: "records", label: "Records", value: totalRecords },
+    { key: "duplicate-identity", label: "Duplicate identity", value: config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection", tone: "success" },
+  ];
 
   return (
     <AppShell>
-      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div><h2 className="text-2xl font-black tracking-tight text-brand-900">Master Data Management</h2><p className="muted-copy">Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace.</p></div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
-          <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
-          <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
-        </div>
+      <PageHeader
+        title="Masters"
+        description="Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
+            <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
+            <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
+          </>
+        }
+      />
+      <MasterSwitcher active={master} onSelect={selectMaster} />
+      <SummaryCards items={summaryItems} />
+      <div className="mb-5 flex justify-end">
+        <Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /> Refresh</Button>
       </div>
-      <Card className="mb-6 p-3"><div className="flex gap-2 overflow-x-auto">{MASTER_KEYS.map((item) => <button key={item} onClick={() => selectMaster(item)} className={`min-w-max rounded-xl px-4 py-3 text-left text-sm font-black transition ${master === item ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}><span>{LABELS[item]}</span><span className="ml-2 rounded-full bg-white/20 px-2 py-0.5 text-[11px]">Master</span></button>)}</div></Card>
-      <div className="mb-6 grid gap-4 md:grid-cols-3"><Card className="p-5"><p className="text-xs font-black uppercase text-slate-400">Active master</p><p className="mt-2 text-xl font-black text-brand-900">{LABELS[master]}</p></Card><Card className="p-5"><p className="text-xs font-black uppercase text-slate-400">Records</p><p className="mt-2 text-xl font-black text-brand-900">{totalRecords}</p></Card><Card className="flex items-center justify-between p-5"><div><p className="text-xs font-black uppercase text-slate-400">Duplicate identity</p><p className="mt-2 text-sm font-bold text-emerald-700">{config.duplicateIdentityRules?.[0] ?? "Registry driven duplicate detection"}</p></div><Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /></Button></Card></div>
       <MasterDataTable
         masterKey={master}
         title={`${LABELS[master]} Master`}

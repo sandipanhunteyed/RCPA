@@ -75,11 +75,14 @@ describe("MastersPage deep-linking", () => {
     await waitFor(() => expect(activeMasterLabel()).toContain("Hospital"));
   });
 
-  it("updates the URL when a tab inside the page is clicked", async () => {
+  it("updates the URL when a master is picked from the switcher", async () => {
     searchParamValue = "master=territories";
     renderWithClient(<MastersPage />);
     await screen.findByText("Active master");
 
+    // Doctors lives in the Medical category, not the Field Network category "Territories"
+    // opens into -- search jumps across categories instead of requiring a tab switch first.
+    await userEvent.type(screen.getByLabelText("Search masters"), "doctor");
     await userEvent.click(screen.getByRole("button", { name: /doctor/i }));
 
     expect(routerReplaceMock).toHaveBeenCalledWith("/admin/masters?master=doctors", { scroll: false });

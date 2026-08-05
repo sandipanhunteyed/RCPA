@@ -10,6 +10,10 @@ import { HierarchyWorkspace } from "@/components/users/HierarchyWorkspace";
 import { LegacyUsersWorkspace, type LegacyRoleRecord, type LegacyUserRecord } from "@/components/users/LegacyUsersWorkspace";
 import { PermissionMatrix } from "@/components/users/PermissionMatrix";
 import { WorkforceUsersWorkspace } from "@/components/users/WorkforceUsersWorkspace";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SlideOverDrawer } from "@/components/shared/SlideOverDrawer";
+import { SummaryCards, type SummaryCardItem } from "@/components/shared/SummaryCards";
+import { Tabs } from "@/components/shared/Tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -77,55 +81,56 @@ function RoleDrawer({
   onClose: () => void;
   onSave: (values: Partial<LegacyRoleRecord>) => void;
 }) {
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-40 bg-slate-950/35 backdrop-blur-sm">
-      <aside className="ml-auto h-full w-full max-w-xl overflow-y-auto bg-white shadow-soft">
-        <div className="border-b border-slate-100 p-5">
-          <h2 className="text-xl font-black text-brand-900">{role ? "Edit Role" : "Add Role"}</h2>
-          <p className="muted-copy">Create or update admin-friendly role definitions.</p>
+    <SlideOverDrawer
+      open={open}
+      title={role ? "Edit Role" : "Add Role"}
+      description="Create or update admin-friendly role definitions."
+      onClose={onClose}
+      footer={
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="role-drawer-form">Save Role</Button>
         </div>
-        <form
-          className="space-y-5 p-5"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            onSave({
-              name: String(formData.get("name")),
-              code: String(formData.get("code")),
-              description: String(formData.get("description") || ""),
-              is_active: formData.get("is_active") === "on",
-            });
-          }}
-        >
-          <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-            <h3 className="mb-3 font-black text-brand-900">Role Setup</h3>
-            <div className="grid gap-3 md:grid-cols-2">
-              <div>
-                <label>Role Name</label>
-                <input name="name" defaultValue={role?.name ?? ""} required />
-              </div>
-              <div>
-                <label>Role Code</label>
-                <input name="code" defaultValue={role?.code ?? ""} required />
-              </div>
-              <div className="md:col-span-2">
-                <label>Description</label>
-                <textarea name="description" defaultValue={role?.description ?? ""} rows={4} />
-              </div>
+      }
+    >
+      <form
+        id="role-drawer-form"
+        className="space-y-5"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const formData = new FormData(event.currentTarget);
+          onSave({
+            name: String(formData.get("name")),
+            code: String(formData.get("code")),
+            description: String(formData.get("description") || ""),
+            is_active: formData.get("is_active") === "on",
+          });
+        }}
+      >
+        <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4 dark:border-line dark:bg-surface-muted/60">
+          <h3 className="mb-3 font-black text-brand-900 dark:text-brand-200">Role Setup</h3>
+          <div className="grid gap-3 md:grid-cols-2">
+            <div>
+              <label>Role Name</label>
+              <input name="name" defaultValue={role?.name ?? ""} required />
             </div>
-          </section>
-          <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal">
-            <input type="checkbox" name="is_active" defaultChecked={role?.is_active ?? true} className="size-5" />
-            Active role
-          </label>
-          <div className="sticky bottom-0 -mx-5 flex justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur">
-            <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
-            <Button>Save Role</Button>
+            <div>
+              <label>Role Code</label>
+              <input name="code" defaultValue={role?.code ?? ""} required />
+            </div>
+            <div className="md:col-span-2">
+              <label>Description</label>
+              <textarea name="description" defaultValue={role?.description ?? ""} rows={4} />
+            </div>
           </div>
-        </form>
-      </aside>
-    </div>
+        </section>
+        <label className="flex items-center gap-3 rounded-2xl border border-slate-100 bg-white p-4 text-sm font-bold normal-case tracking-normal dark:border-line dark:bg-surface dark:text-ink-secondary">
+          <input type="checkbox" name="is_active" defaultChecked={role?.is_active ?? true} className="size-5" />
+          Active role
+        </label>
+      </form>
+    </SlideOverDrawer>
   );
 }
 
@@ -311,42 +316,34 @@ function UsersPageContent() {
     },
   });
 
+  const summaryItems: SummaryCardItem[] = [
+    { key: "users", label: "Users", value: usersForAudit.data?.total ?? 0 },
+    { key: "roles", label: "Roles", value: roles.data?.total ?? 0 },
+    { key: "permissions", label: "Permissions", value: permissions.data?.length ?? 0 },
+  ];
+
   return (
     <AppShell>
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
+      <PageHeader
+        title="Users & Employees"
+        description="Manage users, roles, permissions, session visibility, and workforce hierarchy from one admin workspace."
+        meta={
+          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200">
             <Shield size={14} /> Access control
           </div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">User & Role Management</h2>
-          <p className="muted-copy">Manage users, roles, permissions, session visibility, and workforce hierarchy from one admin workspace.</p>
-        </div>
-        {tab === "roles" ? (
-          <Button onClick={() => { setEditingRole(undefined); setRoleDrawerOpen(true); }}>
-            <Plus size={16} /> Add Role
-          </Button>
-        ) : null}
-      </div>
+        }
+        actions={
+          tab === "roles" ? (
+            <Button onClick={() => { setEditingRole(undefined); setRoleDrawerOpen(true); }}>
+              <Plus size={16} /> Add Role
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <div className="mb-4 grid gap-3 md:grid-cols-3">
-        <Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Users</p><p className="mt-1 text-2xl font-black text-brand-900">{usersForAudit.data?.total ?? 0}</p></Card>
-        <Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Roles</p><p className="mt-1 text-2xl font-black text-brand-900">{roles.data?.total ?? 0}</p></Card>
-        <Card className="p-4"><p className="text-xs font-black uppercase text-slate-400">Permissions</p><p className="mt-1 text-2xl font-black text-brand-900">{permissions.data?.length ?? 0}</p></Card>
-      </div>
+      <SummaryCards items={summaryItems} />
 
-      <Card className="mb-5 p-3">
-        <div className="flex flex-wrap gap-2">
-          {availableTabs.map((item) => (
-            <button
-              key={item.key}
-              onClick={() => openTab(item.key)}
-              className={`rounded-xl px-4 py-3 text-sm font-black transition ${tab === item.key ? "bg-brand-600 text-white shadow-soft" : "bg-slate-50 text-slate-600 hover:bg-brand-50 hover:text-brand-800"}`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </Card>
+      <Tabs className="mb-5" items={availableTabs} activeKey={tab} onChange={(key) => openTab(key as TabKey)} />
 
       {tab === "users" ? (
         workforceEnabled ? (
@@ -379,7 +376,7 @@ function UsersPageContent() {
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+              <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
                 <tr><th className="p-4">Role</th><th className="p-4">Code</th><th className="p-4">Description</th><th className="p-4">Users</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr>
               </thead>
               <tbody>
@@ -462,7 +459,7 @@ function UsersPageContent() {
           {!sessions.isLoading && !sessions.isError ? (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[980px] text-sm">
-                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
                   <tr><th className="p-4">User</th><th className="p-4">Role</th><th className="p-4">Device</th><th className="p-4">IP Address</th><th className="p-4">Logged In</th><th className="p-4">Expires</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr>
                 </thead>
                 <tbody>

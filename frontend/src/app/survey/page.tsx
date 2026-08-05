@@ -45,8 +45,8 @@ function SurveyImportDialog({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8">
-      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8 dark:bg-black/60">
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft dark:border-line dark:bg-surface dark:shadow-none">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
           <div>
             <h2 className="text-xl font-black text-brand-900">Import Field Survey Workbook</h2>
@@ -68,7 +68,7 @@ function SurveyImportDialog({
               <li className="flex gap-2"><span className="mt-1 text-brand-600">?</span><span>Blank rows are ignored. Master records are upserted automatically during import.</span></li>
               <li className="flex gap-2"><span className="mt-1 text-brand-600">?</span><span>Use the sample workbook below if you want the exact sheet format before importing your file.</span></li>
             </ul>
-            <div className="mt-5 rounded-xl border border-white/70 bg-white/80 p-4">
+            <div className="mt-5 rounded-xl border border-white/70 bg-white/80 p-4 dark:border-line dark:bg-surface/80">
               <h4 className="text-sm font-black text-brand-900">Download template</h4>
               <p className="mt-1 text-sm text-slate-500">Filename: rcpa-import-sample.xlsx</p>
               <Button className="mt-3" variant="secondary" onClick={onDownloadTemplate}><Download size={16} /> Download Sample Workbook</Button>
@@ -206,14 +206,14 @@ export default function SurveyPage() {
       <div className="mb-3 grid gap-3 lg:grid-cols-[280px_1fr] lg:items-start">
         <SurveyProgressCard label="Current product progress" count={entries.length} target={template?.target_count ?? 40} />
         <div className="grid gap-2 sm:grid-cols-3">
-          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Template</p><p className="mt-1 text-sm font-black text-brand-900">{template?.name ?? "Loading"}</p></Card>
-          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Sections</p><p className="mt-1 text-sm font-black text-brand-900">Retail, Pricing, Doctor, Hospital</p></Card>
-          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Workbook</p><p className="mt-1 text-sm font-black text-emerald-700">4 product sheets</p></Card>
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:bg-surface dark:shadow-none"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Template</p><p className="mt-1 text-sm font-black text-brand-900">{template?.name ?? "Loading"}</p></Card>
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:bg-surface dark:shadow-none"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Sections</p><p className="mt-1 text-sm font-black text-brand-900">Retail, Pricing, Doctor, Hospital</p></Card>
+          <Card className="rounded-xl border-slate-200 bg-white px-3 py-2.5 shadow-sm dark:bg-surface dark:shadow-none"><p className="text-[10px] font-black uppercase tracking-wide text-slate-400">Workbook</p><p className="mt-1 text-sm font-black text-emerald-700">4 product sheets</p></Card>
         </div>
       </div>
       {adding && template ? <DynamicSurveyForm fields={template.fields} onSave={async (values, submit) => { await save.mutateAsync({ values, submit }); }} /> : null}
       <div className="mt-3 grid gap-2.5">
-        {allEntries.isLoading && Array.from({ length: 3 }).map((_, i) => <Card key={i} className="h-24 rounded-xl border-slate-200 bg-white shadow-sm skeleton" />)}
+        {allEntries.isLoading && Array.from({ length: 3 }).map((_, i) => <Card key={i} className="h-24 rounded-xl border-slate-200 bg-white shadow-sm skeleton dark:bg-surface dark:shadow-none" />)}
         {entries.map((entry) => <SurveyEntryCard key={entry.id} entry={entry} />)}
         {!allEntries.isLoading && !entries.length && <Card className="rounded-xl border-slate-200 p-8 text-center shadow-sm"><div className="mx-auto grid size-12 place-items-center rounded-xl bg-brand-50 text-brand-700"><Plus size={18} /></div><h2 className="mt-3 text-base font-black text-brand-900">No entries for this product yet</h2><p className="mx-auto mt-1 max-w-md text-sm text-slate-500">Add Entry opens the same form-based survey flow and keeps historical values intact.</p></Card>}
       </div>

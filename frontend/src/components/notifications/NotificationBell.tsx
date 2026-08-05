@@ -44,7 +44,14 @@ export function NotificationBell() {
 
   return (
     <div className="relative">
-      <Button variant="secondary" className="relative h-8 px-2.5" onClick={() => setOpen((current) => !current)}>
+      <Button
+        variant="secondary"
+        className="relative h-8 px-2.5"
+        onClick={() => setOpen((current) => !current)}
+        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+        aria-haspopup="true"
+        aria-expanded={open}
+      >
         {unreadCount > 0 ? <BellDot size={15} /> : <Bell size={15} />}
         {badge && <span className="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white">{badge}</span>}
       </Button>

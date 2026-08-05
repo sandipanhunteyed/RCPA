@@ -55,9 +55,9 @@ function valueOf(entry: SurveyEntry, keys: string[]) {
 function SurveyEntryDetailDrawer({ entry, onClose }: { entry?: SurveyEntry; onClose: () => void }) {
   if (!entry) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm">
-      <aside className="ml-auto h-full w-full max-w-2xl overflow-y-auto bg-white shadow-soft">
-        <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
+    <div className="fixed inset-0 z-50 bg-slate-950/35 backdrop-blur-sm dark:bg-black/60">
+      <aside className="ml-auto h-full w-full max-w-2xl overflow-y-auto bg-white shadow-soft dark:bg-surface dark:shadow-none">
+        <div className="sticky top-0 z-10 flex items-start justify-between border-b border-slate-100 bg-white/95 p-5 backdrop-blur dark:border-line dark:bg-surface/95">
           <div>
             <div className="flex items-center gap-2">
               <h2 className="text-xl font-black text-brand-900">{entry.display_reference ?? entry.id}</h2>
@@ -244,7 +244,7 @@ export default function SurveyEntriesPage() {
 
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+            <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
               <tr>
                 <th className="p-4">Reference</th>
                 <th className="p-4">Product</th>

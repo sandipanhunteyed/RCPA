@@ -42,9 +42,9 @@ function CreateTemplateDialog({ open, products, templates, defaultProductId, onC
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm dark:bg-black/60">
       <form
-        className="w-full max-w-2xl rounded-2xl border border-white/70 bg-white p-6 shadow-soft"
+        className="w-full max-w-2xl rounded-2xl border border-white/70 bg-white p-6 shadow-soft dark:border-line dark:bg-surface dark:shadow-none"
         onSubmit={async (event) => {
           event.preventDefault();
           const fd = new FormData(event.currentTarget);
@@ -89,12 +89,12 @@ function CreateTemplateDialog({ open, products, templates, defaultProductId, onC
         <div className="mt-5 rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
           <p className="text-sm font-black text-brand-900">How should this template start?</p>
           <div className="mt-3 grid gap-3 md:grid-cols-2">
-            <label className={`rounded-2xl border p-4 text-sm ${mode === "empty" ? "border-brand-200 bg-white" : "border-slate-200 bg-slate-50"}`}>
+            <label className={`rounded-2xl border p-4 text-sm ${mode === "empty" ? "border-brand-200 bg-white dark:bg-surface" : "border-slate-200 bg-slate-50"}`}>
               <input type="radio" className="mr-2" checked={mode === "empty"} onChange={() => setMode("empty")} />
               Start Empty
               <p className="mt-1 text-xs text-slate-500">Create the template with no fields, then add fields section by section.</p>
             </label>
-            <label className={`rounded-2xl border p-4 text-sm ${mode === "clone" ? "border-brand-200 bg-white" : "border-slate-200 bg-slate-50"}`}>
+            <label className={`rounded-2xl border p-4 text-sm ${mode === "clone" ? "border-brand-200 bg-white dark:bg-surface" : "border-slate-200 bg-slate-50"}`}>
               <input type="radio" className="mr-2" checked={mode === "clone"} onChange={() => setMode("clone")} />
               Clone Existing Template
               <p className="mt-1 text-xs text-slate-500">Copy field setup, mappings, ordering, and sections from another template.</p>

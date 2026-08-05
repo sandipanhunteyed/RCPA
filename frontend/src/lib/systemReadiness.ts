@@ -3,8 +3,11 @@
 import { useMemo } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { api, pageUrl } from "@/lib/api";
+import { fetchLocationIntelligenceSettings } from "@/lib/nearbyApi";
 import { fetchDefaultVisitTemplate } from "@/lib/visitTemplateApi";
 import type { Page } from "@/types/master";
+
+const VERIFIED_STATUSES = new Set(["gps_verified", "manually_verified"]);
 
 export type ReadinessStatus = "ready" | "warning" | "missing" | "not_configured";
 
@@ -43,9 +46,9 @@ async function listOf<T>(endpoint: string): Promise<T[]> {
 type RoleRecord = { id: string; name: string };
 type PermissionRecord = { id: string; code: string };
 type ProductRecord = { id: string; current_mrp: string | number | null; current_ptr: string | number | null; current_pts: string | number | null };
-type RetailerRecord = { id: string; territory_id: string | null; beat_id: string | null; location_verification_status: string | null };
+type RetailerRecord = { id: string; territory_id: string | null; beat_id: string | null; location_verification_status: string | null; latitude: number | string | null; longitude: number | string | null; location_accuracy_meters: number | string | null };
 type DoctorRecord = { id: string };
-type PracticeLocationRecord = { id: string; doctor_id: string };
+type PracticeLocationRecord = { id: string; doctor_id: string; latitude: number | string | null; longitude: number | string | null; location_verification_status: string | null; schedules: unknown[] };
 type EmployeeRecord = { id: string; manager_id: string | null; territory_id: string | null };
 
 /** Aggregates readiness signal from existing, unmodified read endpoints -- no new backend
@@ -99,12 +102,22 @@ export function useSystemReadiness() {
   });
   const [dqProducts, dqRetailers, dqDoctors, dqPracticeLocations, dqEmployees] = dataQualityQueries;
 
+  const locationSettings = useQuery({ queryKey: ["readiness-location-intelligence-settings"], queryFn: fetchLocationIntelligenceSettings });
+
   const productsWithoutPrice = (dqProducts.data ?? []).filter((p) => p.current_mrp === null && p.current_ptr === null && p.current_pts === null).length;
   const retailersWithoutTerritory = (dqRetailers.data ?? []).filter((r) => !r.territory_id).length;
   const retailersWithoutBeat = (dqRetailers.data ?? []).filter((r) => !r.beat_id).length;
-  const retailersWithoutVerifiedGps = (dqRetailers.data ?? []).filter((r) => r.location_verification_status !== "verified").length;
+  // Bug fix: this previously compared against the literal string "verified", which never
+  // matches any real status (unverified/gps_verified/manually_verified/disputed) -- every
+  // retailer was silently counted as unverified regardless of its actual status.
+  const retailersWithoutVerifiedGps = (dqRetailers.data ?? []).filter((r) => !VERIFIED_STATUSES.has(r.location_verification_status ?? "")).length;
+  const retailersWithoutCoordinates = (dqRetailers.data ?? []).filter((r) => r.latitude === null || r.longitude === null).length;
+  const retailersWithPoorAccuracy = (dqRetailers.data ?? []).filter((r) => r.location_accuracy_meters !== null && Number(r.location_accuracy_meters) > Number(locationSettings.data?.minimum_acceptable_accuracy_meters ?? 100)).length;
   const doctorsWithPracticeLocation = new Set((dqPracticeLocations.data ?? []).map((location) => location.doctor_id));
   const doctorsWithoutPracticeLocation = (dqDoctors.data ?? []).filter((doctor) => !doctorsWithPracticeLocation.has(doctor.id)).length;
+  const practiceLocationsWithoutCoordinates = (dqPracticeLocations.data ?? []).filter((location) => location.latitude === null || location.longitude === null).length;
+  const practiceLocationsWithoutVerifiedGps = (dqPracticeLocations.data ?? []).filter((location) => !VERIFIED_STATUSES.has(location.location_verification_status ?? "")).length;
+  const practiceLocationsWithoutSchedules = (dqPracticeLocations.data ?? []).filter((location) => !location.schedules?.length).length;
   const employeesWithoutManager = (dqEmployees.data ?? []).filter((employee) => !employee.manager_id).length;
   const employeesWithoutTerritory = (dqEmployees.data ?? []).filter((employee) => !employee.territory_id).length;
   const templateHasNoRequiredSections = Boolean(
@@ -120,7 +133,8 @@ export function useSystemReadiness() {
     countQueries.some((q) => q.isLoading) ||
     roles.isLoading ||
     (Boolean(firstRoleId) && firstRolePermissions.isLoading) ||
-    dataQualityQueries.some((q) => q.isLoading);
+    dataQualityQueries.some((q) => q.isLoading) ||
+    locationSettings.isLoading;
 
   const activeProductCount = template.data?.active_products.length ?? 0;
 
@@ -317,6 +331,71 @@ export function useSystemReadiness() {
       detail: rolesWithoutPermissions === 0 ? "Every role has at least one permission" : `${rolesWithoutPermissions} role(s) have zero permissions assigned`,
       configureHref: "/admin/users?tab=matrix",
       configureLabel: "Configure Permissions",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "location_intelligence_enabled",
+      label: "Location Intelligence",
+      status: locationSettings.data?.nearby_suggestions_enabled ? "ready" : "warning",
+      detail: locationSettings.data?.nearby_suggestions_enabled ? "Nearby suggestions are enabled" : "Nearby suggestions are turned off for this company -- the Nearby page will tell field staff it's disabled",
+      configureHref: "/admin/location-intelligence",
+      configureLabel: "Configure Location Intelligence",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "postgis_unavailable",
+      label: "Spatial Query Engine",
+      status: locationSettings.data?.postgis_enabled ? "ready" : "warning",
+      detail: locationSettings.data?.postgis_enabled
+        ? "PostGIS is enabled -- nearby search uses ST_DWithin/ST_Distance"
+        : "PostGIS is not available in this environment. Nearby search uses an indexed bounding-box pre-filter plus an exact server-side Haversine calculation instead -- still fully server-scoped, just not PostGIS. There is no location_point column to backfill in this mode.",
+      configureHref: "/admin/location-intelligence",
+      configureLabel: "View Location Intelligence",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "retailers_without_coordinates",
+      label: "Retailers Without GPS Coordinates",
+      status: retailersWithoutCoordinates === 0 ? "ready" : "warning",
+      detail: retailersWithoutCoordinates === 0 ? "Every retailer has a GPS coordinate on file" : `${retailersWithoutCoordinates} retailer(s) have no latitude/longitude -- they will never appear in Nearby`,
+      configureHref: "/admin/masters?master=retailers",
+      configureLabel: "Fix Retailers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "retailers_poor_accuracy",
+      label: "Retailers With Poor GPS Accuracy",
+      status: retailersWithPoorAccuracy === 0 ? "ready" : "warning",
+      detail: retailersWithPoorAccuracy === 0 ? "No retailer's last GPS fix is worse than the configured minimum accuracy" : `${retailersWithPoorAccuracy} retailer(s) have a recorded GPS accuracy worse than the configured minimum -- their nearby distance may be unreliable`,
+      configureHref: "/admin/masters?master=retailers",
+      configureLabel: "Fix Retailers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "practice_locations_without_coordinates",
+      label: "Practice Locations Without GPS Coordinates",
+      status: practiceLocationsWithoutCoordinates === 0 ? "ready" : "warning",
+      detail: practiceLocationsWithoutCoordinates === 0 ? "Every practice location has a GPS coordinate on file" : `${practiceLocationsWithoutCoordinates} practice location(s) have no latitude/longitude -- they will never appear in Nearby`,
+      configureHref: "/admin/masters?master=doctors",
+      configureLabel: "Fix Practice Locations",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "practice_locations_unverified_gps",
+      label: "Practice Locations With Unverified GPS",
+      status: practiceLocationsWithoutVerifiedGps === 0 ? "ready" : "warning",
+      detail: practiceLocationsWithoutVerifiedGps === 0 ? "Every practice location's GPS is verified" : `${practiceLocationsWithoutVerifiedGps} practice location(s) have unverified GPS -- hidden from Medical Representatives by default`,
+      configureHref: "/admin/masters?master=doctors",
+      configureLabel: "Fix Practice Locations",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "practice_locations_without_schedules",
+      label: "Practice Locations Without Schedules",
+      status: practiceLocationsWithoutSchedules === 0 ? "ready" : "warning",
+      detail: practiceLocationsWithoutSchedules === 0 ? "Every practice location has at least one schedule" : `${practiceLocationsWithoutSchedules} practice location(s) have no schedule -- Nearby will show "Schedule not configured" instead of availability for them`,
+      configureHref: "/admin/masters?master=doctors",
+      configureLabel: "Fix Practice Locations",
       blocksVisitCreation: false,
     },
   ];

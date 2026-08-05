@@ -138,6 +138,10 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "address", label: "Address Line", section: "Location", type: "textarea" },
       { name: "gst", label: "GST", section: "Compliance" },
       { name: "drug_license", label: "Drug License", section: "Compliance" },
+      { name: "latitude", label: "Latitude", section: "GPS & Geofence", type: "readonly", helperText: "Verified master location -- changed only via the Retailer Location Update request/approval workflow, not this form." },
+      { name: "longitude", label: "Longitude", section: "GPS & Geofence", type: "readonly" },
+      { name: "location_verification_status", label: "Verification Status", section: "GPS & Geofence", type: "readonly" },
+      { name: "geofence_radius_meters", label: "Geofence Radius (meters)", section: "GPS & Geofence", type: "number", inputMode: "decimal", helperText: "Leave blank to use the company default arrival radius." },
     ],
   },
   competitors: {
@@ -296,6 +300,27 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
       { name: "state", label: "State", section: "Location" },
       { name: "pincode", label: "Pincode", section: "Location", inputMode: "numeric" },
       { name: "contact_number", label: "Contact Number", section: "Contact", inputMode: "tel" },
+      { name: "latitude", label: "Latitude", section: "GPS & Geofence", type: "number", inputMode: "decimal", helperText: "Use Capture Current Location below, or paste from a maps app." },
+      { name: "longitude", label: "Longitude", section: "GPS & Geofence", type: "number", inputMode: "decimal" },
+      { name: "location_accuracy_meters", label: "Accuracy (meters)", section: "GPS & Geofence", type: "number", inputMode: "decimal" },
+      {
+        name: "location_source", label: "Location Source", section: "GPS & Geofence", type: "select-static",
+        staticOptions: [
+          { value: "gps", label: "GPS" }, { value: "network", label: "Network" }, { value: "manual", label: "Manual" },
+          { value: "imported", label: "Imported" }, { value: "admin_corrected", label: "Admin Corrected" },
+        ],
+      },
+      {
+        name: "location_verification_status", label: "Verification Status", section: "GPS & Geofence", type: "select-static",
+        helperText: "Set to Manually Verified once you've confirmed this location in person or against a trusted source.",
+        staticOptions: [
+          { value: "unverified", label: "Unverified" }, { value: "gps_verified", label: "GPS Verified" },
+          { value: "manually_verified", label: "Manually Verified" }, { value: "disputed", label: "Disputed" },
+        ],
+      },
+      { name: "geofence_radius_meters", label: "Geofence Radius (meters)", section: "GPS & Geofence", type: "number", inputMode: "decimal", helperText: "Leave blank to use the company default arrival radius." },
+      { name: "location_captured_at", label: "Last Captured At", section: "GPS & Geofence", type: "readonly" },
+      { name: "location_captured_by", label: "Captured By (user id)", section: "GPS & Geofence", type: "readonly" },
     ],
   },
   specialities: simpleMaster("Specialities", "Speciality", "/specialities"),

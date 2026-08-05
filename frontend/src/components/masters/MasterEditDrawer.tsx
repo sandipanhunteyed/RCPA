@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQueries } from "@tanstack/react-query";
-import { LoaderCircle, MapPin, TriangleAlert } from "lucide-react";
+import { LoaderCircle, LocateFixed, MapPin, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { PhoneActions } from "@/components/ui/PhoneActions";
 import { SlideOverDrawer } from "@/components/shared/SlideOverDrawer";
 import { api } from "@/lib/api";
 import { normalizeApiList } from "@/lib/apiListNormalizer";
+import { captureLocation, GeoCaptureError, geoErrorMessage } from "@/lib/geo";
 import { getMasterConfig, type MasterFormField, type MasterKey, type RelationSource } from "@/lib/masterRegistry";
 import { getMasterRelationConfig } from "@/lib/masterRelationRegistry";
 import { buildMasterOption, dedupeMasterOptions } from "@/lib/masterSourceRegistry";
@@ -111,6 +112,8 @@ export function MasterEditDrawer({
   const [lookupOptions, setLookupOptions] = useState<TerritoryLookupOption[]>([]);
   const [lookupWarning, setLookupWarning] = useState<string>();
   const [isLookingUp, setIsLookingUp] = useState(false);
+  const [capturingLocation, setCapturingLocation] = useState(false);
+  const [captureError, setCaptureError] = useState<string>();
 
   const relationSources = useMemo(
     () => Array.from(new Set(fields.map((field) => field.relationSource).filter(Boolean))) as RelationSource[],
@@ -209,6 +212,25 @@ export function MasterEditDrawer({
 
     return () => window.clearTimeout(timer);
   }, [master, open, values.pincode]);
+
+  async function handleCaptureLocation() {
+    setCapturingLocation(true);
+    setCaptureError(undefined);
+    try {
+      const result = await captureLocation();
+      setValues((current) => ({
+        ...current,
+        latitude: String(result.latitude),
+        longitude: String(result.longitude),
+        location_accuracy_meters: String(Math.round(result.accuracy)),
+        location_source: "gps",
+      }));
+    } catch (error) {
+      setCaptureError(error instanceof GeoCaptureError ? geoErrorMessage(error.kind) : "Could not capture your current location.");
+    } finally {
+      setCapturingLocation(false);
+    }
+  }
 
   return (
     <SlideOverDrawer
@@ -369,6 +391,20 @@ export function MasterEditDrawer({
                     </div>
                   ) : null}
                   {lookupWarning ? <p className="inline-flex items-center gap-2 text-xs font-bold text-amber-700"><TriangleAlert size={14} /> {lookupWarning}</p> : null}
+                </div>
+              ) : null}
+
+              {master === "practice_locations" && section === "GPS & Geofence" ? (
+                <div className="mt-4 space-y-3 rounded-2xl border border-dashed border-slate-200 bg-white/80 p-4 dark:border-line dark:bg-surface/80">
+                  <div className="flex items-center gap-2 text-sm font-bold text-brand-900 dark:text-brand-200"><LocateFixed size={16} /> Capture current location</div>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-ink-muted">
+                    Stand at the practice location and capture your device's GPS position -- fills in Latitude, Longitude and Accuracy below. No map is configured for this deployment, so coordinates can also be entered directly (e.g. pasted from a maps app).
+                  </p>
+                  <Button type="button" variant="secondary" onClick={handleCaptureLocation} disabled={capturingLocation}>
+                    {capturingLocation ? <LoaderCircle size={15} className="animate-spin" /> : <LocateFixed size={15} />}
+                    {capturingLocation ? "Capturing..." : "Capture Current Location"}
+                  </Button>
+                  {captureError ? <p className="inline-flex items-center gap-2 text-xs font-bold text-amber-700"><TriangleAlert size={14} /> {captureError}</p> : null}
                 </div>
               ) : null}
             </section>

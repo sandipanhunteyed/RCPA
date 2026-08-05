@@ -7,7 +7,10 @@ from app.api.routers import attendance
 from app.api.routers import audit_logs
 from app.api.routers import beats
 from app.api.routers import doctor_practice
+from app.api.routers import geofence
 from app.api.routers import leave
+from app.api.routers import location_intelligence
+from app.api.routers import nearby
 from app.api.routers import orders
 from app.api.routers import product_prices
 from app.api.routers import retailer_visit_children
@@ -84,6 +87,9 @@ for router in [
     leave.holidays_router,
     leave.router,
     product_prices.router,
+    nearby.router,
+    geofence.router,
+    location_intelligence.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

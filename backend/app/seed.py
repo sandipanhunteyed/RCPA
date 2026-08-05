@@ -34,6 +34,12 @@ MASTER_REQUEST_PERMISSIONS = [
     "master_requests.merge",
     "master_requests.assign_reviewer",
 ]
+LOCATION_INTELLIGENCE_PERMISSIONS = [
+    "nearby.view",
+    "nearby.view_team",
+    "location_intelligence.manage",
+    "location_quality.view",
+]
 
 DEFAULT_PERMISSION_MAP = {
     RoleCode.SUPER_ADMIN.value: [
@@ -64,6 +70,7 @@ DEFAULT_PERMISSION_MAP = {
         "product_prices.view", "product_prices.manage",
         *WORKFORCE_PERMISSIONS,
         *MASTER_REQUEST_PERMISSIONS,
+        *LOCATION_INTELLIGENCE_PERMISSIONS,
     ],
     RoleCode.ADMIN.value: [
         "dashboard.view",
@@ -90,6 +97,7 @@ DEFAULT_PERMISSION_MAP = {
         "product_prices.view", "product_prices.manage",
         *WORKFORCE_PERMISSIONS,
         *MASTER_REQUEST_PERMISSIONS,
+        *LOCATION_INTELLIGENCE_PERMISSIONS,
     ],
     RoleCode.MANAGER.value: [
         "dashboard.view",
@@ -110,6 +118,7 @@ DEFAULT_PERMISSION_MAP = {
         "attendance.view", "orders.view",
         "leave_requests.review",
         "product_prices.view",
+        "nearby.view", "nearby.view_team",
     ],
     RoleCode.FIELD_STAFF.value: [
         "dashboard.view",
@@ -127,6 +136,7 @@ DEFAULT_PERMISSION_MAP = {
         "profile.view", "profile.edit",
         "master_requests.create", "master_requests.view_own", "master_requests.edit_own", "master_requests.submit", "master_requests.cancel",
         "product_prices.view",
+        "nearby.view",
     ],
 }
 

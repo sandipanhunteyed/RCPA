@@ -1,110 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  BarChart3,
-  BellRing,
-  Building2,
-  CalendarCheck,
-  CalendarDays,
-  CheckSquare,
+  ChevronDown,
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
-  ClipboardList,
   Clock,
-  Database,
-  FileCheck2,
-  Files,
-  Grid3x3,
   LayoutDashboard,
-  LayoutTemplate,
-  ListChecks,
   LogOut,
-  MapPin,
-  MapPinned,
   Menu,
-  Search,
-  ShieldCheck,
+  MoreHorizontal,
   ShoppingCart,
-  Stethoscope,
-  Store,
-  Swords,
+  Settings,
   UserCircle2,
-  Users,
-  Wallet,
+  X,
 } from "lucide-react";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { CommandPalette } from "@/components/shared/CommandPalette";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { logout, me } from "@/lib/auth";
 import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
+import { NAV_GROUP_ORDER, NAV_ITEMS, isNavItemActive, isRoleAllowed, type NavItem } from "@/components/layout/navConfig";
+import type { UserMe } from "@/types/auth";
 
-const NAV_GROUPS = ["Dashboard", "Configuration", "Masters", "Operations", "Reports", "Administration"];
-
-const nav = [
-  { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Dashboard" },
-
-  { href: "/admin/company", label: "Company", icon: Building2, group: "Configuration" },
-  { href: "/admin/setup-wizard", label: "Setup Wizard", icon: CheckSquare, group: "Configuration" },
-  { href: "/admin/system-readiness", label: "System Readiness", icon: CheckSquare, group: "Configuration" },
-  { href: "/admin/visit-templates", label: "Visit Templates", icon: ListChecks, group: "Configuration" },
-  { href: "/admin/templates", label: "Survey Templates", icon: LayoutTemplate, group: "Configuration", legacy: true },
-
-  { href: "/admin/masters?master=territories", label: "Territories", icon: MapPinned, group: "Masters" },
-  { href: "/admin/masters?master=beats", label: "Beats", icon: MapPin, group: "Masters" },
-  { href: "/admin/masters?master=retailers", label: "Retailers", icon: Store, group: "Masters" },
-  { href: "/admin/masters?master=doctors", label: "Doctors", icon: Stethoscope, group: "Masters" },
-  { href: "/admin/masters?master=practice_locations", label: "Practice Locations", icon: MapPin, group: "Masters" },
-  { href: "/admin/masters?master=practice_schedules", label: "Practice Schedules", icon: CalendarDays, group: "Masters" },
-  { href: "/admin/masters?master=hospitals", label: "Hospitals", icon: Building2, group: "Masters" },
-  { href: "/admin/masters?master=products", label: "Products", icon: Database, group: "Masters" },
-  { href: "/admin/product-prices", label: "Product Prices", icon: Wallet, group: "Masters", permission: "product_prices.view" },
-  { href: "/admin/masters?master=competitors", label: "Competitors", icon: Swords, group: "Masters" },
-  { href: "/admin/masters?master=leave_types", label: "Leave Types", icon: CalendarDays, group: "Masters" },
-  { href: "/admin/masters?master=holidays", label: "Holidays", icon: CalendarDays, group: "Masters" },
-
-  { href: "/attendance", label: "My Attendance", icon: Clock, group: "Operations" },
-  { href: "/admin/attendance", label: "Attendance", icon: Clock, group: "Operations", permission: "attendance.view" },
-  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Operations" },
-  { href: "/admin/retailer-visit-entries", label: "Retailer Visit Entries", icon: ClipboardList, group: "Operations" },
-  { href: "/orders", label: "Orders", icon: ShoppingCart, group: "Operations", permission: "orders.view" },
-  { href: "/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.create" },
-  { href: "/admin/master-requests", label: "Master Requests", icon: ClipboardList, group: "Operations", permission: "master_requests.review" },
-  { href: "/leave-requests", label: "Leave Requests", icon: CalendarDays, group: "Operations" },
-  { href: "/admin/leave-requests", label: "Leave Approvals", icon: CalendarCheck, group: "Operations", permission: "leave_requests.review" },
-  { href: "/survey", label: "Field Survey", icon: FileCheck2, group: "Operations", legacy: true },
-  { href: "/admin/survey-entries", label: "Survey Entries", icon: Files, group: "Operations", legacy: true },
-  { href: "/notifications", label: "Notifications", icon: BellRing, group: "Operations" },
-  { href: "/reminders", label: "Reminders", icon: BellRing, group: "Operations", permission: "reminders.view" },
-
-  { href: "/reports?category=Retailer%20Visit%20Reports", label: "Retailer Visit Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Product%20Reports", label: "Product Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Doctor%20Reports", label: "Doctor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Competitor%20Reports", label: "Competitor Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Order%20Reports", label: "Order Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Attendance%20Reports", label: "Attendance Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=GPS%20Reports", label: "GPS Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Employee%20Reports", label: "Employee Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Master%20Data%20Reports", label: "Master Data Reports", icon: BarChart3, group: "Reports", permission: "reports.view" },
-  { href: "/reports?category=Survey%20Reports", label: "Legacy Survey Reports", icon: BarChart3, group: "Reports", permission: "reports.view", legacy: true },
-
-  { href: "/admin/users", label: "Users & Employees", icon: Users, group: "Administration" },
-  { href: "/admin/users?tab=roles", label: "Roles", icon: ShieldCheck, group: "Administration" },
-  { href: "/admin/users?tab=matrix", label: "Permission Matrix", icon: Grid3x3, group: "Administration" },
-  { href: "/admin/users?tab=sessions", label: "Sessions", icon: Clock, group: "Administration" },
-  { href: "/admin/users?tab=audit-logs", label: "Audit Logs", icon: Files, group: "Administration" },
-  { href: "/profile", label: "Profile", icon: UserCircle2, group: "Administration" },
-];
+const EXPANDED_GROUPS_KEY = "rcpa-nav-expanded-groups";
 
 function ShellSkeleton() {
   return (
-    <div className="grid min-h-screen place-items-center bg-[#f4f8f7] px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/90 p-6 shadow-soft">
+    <div className="grid min-h-screen place-items-center bg-surface-app px-4">
+      <div className="w-full max-w-sm rounded-2xl border border-white/70 bg-white/90 p-6 shadow-soft dark:border-line dark:bg-surface">
         <div className="skeleton h-11 w-11" />
         <div className="mt-5 skeleton h-4 w-44" />
         <div className="mt-3 skeleton h-3 w-64" />
@@ -113,22 +44,144 @@ function ShellSkeleton() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function loadExpandedGroups(): Set<string> {
+  if (typeof window === "undefined") return new Set(NAV_GROUP_ORDER);
+  try {
+    const raw = window.localStorage.getItem(EXPANDED_GROUPS_KEY);
+    if (!raw) return new Set(NAV_GROUP_ORDER);
+    return new Set(JSON.parse(raw) as string[]);
+  } catch {
+    return new Set(NAV_GROUP_ORDER);
+  }
+}
+
+function saveExpandedGroups(groups: Set<string>) {
+  window.localStorage.setItem(EXPANDED_GROUPS_KEY, JSON.stringify(Array.from(groups)));
+}
+
+function visibleNavFor(user: UserMe | undefined) {
+  return NAV_ITEMS.filter((item) => isRoleAllowed(user?.role, item.roles) && (!item.permission || hasPermission(user, item.permission)));
+}
+
+function ProfileMenu({ user, onNavigate }: { user?: UserMe; onNavigate: () => void }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return undefined;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm transition hover:border-brand-200 dark:border-line dark:bg-surface"
+        aria-haspopup="menu"
+        aria-expanded={open}
+      >
+        <div className="grid size-8 place-items-center rounded-lg bg-brand-100 text-xs font-black text-brand-800 dark:bg-brand-900/60 dark:text-brand-200">{user?.name?.slice(0, 1) ?? "A"}</div>
+        <div className="hidden text-left leading-tight sm:block">
+          <p className="text-xs font-black text-slate-900 dark:text-ink-primary">{user?.name ?? "Admin"}</p>
+          <p className="text-xs text-slate-500 dark:text-ink-muted">{user?.role ?? "Workspace"}</p>
+        </div>
+        <ChevronDown size={14} className="hidden text-slate-400 sm:block" />
+      </button>
+      {open && (
+        <>
+          <button type="button" className="fixed inset-0 z-40 cursor-default" aria-hidden onClick={() => setOpen(false)} />
+          <div role="menu" className="absolute right-0 top-12 z-50 w-64 rounded-2xl border border-slate-200 bg-white p-2 shadow-elevated dark:border-line dark:bg-surface-elevated">
+            <div className="border-b border-slate-100 px-3 py-2 dark:border-line">
+              <p className="truncate text-sm font-black text-slate-900 dark:text-ink-primary">{user?.name ?? "Admin"}</p>
+              <p className="truncate text-xs text-slate-500 dark:text-ink-muted">{user?.email}</p>
+            </div>
+            <div className="py-1">
+              <Link href="/profile" onClick={() => { setOpen(false); onNavigate(); }} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:text-ink-secondary dark:hover:bg-surface-muted">
+                <UserCircle2 size={16} /> My Profile
+              </Link>
+              <Link href="/attendance" onClick={() => { setOpen(false); onNavigate(); }} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:text-ink-secondary dark:hover:bg-surface-muted">
+                <Clock size={16} /> My Attendance
+              </Link>
+              <Link href="/admin/company" onClick={() => { setOpen(false); onNavigate(); }} role="menuitem" className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 dark:text-ink-secondary dark:hover:bg-surface-muted">
+                <Settings size={16} /> Settings
+              </Link>
+            </div>
+            <div className="border-t border-slate-100 px-3 py-2 dark:border-line">
+              <p className="mb-1.5 text-[10px] font-black uppercase tracking-wide text-slate-400">Theme</p>
+              <ThemeToggle />
+            </div>
+            <div className="border-t border-slate-100 pt-1 dark:border-line">
+              <button type="button" role="menuitem" onClick={logout} className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40">
+                <LogOut size={16} /> Logout
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function MobileMoreSheet({ open, onClose, items }: { open: boolean; onClose: () => void; items: NavItem[] }) {
+  if (!open) return null;
+  const byGroup = NAV_GROUP_ORDER.map((group) => ({ group, items: items.filter((item) => item.group === group) })).filter((entry) => entry.items.length);
+  return (
+    <div className="fixed inset-0 z-50 lg:hidden">
+      <button type="button" className="absolute inset-0 bg-slate-950/40 dark:bg-black/60" aria-label="Close menu" onClick={onClose} />
+      <motion.div
+        initial={{ y: "100%" }}
+        animate={{ y: 0 }}
+        exit={{ y: "100%" }}
+        transition={{ duration: 0.22, ease: "easeOut" }}
+        className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-slate-200 bg-white p-4 pb-[calc(env(safe-area-inset-bottom)+1rem)] shadow-elevated dark:border-line dark:bg-surface-elevated"
+      >
+        <div className="mb-3 flex items-center justify-between">
+          <p className="text-sm font-black text-slate-900 dark:text-ink-primary">More</p>
+          <button type="button" onClick={onClose} aria-label="Close menu" className="grid size-9 place-items-center rounded-full bg-slate-100 text-slate-500 dark:bg-surface-muted"><X size={16} /></button>
+        </div>
+        <div className="space-y-4">
+          {byGroup.map(({ group, items: groupItems }) => (
+            <div key={group}>
+              <p className="mb-1.5 px-1 text-[10px] font-black uppercase tracking-[0.16em] text-slate-400">{group}</p>
+              <div className="grid grid-cols-2 gap-2">
+                {groupItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link key={item.href} href={item.href} onClick={onClose} className="flex items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2.5 text-sm font-bold text-slate-700 dark:border-line dark:bg-surface-muted dark:text-ink-secondary">
+                      <Icon size={16} className="shrink-0 text-slate-400" /> <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+function AppShellInner({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const searchParams = useSearchParams();
   const router = useRouter();
   const setUser = useAuthStore((state) => state.setUser);
   const auth = useQuery({ queryKey: ["me"], queryFn: me, retry: false });
   const user = auth.data;
   const isSurveyPage = path === "/survey";
   const [desktopCollapsed, setDesktopCollapsed] = useState(isSurveyPage);
-  const visibleNav = useMemo(() => nav.filter((item) => !item.permission || hasPermission(user, item.permission)), [user]);
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => loadExpandedGroups());
+  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+
+  const visibleNav = useMemo(() => visibleNavFor(user), [user]);
+  const activeItem = useMemo(() => visibleNav.find((item) => isNavItemActive(item.href, path, searchParams)) ?? NAV_ITEMS.find((item) => isNavItemActive(item.href, path, searchParams)), [path, searchParams, visibleNav]);
   const breadcrumb = useMemo(() => {
-    const current = visibleNav.find((item) => item.href === path) ?? nav.find((item) => item.href === path);
-    if (!current) return ["Workspace"];
-    // Collapse to a single crumb when the group and label are the same (e.g. the
-    // top-level "Dashboard" item), instead of showing "Dashboard > Dashboard".
-    return current.group === current.label ? [current.label] : [current.group, current.label];
-  }, [path, visibleNav]);
+    if (!activeItem) return ["Workspace"];
+    return activeItem.group === activeItem.label ? [activeItem.label] : [activeItem.group, activeItem.label];
+  }, [activeItem]);
 
   useEffect(() => {
     if (auth.data) setUser(auth.data);
@@ -139,13 +192,46 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDesktopCollapsed(isSurveyPage);
   }, [isSurveyPage]);
 
+  useEffect(() => {
+    if (!activeItem) return;
+    setExpandedGroups((current) => {
+      if (current.has(activeItem.group)) return current;
+      const next = new Set(current).add(activeItem.group);
+      saveExpandedGroups(next);
+      return next;
+    });
+  }, [activeItem]);
+
+  function toggleGroup(group: string) {
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      saveExpandedGroups(next);
+      return next;
+    });
+  }
+
+  const canOrders = hasPermission(user, "orders.view");
+  const canMasterRequests = hasPermission(user, "master_requests.create") || hasPermission(user, "master_requests.review");
+  const mobileTabs = useMemo(() => {
+    const tabs = [
+      { href: "/admin/dashboard", label: "Home", icon: LayoutDashboard },
+      { href: "/retailer-visits", label: "Visits", icon: NAV_ITEMS.find((item) => item.href === "/retailer-visits")!.icon },
+      { href: "/attendance", label: "Attendance", icon: Clock },
+    ];
+    if (canOrders) tabs.push({ href: "/orders", label: "Orders", icon: ShoppingCart });
+    else if (canMasterRequests) tabs.push({ href: "/master-requests", label: "Requests", icon: NAV_ITEMS.find((item) => item.href === "/master-requests")!.icon });
+    return tabs;
+  }, [canOrders, canMasterRequests]);
+
   if (auth.isLoading) return <ShellSkeleton />;
 
   return (
     <div className="min-h-screen bg-transparent text-slate-950">
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex print:hidden ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
+      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex print:hidden dark:border-line dark:bg-surface/95 ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
         <div className="flex shrink-0 items-center justify-between">
-          <Link href="/survey" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
+          <Link href="/admin/dashboard" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
             <div className="grid size-8 place-items-center rounded-lg bg-white/15 text-sm font-black">R</div>
             {!desktopCollapsed && (
               <div>
@@ -156,89 +242,111 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
           <Button
             variant="ghost"
-            className={`hidden h-10 w-10 shrink-0 rounded-xl border text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-brand-900 lg:inline-flex ${desktopCollapsed ? "absolute left-[84px] top-4 border-slate-300 bg-white" : "border-transparent bg-transparent"}`}
+            className={`hidden h-10 w-10 shrink-0 rounded-xl border text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-brand-900 lg:inline-flex dark:text-ink-secondary dark:hover:bg-surface-muted ${desktopCollapsed ? "absolute left-[84px] top-4 border-slate-300 bg-white dark:border-line dark:bg-surface" : "border-transparent bg-transparent"}`}
             onClick={() => setDesktopCollapsed((current) => !current)}
             title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
-            {desktopCollapsed ? <ChevronsRight size={18} className="text-slate-700" /> : <ChevronsLeft size={18} className="text-slate-700" />}
+            {desktopCollapsed ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
           </Button>
         </div>
-        <div className="mt-5 min-h-0 flex-1 space-y-5 overflow-y-auto pb-4 pr-1">
-          {NAV_GROUPS.filter((group) => visibleNav.some((item) => item.group === group)).map((group) => (
-            <div key={group}>
-              {!desktopCollapsed && <p className="mb-2 px-2 text-[10px] font-black uppercase tracking-[0.18em] text-slate-400">{group}</p>}
-              <div className="space-y-1">
-                {visibleNav.filter((item) => item.group === group).map((item) => {
-                  const Icon = item.icon;
-                  const active = path === item.href;
-                  return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      title={desktopCollapsed ? item.label : undefined}
-                      className={`relative flex items-center rounded-xl text-sm font-bold transition-colors duration-150 ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950"}`}
-                    >
-                      {active && (
-                        <motion.div
-                          layoutId="sidebar-active-pill"
-                          className="absolute inset-0 rounded-xl bg-brand-50"
-                          transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                        />
-                      )}
-                      <Icon size={18} className="relative" />
-                      {!desktopCollapsed && (
-                        <span className="relative flex min-w-0 items-center gap-1.5">
-                          <span className="truncate">{item.label}</span>
-                          {item.legacy && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-amber-700">Legacy</span>}
-                        </span>
-                      )}
-                    </Link>
-                  );
-                })}
+        <div className="mt-5 min-h-0 flex-1 space-y-1 overflow-y-auto pb-4 pr-1">
+          {NAV_GROUP_ORDER.filter((group) => visibleNav.some((item) => item.group === group)).map((group) => {
+            const groupItems = visibleNav.filter((item) => item.group === group);
+            const isSingle = groupItems.length === 1 && groupItems[0].label === group;
+            const expanded = desktopCollapsed || isSingle || expandedGroups.has(group);
+            return (
+              <div key={group} className="pb-1">
+                {!desktopCollapsed && !isSingle && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group)}
+                    className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-[10px] font-black uppercase tracking-[0.18em] text-slate-400 hover:text-slate-600 dark:hover:text-ink-secondary"
+                    aria-expanded={expanded}
+                  >
+                    {group}
+                    <ChevronDown size={12} className={`transition-transform ${expanded ? "" : "-rotate-90"}`} />
+                  </button>
+                )}
+                {expanded && (
+                  <div className="space-y-1">
+                    {groupItems.map((item) => {
+                      const Icon = item.icon;
+                      const active = activeItem?.href === item.href;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          title={desktopCollapsed ? item.label : undefined}
+                          className={`relative flex items-center rounded-xl text-sm font-bold transition-colors duration-150 ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "text-brand-700 dark:text-brand-300" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-ink-secondary dark:hover:bg-surface-muted dark:hover:text-ink-primary"}`}
+                        >
+                          {active && (
+                            <motion.div
+                              layoutId="sidebar-active-pill"
+                              className="absolute inset-0 rounded-xl bg-brand-50 dark:bg-brand-950/60"
+                              transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                            />
+                          )}
+                          <Icon size={18} className="relative shrink-0" />
+                          {!desktopCollapsed && (
+                            <span className="relative flex min-w-0 items-center gap-1.5">
+                              <span className="truncate">{item.label}</span>
+                              {item.legacy && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">Legacy</span>}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </aside>
 
-      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl print:hidden ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
+      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl print:hidden dark:border-line dark:bg-surface/90 ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
         <div className={`flex items-center gap-3 px-4 ${isSurveyPage ? "py-2.5" : "py-3"} lg:px-5`}>
-          <Button variant="ghost" className="px-3 lg:hidden"><Menu size={18} /></Button>
+          <Button variant="ghost" className="px-3 lg:hidden" onClick={() => setMobileMoreOpen(true)} aria-label="Open menu"><Menu size={18} /></Button>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
               {breadcrumb.map((item, index) => <span key={`${index}-${item}`} className="inline-flex items-center gap-1">{index > 0 && <ChevronRight size={13} />}{item}</span>)}
             </div>
-            <h1 className={`truncate font-black tracking-tight text-brand-900 ${isSurveyPage ? "text-base md:text-lg" : "text-lg md:text-2xl"}`}>{breadcrumb.at(-1)}</h1>
+            <h1 className={`truncate font-black tracking-tight text-brand-900 dark:text-brand-200 ${isSurveyPage ? "text-base md:text-lg" : "text-lg md:text-2xl"}`}>{breadcrumb.at(-1)}</h1>
           </div>
-          <label className="relative hidden w-full max-w-[220px] normal-case tracking-normal xl:block">
-            <Search className="absolute left-3 top-2 text-slate-400" size={15} />
-            <input className="h-8 pl-9 text-sm" placeholder="Search..." />
-          </label>
+          <CommandPalette user={user} />
           <div className="hidden md:block"><NotificationBell /></div>
-          <div className="hidden items-center gap-2 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 shadow-sm sm:flex">
-            <div className="grid size-8 place-items-center rounded-lg bg-brand-100 text-xs font-black text-brand-800">{user?.name?.slice(0, 1) ?? "A"}</div>
-            <div className="leading-tight">
-              <p className="text-xs font-black text-slate-900">{user?.name ?? "Admin"}</p>
-              <p className="text-xs text-slate-500">{user?.role ?? "Workspace"}</p>
-            </div>
-          </div>
-          <Button variant="ghost" className="h-8 px-2.5" onClick={logout} title="Logout"><LogOut size={15} /><span className="hidden md:inline">Logout</span></Button>
+          <div className="hidden lg:block"><ThemeToggle compact /></div>
+          <ProfileMenu user={user} onNavigate={() => setMobileMoreOpen(false)} />
         </div>
-        <nav className="flex gap-2 overflow-x-auto px-4 pb-2 lg:hidden">
-          {visibleNav.map((item) => {
-            const Icon = item.icon;
-            const active = path === item.href;
-            return (
-              <Link key={item.href} href={item.href} className={`inline-flex min-w-max items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-bold transition-colors duration-150 ${active ? "bg-brand-600 text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}>
-                <Icon size={16} /> {item.label}
-                {item.legacy && <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wide ${active ? "bg-white/20 text-white" : "bg-amber-100 text-amber-700"}`}>Legacy</span>}
-              </Link>
-            );
-          })}
-        </nav>
       </header>
       <main className={`px-5 pb-28 print:m-0 print:p-0 ${isSurveyPage ? "py-3" : "py-6"} ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"} ${isSurveyPage ? "lg:px-5 lg:py-4" : "lg:px-8 lg:py-8"} print:lg:m-0`}>{children}</main>
+
+      <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden print:hidden dark:border-line dark:bg-surface/95">
+        {mobileTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = path === tab.href;
+          return (
+            <Link key={tab.href} href={tab.href} className={`flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${active ? "text-brand-700 dark:text-brand-300" : "text-slate-500 dark:text-ink-muted"}`}>
+              <Icon size={19} />
+              {tab.label}
+            </Link>
+          );
+        })}
+        <button type="button" onClick={() => setMobileMoreOpen(true)} className="flex min-h-[56px] flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-bold text-slate-500 dark:text-ink-muted">
+          <MoreHorizontal size={19} />
+          More
+        </button>
+      </nav>
+      <MobileMoreSheet open={mobileMoreOpen} onClose={() => setMobileMoreOpen(false)} items={visibleNav} />
     </div>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <Suspense fallback={<ShellSkeleton />}>
+      <AppShellInner>{children}</AppShellInner>
+    </Suspense>
   );
 }

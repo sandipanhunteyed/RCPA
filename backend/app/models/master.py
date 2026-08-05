@@ -145,11 +145,17 @@ class Retailer(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     state: Mapped[str | None] = mapped_column(String(120))
     beat_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("beats.id", ondelete="SET NULL"), index=True)
 
+    # Location Intelligence: per-retailer arrival-geofence override. NULL falls back to the
+    # company default (location_intelligence_service.resolve_geofence_radius).
+    geofence_radius_meters: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
     __table_args__ = (
         UniqueConstraint("company_id", "normalized_name", "territory_id", "is_deleted", name="uq_retailer_normal_area_deleted"),
         Index("ix_retailers_company_phone_area", "company_id", "phone", "territory_id"),
         Index("ix_retailers_company_active", "company_id", "is_active", "is_deleted"),
         Index("ix_retailers_company_beat", "company_id", "beat_id"),
+        # Bounding-box pre-filter index for nearby search (see geo_service.bounding_box).
+        Index("ix_retailers_company_lat_lon", "company_id", "latitude", "longitude"),
     )
 
 

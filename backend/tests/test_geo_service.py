@@ -68,3 +68,34 @@ def test_haversine_distance_known_cities():
     # Bengaluru to Chennai is roughly 290 km as the crow flies.
     distance = geo_service.haversine_distance_meters(12.9716, 77.5946, 13.0827, 80.2707)
     assert 280_000 < distance < 300_000
+
+
+def test_bounding_box_contains_the_search_circle():
+    lat, lon, radius = 22.5958, 88.3949, 3000  # Shyambazar, Kolkata North, 3km
+    min_lat, max_lat, min_lon, max_lon = geo_service.bounding_box(lat, lon, radius)
+    assert min_lat < lat < max_lat
+    assert min_lon < lon < max_lon
+    # A point right at the box's lat edge should be close to (but not much further than) the radius.
+    edge_distance = geo_service.haversine_distance_meters(lat, lon, max_lat, lon)
+    assert edge_distance == pytest.approx(radius, rel=0.02)
+
+
+def test_bounding_box_widens_longitude_delta_near_poles():
+    # Near the equator, box_lat_delta ~= box_lon_delta; near a pole, the box must widen in
+    # longitude to still cover the same physical radius (meridians converge).
+    equator_box = geo_service.bounding_box(0.0, 0.0, 5000)
+    equator_lon_span = equator_box[3] - equator_box[2]
+    polar_box = geo_service.bounding_box(85.0, 0.0, 5000)
+    polar_lon_span = polar_box[3] - polar_box[2]
+    assert polar_lon_span > equator_lon_span
+
+
+def test_bounding_box_clamps_to_valid_lat_lon_range():
+    min_lat, max_lat, min_lon, max_lon = geo_service.bounding_box(89.9, 179.9, 50_000)
+    assert max_lat <= 90.0
+    assert max_lon <= 180.0
+
+
+def test_bounding_box_rejects_negative_radius():
+    with pytest.raises(ValueError):
+        geo_service.bounding_box(12.9716, 77.5946, -100)

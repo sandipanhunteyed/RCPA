@@ -193,7 +193,18 @@ class RetailerCreate(BaseModel):
     district: str | None = None
     state: str | None = None
     beat_id: uuid.UUID | None = None
+    # Per-retailer arrival-geofence override (Location Intelligence). NULL falls back to the
+    # company default -- unlike latitude/longitude, this is a plain config value and doesn't
+    # go through the Retailer Location Update approval workflow.
+    geofence_radius_meters: Decimal | None = None
     is_active: bool = True
+
+    @field_validator("geofence_radius_meters")
+    @classmethod
+    def validate_geofence_radius(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and value < 0:
+            raise ValueError("geofence_radius_meters must be greater than or equal to 0")
+        return value
 
     @field_validator("retailer_code", "gst", "drug_license")
     @classmethod
@@ -234,7 +245,15 @@ class RetailerUpdate(BaseModel):
     district: str | None = None
     state: str | None = None
     beat_id: uuid.UUID | None = None
+    geofence_radius_meters: Decimal | None = None
     is_active: bool | None = None
+
+    @field_validator("geofence_radius_meters")
+    @classmethod
+    def validate_geofence_radius(cls, value: Decimal | None) -> Decimal | None:
+        if value is not None and value < 0:
+            raise ValueError("geofence_radius_meters must be greater than or equal to 0")
+        return value
 
     @field_validator("retailer_code", "gst", "drug_license")
     @classmethod
@@ -283,6 +302,7 @@ class RetailerRead(BaseRead):
     location_captured_at: datetime | None = None
     location_captured_by: uuid.UUID | None = None
     location_verification_status: str | None = None
+    geofence_radius_meters: Decimal | None = None
 
 
 class CompetitorCreate(BaseModel):

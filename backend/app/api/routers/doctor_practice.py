@@ -22,6 +22,7 @@ from app.services.doctor_practice_service import (
     list_schedules_for_location,
     notify_practice_location_added,
     notify_schedule_added,
+    sync_practice_location_capture_metadata,
     validate_practice_location_payload,
     validate_schedule_payload,
 )
@@ -36,6 +37,7 @@ locations_router = crud_router(
     DoctorPracticeLocationRead,
     extra_validate=validate_practice_location_payload,
     after_create=notify_practice_location_added,
+    after_update=sync_practice_location_capture_metadata,
 )
 
 

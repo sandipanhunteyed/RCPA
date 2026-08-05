@@ -79,3 +79,27 @@ def haversine_distance_meters(lat1: Any, lon1: Any, lat2: Any, lon2: Any) -> flo
     a = math.sin(d_phi / 2) ** 2 + math.cos(phi1) * math.cos(phi2) * math.sin(d_lambda / 2) ** 2
     c = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return EARTH_RADIUS_METERS * c
+
+
+def bounding_box(latitude: Any, longitude: Any, radius_meters: Any) -> tuple[float, float, float, float]:
+    """Degree-space (min_lat, max_lat, min_lon, max_lon) box that fully contains a circle of
+    the given radius around (latitude, longitude).
+
+    Used as an indexed SQL pre-filter (WHERE latitude BETWEEN ... AND longitude BETWEEN ...)
+    before the exact haversine_distance_meters check -- this environment has no PostGIS
+    (ST_DWithin/ST_Distance), so this bounding-box-then-haversine pattern is the documented
+    server-scoped substitute: the database still narrows the candidate set via an index,
+    only the final precise distance/ordering happens in Python. See nearby_service.py.
+    """
+    lat, lon = validate_coordinates(latitude, longitude)
+    radius = _to_float(radius_meters, "Radius")
+    if radius < 0:
+        raise ValueError("Radius must be greater than or equal to 0")
+    lat_delta = (radius / EARTH_RADIUS_METERS) * (180 / math.pi)
+    lon_denominator = math.cos(math.radians(lat))
+    lon_delta = lat_delta if lon_denominator < 1e-9 else (radius / (EARTH_RADIUS_METERS * lon_denominator)) * (180 / math.pi)
+    min_lat = max(-90.0, lat - lat_delta)
+    max_lat = min(90.0, lat + lat_delta)
+    min_lon = max(-180.0, lon - lon_delta)
+    max_lon = min(180.0, lon + lon_delta)
+    return min_lat, max_lat, min_lon, max_lon

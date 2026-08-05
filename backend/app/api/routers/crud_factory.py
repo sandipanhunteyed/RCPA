@@ -232,6 +232,7 @@ def crud_router(
     read_schema: type,
     extra_validate: Callable[[AsyncSession, User, dict[str, Any]], Awaitable[None]] | None = None,
     after_create: Callable[[AsyncSession, User, Any], Awaitable[None]] | None = None,
+    after_update: Callable[[AsyncSession, User, Any, dict[str, Any]], Awaitable[None]] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix=path, tags=[tag])
     entity_code = model.__name__.lower()
@@ -421,6 +422,12 @@ def crud_router(
         before = _read_item(read_schema, item)
         for key, value in values.items():
             setattr(item, key, value)
+        if after_update:
+            # Runs before commit, in the same transaction, so it can set additional
+            # server-derived fields on `item` (e.g. GPS capture metadata) that the client's
+            # own payload never sent -- unlike `extra_validate` above, which only sees a
+            # throwaway merged dict that never reaches `_prepare_values`.
+            await after_update(db, user, item, values)
         await audit(db, getattr(item, "company_id", user.company_id), user.id, tag, item.id, f"{entity_code}.updated", before=before, after=values)
         await db.commit()
         await db.refresh(item)

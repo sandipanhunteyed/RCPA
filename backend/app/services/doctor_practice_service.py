@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import utcnow
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule
 from app.models.master import Doctor, Hospital, Retailer, Territory
 from app.models.user import User
@@ -20,10 +21,27 @@ async def _company_scoped_or_404(db: AsyncSession, model: type, company_id: uuid
     return row
 
 
+def _stamp_capture_metadata(payload: dict[str, Any], user: User) -> None:
+    """GPS capture metadata (who/when) is always server-derived, never client-settable --
+    only stamped when the payload actually carries a coordinate pair. Verification status
+    defaults to gps_verified for a device-captured fix, unverified otherwise, unless the
+    caller (an admin marking a location manually_verified) already set one explicitly."""
+    if payload.get("latitude") is None or payload.get("longitude") is None:
+        return
+    payload["location_captured_at"] = utcnow()
+    payload["location_captured_by"] = user.id
+    if not payload.get("location_verification_status"):
+        payload["location_verification_status"] = "gps_verified" if payload.get("location_source") == "gps" else "unverified"
+
+
 async def validate_practice_location_payload(db: AsyncSession, user: User, payload: dict[str, Any]) -> None:
     """Guards company scoping for every FK on a practice location and, critically, ensures
     doctor_id always resolves to an existing doctor in this company so a bad reference can
-    never be mistaken for a reason to create a duplicate doctor."""
+    never be mistaken for a reason to create a duplicate doctor. Also stamps GPS capture
+    metadata for the create path (crud_factory's create handler applies this same payload
+    dict to the model; see sync_practice_location_capture_metadata for the update path,
+    which needs the after_update hook instead since crud_factory's update handler discards
+    extra_validate's payload mutations)."""
     doctor_id = payload.get("doctor_id")
     if not doctor_id:
         raise HTTPException(422, "doctor_id is required")
@@ -36,6 +54,21 @@ async def validate_practice_location_payload(db: AsyncSession, user: User, paylo
         value = payload.get(field_name)
         if value:
             await _company_scoped_or_404(db, model, user.company_id, value, label)
+    _stamp_capture_metadata(payload, user)
+
+
+async def sync_practice_location_capture_metadata(db: AsyncSession, user: User, item: DoctorPracticeLocation, values: dict[str, Any]) -> None:
+    """after_update hook: mirrors _stamp_capture_metadata but mutates the ORM instance
+    directly, since crud_factory's PATCH handler builds `values` from the raw incoming
+    payload before this hook runs -- only fields the client actually sent are considered."""
+    if "latitude" not in values and "longitude" not in values:
+        return
+    if item.latitude is None or item.longitude is None:
+        return
+    item.location_captured_at = utcnow()
+    item.location_captured_by = user.id
+    if "location_verification_status" not in values or not values.get("location_verification_status"):
+        item.location_verification_status = "gps_verified" if item.location_source == "gps" else "unverified"
 
 
 async def validate_schedule_payload(db: AsyncSession, user: User, payload: dict[str, Any]) -> None:

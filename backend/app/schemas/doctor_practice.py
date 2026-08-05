@@ -1,11 +1,12 @@
 import uuid
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.models.doctor_practice import PracticeLocationType, ScheduleFrequency
 from app.schemas.common import BaseRead
+from app.services import geo_service
 from app.services.master_csv_service import normalize_pincode
 
 
@@ -95,6 +96,15 @@ class DoctorPracticeLocationBase(BaseModel):
     contact_number: str | None = None
     appointment_required: bool = False
     consultation_fee: Decimal | None = None
+    # GPS foundation -- optional on both create and update; see geo_service for validation and
+    # doctor_practice_service for how location_captured_at/by and verification status derive
+    # from these instead of being client-settable directly.
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    location_accuracy_meters: Decimal | None = None
+    location_source: str | None = None
+    location_verification_status: str | None = None
+    geofence_radius_meters: Decimal | None = None
 
     @field_validator("clinic_name", "contact_number", "city", "district", "state")
     @classmethod
@@ -118,12 +128,51 @@ class DoctorPracticeLocationBase(BaseModel):
             raise ValueError("Consultation fee cannot be negative")
         return value
 
+    @field_validator("latitude")
+    @classmethod
+    def _latitude(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(str(geo_service.validate_latitude(value)))
+
+    @field_validator("longitude")
+    @classmethod
+    def _longitude(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(str(geo_service.validate_longitude(value)))
+
+    @field_validator("location_accuracy_meters", "geofence_radius_meters")
+    @classmethod
+    def _non_negative_meters(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        if value < 0:
+            raise ValueError("Value must be greater than or equal to 0")
+        return value
+
+    @field_validator("location_source")
+    @classmethod
+    def _location_source(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return geo_service.validate_location_source(value)
+
+    @field_validator("location_verification_status")
+    @classmethod
+    def _verification_status(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return geo_service.validate_verification_status(value)
+
     @model_validator(mode="after")
     def _location_reference_required(self) -> "DoctorPracticeLocationBase":
         if self.location_type == PracticeLocationType.HOSPITAL and not self.hospital_id:
             raise ValueError("hospital_id is required when location_type is hospital")
         if self.location_type == PracticeLocationType.RETAILER_CHAMBER and not self.retailer_id:
             raise ValueError("retailer_id is required when location_type is retailer_chamber")
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("latitude and longitude must be provided together")
         return self
 
 
@@ -147,6 +196,12 @@ class DoctorPracticeLocationUpdate(BaseModel):
     appointment_required: bool | None = None
     consultation_fee: Decimal | None = None
     is_active: bool | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    location_accuracy_meters: Decimal | None = None
+    location_source: str | None = None
+    location_verification_status: str | None = None
+    geofence_radius_meters: Decimal | None = None
 
     @field_validator("clinic_name", "contact_number", "city", "district", "state")
     @classmethod
@@ -170,6 +225,43 @@ class DoctorPracticeLocationUpdate(BaseModel):
             raise ValueError("Consultation fee cannot be negative")
         return value
 
+    @field_validator("latitude")
+    @classmethod
+    def _latitude(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(str(geo_service.validate_latitude(value)))
+
+    @field_validator("longitude")
+    @classmethod
+    def _longitude(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        return Decimal(str(geo_service.validate_longitude(value)))
+
+    @field_validator("location_accuracy_meters", "geofence_radius_meters")
+    @classmethod
+    def _non_negative_meters(cls, value: Decimal | None) -> Decimal | None:
+        if value is None:
+            return None
+        if value < 0:
+            raise ValueError("Value must be greater than or equal to 0")
+        return value
+
+    @field_validator("location_source")
+    @classmethod
+    def _location_source(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return geo_service.validate_location_source(value)
+
+    @field_validator("location_verification_status")
+    @classmethod
+    def _verification_status(cls, value: str | None) -> str | None:
+        if value is None or value == "":
+            return None
+        return geo_service.validate_verification_status(value)
+
 
 class DoctorPracticeLocationRead(BaseRead):
     company_id: uuid.UUID
@@ -187,4 +279,12 @@ class DoctorPracticeLocationRead(BaseRead):
     contact_number: str | None = None
     appointment_required: bool
     consultation_fee: Decimal | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    location_accuracy_meters: Decimal | None = None
+    location_source: str | None = None
+    location_captured_at: datetime | None = None
+    location_captured_by: uuid.UUID | None = None
+    location_verification_status: str | None = None
+    geofence_radius_meters: Decimal | None = None
     schedules: list[DoctorPracticeScheduleRead] = []

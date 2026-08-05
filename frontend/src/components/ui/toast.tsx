@@ -27,7 +27,7 @@ export function Toaster() {
   return (
     <div className="fixed right-4 top-4 z-50 grid w-[calc(100%-2rem)] max-w-sm gap-2">
       {items.map((item) => (
-        <div key={item.id} className={clsx("rounded-lg border bg-white p-4 shadow-soft", item.tone === "error" ? "border-rose-200" : item.tone === "success" ? "border-emerald-200" : "border-slate-200")}>
+        <div key={item.id} className={clsx("rounded-lg border bg-white p-4 shadow-soft dark:bg-surface-elevated dark:shadow-none", item.tone === "error" ? "border-rose-200" : item.tone === "success" ? "border-emerald-200" : "border-slate-200")}>
           <p className="font-semibold text-brand-900">{item.title}</p>
           {item.description && <p className="mt-1 text-sm text-slate-500">{item.description}</p>}
         </div>

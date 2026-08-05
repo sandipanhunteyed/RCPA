@@ -33,8 +33,8 @@ export function PhoneActions({
   const alternateHref = alternate && alternate !== primary ? `tel:+91${alternate}` : undefined;
   const label = entityName || entityType;
   const buttonClass = compact
-    ? "inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 shadow-sm"
-    : "inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm";
+    ? "inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 shadow-sm dark:bg-surface dark:shadow-none"
+    : "inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 shadow-sm dark:bg-surface dark:shadow-none";
 
   if (!primaryHref && !primary && !alternateHref && !alternate) return null;
 

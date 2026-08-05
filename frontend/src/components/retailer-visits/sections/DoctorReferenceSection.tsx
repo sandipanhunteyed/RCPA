@@ -28,6 +28,7 @@ function DoctorReferenceRow({
   readOnly,
   update,
   remove,
+  defaultExpanded,
 }: {
   row: RetailerVisitDoctorReference;
   doctorName: string;
@@ -36,6 +37,7 @@ function DoctorReferenceRow({
   readOnly: boolean;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitDoctorReference>>["update"];
   remove: ReturnType<typeof useChildRowMutations<RetailerVisitDoctorReference>>["remove"];
+  defaultExpanded: boolean;
 }) {
   const [draft, setDraft] = useState<Record<string, unknown>>(() => rowValues(row));
   useEffect(() => setDraft(rowValues(row)), [row.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -49,7 +51,7 @@ function DoctorReferenceRow({
   }
 
   return (
-    <ObservationRowShell title={doctorName} subtitle={locationName ?? undefined} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)}>
+    <ObservationRowShell title={doctorName} subtitle={locationName ?? undefined} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)} defaultExpanded={defaultExpanded}>
       {fields.map((field) => (
         <ConfiguredField key={field.id} field={field} value={draft[field.field_key]} onChange={(value) => setDraft((prev) => ({ ...prev, [field.field_key]: value }))} disabled={readOnly} />
       ))}
@@ -63,6 +65,7 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
   const doctors = useDoctors();
   const [newDoctorId, setNewDoctorId] = useState("");
   const [newLocationId, setNewLocationId] = useState("");
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
   useEffect(() => {
     setNewLocationId(""); // reset practice location whenever the doctor changes
@@ -72,7 +75,7 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
 
   function handleAdd() {
     if (!newDoctorId) return;
-    create.mutate({ doctor_id: newDoctorId, practice_location_id: newLocationId || undefined });
+    create.mutate({ doctor_id: newDoctorId, practice_location_id: newLocationId || undefined }, { onSuccess: (newRow) => setJustAddedId(newRow.id) });
     setNewDoctorId("");
     setNewLocationId("");
   }
@@ -89,6 +92,7 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
           readOnly={readOnly}
           update={update}
           remove={remove}
+          defaultExpanded={row.id === justAddedId}
         />
       ))}
       {!visit.doctor_references.length && <p className="text-sm text-slate-500">No doctor references added yet.</p>}

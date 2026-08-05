@@ -29,6 +29,7 @@ function PrescriptionRow({
   readOnly,
   update,
   remove,
+  defaultExpanded,
 }: {
   row: RetailerVisitPrescription;
   title: string;
@@ -36,6 +37,7 @@ function PrescriptionRow({
   readOnly: boolean;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitPrescription>>["update"];
   remove: ReturnType<typeof useChildRowMutations<RetailerVisitPrescription>>["remove"];
+  defaultExpanded: boolean;
 }) {
   const [draft, setDraft] = useState<Record<string, unknown>>(() => rowValues(row));
   useEffect(() => setDraft(rowValues(row)), [row.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,6 +60,7 @@ function PrescriptionRow({
       readOnly={readOnly}
       onSave={handleSave}
       onDelete={() => remove.mutate(row.id)}
+      defaultExpanded={defaultExpanded}
     >
       {fields.map((field) => (
         <ConfiguredField key={field.id} field={field} value={draft[field.field_key]} onChange={(value) => setDraft((prev) => ({ ...prev, [field.field_key]: value }))} disabled={readOnly} />
@@ -80,6 +83,7 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
   const [count, setCount] = useState("");
   const [period, setPeriod] = useState<PeriodType>("weekly");
   const [confidence, setConfidence] = useState<ConfidenceLevel | "">("");
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
   useEffect(() => setLocationId(""), [doctorId]);
 
@@ -94,15 +98,18 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
 
   function handleAdd() {
     if (!canAdd) return;
-    create.mutate({
-      doctor_id: doctorId,
-      practice_location_id: locationId || undefined,
-      product_id: productId || undefined,
-      competitor_product_id: competitorProductId || undefined,
-      estimated_prescription_count: countValue,
-      period_type: period,
-      confidence_level: confidence || undefined,
-    });
+    create.mutate(
+      {
+        doctor_id: doctorId,
+        practice_location_id: locationId || undefined,
+        product_id: productId || undefined,
+        competitor_product_id: competitorProductId || undefined,
+        estimated_prescription_count: countValue,
+        period_type: period,
+        confidence_level: confidence || undefined,
+      },
+      { onSuccess: (newRow) => setJustAddedId(newRow.id) },
+    );
     setDoctorId("");
     setLocationId("");
     setProductId("");
@@ -115,7 +122,7 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
   return (
     <div className="space-y-3">
       {visit.prescriptions.map((row) => (
-        <PrescriptionRow key={row.id} row={row} title={titleFor(row)} fields={fields} readOnly={readOnly} update={update} remove={remove} />
+        <PrescriptionRow key={row.id} row={row} title={titleFor(row)} fields={fields} readOnly={readOnly} update={update} remove={remove} defaultExpanded={row.id === justAddedId} />
       ))}
       {!visit.prescriptions.length && <p className="text-sm text-slate-500">No prescription observations added yet.</p>}
 

@@ -37,6 +37,7 @@ function ProductRow({
   readOnly,
   update,
   remove,
+  defaultExpanded,
 }: {
   row: RetailerVisitProduct;
   productName: string;
@@ -44,6 +45,7 @@ function ProductRow({
   readOnly: boolean;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitProduct>>["update"];
   remove: ReturnType<typeof useChildRowMutations<RetailerVisitProduct>>["remove"];
+  defaultExpanded: boolean;
 }) {
   const [draft, setDraft] = useState<Record<string, unknown>>(() => rowValues(row));
   useEffect(() => setDraft(rowValues(row)), [row.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -58,7 +60,7 @@ function ProductRow({
   }
 
   return (
-    <ObservationRowShell title={productName} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)}>
+    <ObservationRowShell title={productName} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)} defaultExpanded={defaultExpanded}>
       {fields.map((field) => (
         <ConfiguredField key={field.id} field={field} value={draft[field.field_key]} onChange={(value) => setDraft((prev) => ({ ...prev, [field.field_key]: value }))} disabled={readOnly} />
       ))}
@@ -81,6 +83,7 @@ export function ProductObservationSection({
   const fields = useMemo(() => effectiveFields(section).filter((field) => field.field_key !== "product_id"), [section]);
   const [selected, setSelected] = useState("");
   const [resolvingPrice, setResolvingPrice] = useState(false);
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
 
   const usedProductIds = new Set(visit.products.map((row) => row.product_id));
   const availableToAdd = activeProducts.filter((product) => !usedProductIds.has(product.product_id));
@@ -101,7 +104,7 @@ export function ProductObservationSection({
     } finally {
       setResolvingPrice(false);
     }
-    create.mutate(payload);
+    create.mutate(payload, { onSuccess: (newRow) => setJustAddedId(newRow.id) });
   }
 
   return (
@@ -113,7 +116,7 @@ export function ProductObservationSection({
       )}
 
       {visit.products.map((row) => (
-        <ProductRow key={row.id} row={row} productName={nameFor(row.product_id)} fields={fields} readOnly={readOnly} update={update} remove={remove} />
+        <ProductRow key={row.id} row={row} productName={nameFor(row.product_id)} fields={fields} readOnly={readOnly} update={update} remove={remove} defaultExpanded={row.id === justAddedId} />
       ))}
 
       {!visit.products.length && <p className="text-sm text-slate-500">No product observations added yet.</p>}

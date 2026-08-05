@@ -227,7 +227,9 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
           )}
         </Card>
 
-        <nav className="flex flex-wrap gap-2" aria-label="Visit sections">
+        {/* Compact horizontal progress strip below lg; a vertical connected stepper from lg up --
+            both render the same anchor links / status vocabulary the section-status tests assert on. */}
+        <nav className="flex gap-2 overflow-x-auto pb-1 lg:hidden" aria-label="Visit sections">
           {sections.map((section) => {
             const status = computeSectionStatus(template, visit, section.section_key);
             const style = SECTION_STATUS_STYLES[status];
@@ -235,7 +237,7 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
               <a
                 key={section.id}
                 href={`#visit-section-${section.section_key}`}
-                className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm hover:text-brand-700"
+                className="flex min-w-max items-center gap-1.5 rounded-full bg-white px-3 py-1.5 text-xs font-bold text-slate-600 shadow-sm hover:text-brand-700 dark:bg-surface dark:text-ink-secondary dark:hover:text-brand-300"
                 title={`${section.label}: ${style.label}`}
               >
                 <span className={`h-1.5 w-1.5 rounded-full ${style.dot}`} aria-hidden="true" />
@@ -244,6 +246,41 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
               </a>
             );
           })}
+        </nav>
+        {/* Distinct accessible name from the mobile <nav> above -- both are always in the DOM
+            (Tailwind's lg:hidden/hidden lg:block only affects CSS visibility, not the a11y
+            tree), so two landmarks sharing one name would both be ambiguous for screen-reader
+            landmark navigation and for `getByRole("navigation", { name: /visit sections/i })`. */}
+        <nav className="hidden lg:block" aria-label="Visit section stepper">
+          <Card className="p-3">
+            <ol className="relative space-y-0.5">
+              {sections.map((section, index) => {
+                const status = computeSectionStatus(template, visit, section.section_key);
+                const style = SECTION_STATUS_STYLES[status];
+                const isLast = index === sections.length - 1;
+                return (
+                  <li key={section.id} className="relative">
+                    <a
+                      href={`#visit-section-${section.section_key}`}
+                      className="group flex items-start gap-3 rounded-xl px-2 py-2.5 text-sm hover:bg-slate-50 dark:hover:bg-surface-muted"
+                      title={`${section.label}: ${style.label}`}
+                    >
+                      <span className="relative flex shrink-0 flex-col items-center">
+                        <span className={`z-10 grid size-5 place-items-center rounded-full ${status === "complete" ? "bg-emerald-500" : status === "required" ? "bg-rose-500" : status === "in_progress" ? "bg-amber-500" : "bg-slate-200 dark:bg-surface-muted"}`} aria-hidden="true">
+                          <span className="size-1.5 rounded-full bg-white" />
+                        </span>
+                        {!isLast && <span className="mt-0.5 h-full min-h-[18px] w-px flex-1 bg-slate-200 dark:bg-line" aria-hidden="true" />}
+                      </span>
+                      <span className="min-w-0 flex-1 pt-0.5">
+                        <span className="block truncate font-bold text-slate-700 group-hover:text-brand-700 dark:text-ink-secondary dark:group-hover:text-brand-300">{section.label}</span>
+                        <span className={`text-[10px] font-black uppercase tracking-wide ${style.text}`}>{style.label}</span>
+                      </span>
+                    </a>
+                  </li>
+                );
+              })}
+            </ol>
+          </Card>
         </nav>
 
         <Card className="space-y-4 p-4">

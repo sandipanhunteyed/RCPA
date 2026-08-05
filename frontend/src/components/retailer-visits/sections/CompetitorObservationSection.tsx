@@ -43,6 +43,7 @@ function CompetitorRow({
   pendingRequest,
   update,
   remove,
+  defaultExpanded,
 }: {
   row: RetailerVisitCompetitor;
   fields: ReturnType<typeof effectiveFields>;
@@ -51,6 +52,7 @@ function CompetitorRow({
   pendingRequest: ReturnType<typeof useMyMasterRequests>["items"][number] | undefined;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitCompetitor>>["update"];
   remove: ReturnType<typeof useChildRowMutations<RetailerVisitCompetitor>>["remove"];
+  defaultExpanded: boolean;
 }) {
   const [draft, setDraft] = useState<Record<string, unknown>>(() => rowValues(row));
   useEffect(() => setDraft(rowValues(row)), [row.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -70,7 +72,7 @@ function CompetitorRow({
   }
 
   return (
-    <ObservationRowShell title={competitorName} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)}>
+    <ObservationRowShell title={competitorName} dirty={dirty} saving={saving} deleting={deleting} readOnly={readOnly} onSave={handleSave} onDelete={() => remove.mutate(row.id)} defaultExpanded={defaultExpanded}>
       {pendingRequest ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 sm:col-span-2">
           <span className="text-xs font-bold text-slate-500">Master request:</span>
@@ -101,6 +103,7 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
   const [mappedProductId, setMappedProductId] = useState("");
   const [competitorCompanyId, setCompetitorCompanyId] = useState("");
   const [dialogConfig, setDialogConfig] = useState<MasterRequestDialogConfig | null>(null);
+  const [justAddedId, setJustAddedId] = useState<string | null>(null);
   const myCompetitorRequests = useMyMasterRequests("competitor");
 
   const nameFor = (row: RetailerVisitCompetitor) => {
@@ -117,12 +120,15 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
 
   function handleAdd() {
     if (!competitorProductId && !brandName.trim()) return;
-    create.mutate({
-      competitor_product_id: competitorProductId || undefined,
-      brand_name: brandName.trim() || undefined,
-      mapped_product_id: mappedProductId || undefined,
-      competitor_company_id: competitorCompanyId || undefined,
-    });
+    create.mutate(
+      {
+        competitor_product_id: competitorProductId || undefined,
+        brand_name: brandName.trim() || undefined,
+        mapped_product_id: mappedProductId || undefined,
+        competitor_company_id: competitorCompanyId || undefined,
+      },
+      { onSuccess: (newRow) => setJustAddedId(newRow.id) },
+    );
     setCompetitorProductId("");
     setBrandName("");
     setMappedProductId("");
@@ -132,7 +138,7 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
   return (
     <div className="space-y-3">
       {visit.competitors.map((row) => (
-        <CompetitorRow key={row.id} row={row} fields={fields} readOnly={readOnly} competitorName={nameFor(row)} pendingRequest={pendingRequestFor(row)} update={update} remove={remove} />
+        <CompetitorRow key={row.id} row={row} fields={fields} readOnly={readOnly} competitorName={nameFor(row)} pendingRequest={pendingRequestFor(row)} update={update} remove={remove} defaultExpanded={row.id === justAddedId} />
       ))}
       {!visit.competitors.length && <p className="text-sm text-slate-500">No competitor observations added yet.</p>}
 
@@ -203,7 +209,7 @@ export function CompetitorObservationSection({ visit, section, readOnly }: { vis
         onSubmitted={(request) => {
           myCompetitorRequests.refetch();
           if (!readOnly) {
-            create.mutate({ brand_name: request.requested_name, custom_values: { [PENDING_REQUEST_KEY]: request.id } });
+            create.mutate({ brand_name: request.requested_name, custom_values: { [PENDING_REQUEST_KEY]: request.id } }, { onSuccess: (newRow) => setJustAddedId(newRow.id) });
           }
           toast({ title: "Competitor observation added", description: "It will use the official master once the request is approved.", tone: "success" });
         }}

@@ -6,6 +6,10 @@ import { Plus, Search } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { MasterRequestCreateDialog, type MasterRequestDialogConfig } from "@/components/master-requests/MasterRequestCreateDialog";
 import {
   CommentsList,
@@ -80,16 +84,16 @@ export default function MyMasterRequestsPage() {
   return (
     <AppShell>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Field force</p>
-            <h2 className="text-2xl font-black tracking-tight text-brand-900">My Master Requests</h2>
-            <p className="text-sm text-slate-500">Track everything you have requested -- Doctors, Retailers, Beats, Hospitals and Competitors -- through the Master Request review process.</p>
-          </div>
-          <Button type="button" onClick={() => setTypePicker(true)}>
-            <Plus size={15} /> New Request
-          </Button>
-        </div>
+        <PageHeader
+          title="My Master Requests"
+          description="Track everything you have requested -- Doctors, Retailers, Beats, Hospitals and Competitors -- through the Master Request review process."
+          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Field force</p>}
+          actions={
+            <Button type="button" onClick={() => setTypePicker(true)}>
+              <Plus size={15} /> New Request
+            </Button>
+          }
+        />
 
         <Card className="rounded-2xl border-slate-200 p-4 shadow-sm">
           <div className="grid gap-3 lg:grid-cols-[1.5fr_220px_220px]">
@@ -116,22 +120,12 @@ export default function MyMasterRequestsPage() {
 
         <Card className="overflow-hidden rounded-2xl border-slate-200 shadow-sm">
           {requests.isLoading ? (
-            <div className="space-y-3 p-4">
-              {Array.from({ length: 5 }).map((_, index) => (
-                <div key={index} className="skeleton h-16 rounded-xl" />
-              ))}
-            </div>
+            <div className="p-4"><LoadingState rows={5} /></div>
           ) : requests.isError ? (
-            <div className="p-6">
-              <p className="text-sm font-bold text-rose-600">Could not load your requests right now.</p>
-              <Button className="mt-3" variant="secondary" onClick={() => requests.refetch()}>
-                Retry
-              </Button>
-            </div>
+            <div className="p-6"><ErrorState description="Could not load your requests right now." onRetry={() => requests.refetch()} /></div>
           ) : !items.length ? (
             <div className="p-6">
-              <h3 className="text-lg font-black text-brand-900">No requests yet</h3>
-              <p className="mt-2 text-sm text-slate-500">Use "New Request" above, or request a doctor, practice location or competitor directly from a retailer visit.</p>
+              <EmptyState title="No requests yet" description={'Use "New Request" above, or request a doctor, practice location or competitor directly from a retailer visit.'} />
             </div>
           ) : (
             <>
@@ -187,9 +181,9 @@ export default function MyMasterRequestsPage() {
       </div>
 
       {typePicker ? (
-        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8">
-          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-soft">
-            <h3 className="text-lg font-black text-brand-900">What would you like to request?</h3>
+        <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 py-8 dark:bg-black/60">
+          <div className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-soft dark:border-line dark:bg-surface dark:shadow-none">
+            <h3 className="text-lg font-black text-brand-900 dark:text-brand-200">What would you like to request?</h3>
             <div className="mt-4 space-y-2">
               {CREATABLE_TYPES.map((type) => (
                 <Button

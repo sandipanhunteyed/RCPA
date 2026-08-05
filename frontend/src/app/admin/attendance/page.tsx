@@ -8,6 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SummaryCards, type SummaryCardItem } from "@/components/shared/SummaryCards";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { LoadingState } from "@/components/shared/LoadingState";
+import { SlideOverDrawer } from "@/components/shared/SlideOverDrawer";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { MasterSearchSelect } from "@/components/shared/MasterSearchSelect";
 import { api, pageUrl } from "@/lib/api";
@@ -35,15 +41,6 @@ function today() {
 function formatTime(value: string | null) {
   if (!value) return "-";
   return new Date(value).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
-}
-
-function StatCard({ label, value, tone }: { label: string; value: number; tone?: "warning" | "danger" }) {
-  return (
-    <Card className="p-5">
-      <p className="text-xs font-black uppercase tracking-wide text-slate-400">{label}</p>
-      <p className={`mt-2 text-2xl font-black ${tone === "warning" ? "text-amber-600" : tone === "danger" ? "text-rose-600" : "text-brand-900"}`}>{value}</p>
-    </Card>
-  );
 }
 
 export default function AdminAttendancePage() {
@@ -81,19 +78,27 @@ export default function AdminAttendancePage() {
     onError: (error) => toast({ title: "Could not update attendance", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
+  const summaryItems: SummaryCardItem[] = [
+    { key: "present", label: "Present", value: summary.data?.present ?? 0, tone: "success" },
+    { key: "half-day", label: "Half Day", value: summary.data?.half_day ?? 0, tone: "warning" },
+    { key: "on-leave", label: "On Leave", value: summary.data?.on_leave ?? 0 },
+    { key: "absent", label: "Marked Absent", value: summary.data?.absent ?? 0, tone: "danger" },
+    { key: "late", label: "Late Arrivals", value: summary.data?.late ?? 0, tone: "warning" },
+  ];
+
   return (
     <AppShell>
-      <div className="space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Operations</p>
-            <h2 className="text-2xl font-black tracking-tight text-brand-900">Attendance</h2>
-            <p className="text-sm text-slate-500">Who punched in, who's late, and who needs a manual correction.</p>
-          </div>
-          <Button type="button" variant="secondary" onClick={() => setMarkOpen(true)}>
-            <Clock size={15} /> Mark Attendance
-          </Button>
-        </div>
+      <div className="space-y-5">
+        <PageHeader
+          title="Attendance"
+          description="Who punched in, who's late, and who needs a manual correction."
+          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Operations</p>}
+          actions={
+            <Button type="button" variant="secondary" onClick={() => setMarkOpen(true)}>
+              <Clock size={15} /> Mark Attendance
+            </Button>
+          }
+        />
 
         <PageHelp
           purpose="A day-by-day view of every employee's attendance -- punch times, status, and lateness -- plus a manual override for leave or corrections."
@@ -106,13 +111,7 @@ export default function AdminAttendancePage() {
           <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         </label>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <StatCard label="Present" value={summary.data?.present ?? 0} />
-          <StatCard label="Half Day" value={summary.data?.half_day ?? 0} tone="warning" />
-          <StatCard label="On Leave" value={summary.data?.on_leave ?? 0} />
-          <StatCard label="Marked Absent" value={summary.data?.absent ?? 0} tone="danger" />
-          <StatCard label="Late Arrivals" value={summary.data?.late ?? 0} tone="warning" />
-        </div>
+        <SummaryCards items={summaryItems} />
 
         <Card className="p-5">
           <div className="grid gap-4 md:grid-cols-3">
@@ -147,18 +146,17 @@ export default function AdminAttendancePage() {
 
         <Card className="overflow-hidden">
           {list.isLoading ? (
-            <div className="p-6 text-sm text-slate-500">Loading attendance...</div>
+            <div className="p-6"><LoadingState rows={5} /></div>
           ) : list.isError ? (
-            <div className="p-6 text-sm text-rose-600">Could not load attendance right now.</div>
+            <div className="p-6"><ErrorState description="Could not load attendance right now." onRetry={() => list.refetch()} /></div>
           ) : !list.data?.items.length ? (
-            <div className="p-8 text-center">
-              <p className="font-bold text-slate-700">No attendance recorded for this filter yet.</p>
-              <p className="mt-1 text-sm text-slate-500">Employees show up here once they punch in, or after you mark their attendance manually.</p>
+            <div className="p-6">
+              <EmptyState icon={Clock} title="No attendance recorded for this filter yet" description="Employees show up here once they punch in, or after you mark their attendance manually." />
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-sm">
-                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
                   <tr>
                     <th className="p-4">Employee</th>
                     <th className="p-4">Punch In</th>
@@ -200,52 +198,52 @@ export default function AdminAttendancePage() {
         </Card>
       </div>
 
-      {markOpen && (
-        <div className="fixed inset-0 z-40 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/70 bg-white p-5 shadow-soft">
-            <h2 className="text-lg font-black text-brand-900">Mark Attendance</h2>
-            <p className="mt-1 text-sm text-slate-500">For leave, or a correction that can't come from a punch.</p>
-            <div className="mt-4 space-y-3">
-              <MasterSearchSelect
-                label="Employee"
-                value={markUserId}
-                onChange={setMarkUserId}
-                options={(users.data?.items ?? []).map((item) => ({ id: item.id, label: item.name, hint: item.email }))}
-                isLoading={users.isLoading}
-                isError={users.isError}
-                placeholder="Select an employee"
-                allowEmpty={false}
-                required
-              />
-              <label className="block text-sm">
-                <span className="text-xs text-slate-500">Status</span>
-                <select value={markStatus} onChange={(event) => setMarkStatus(event.target.value as AttendanceStatus)}>
-                  <option value="present">Present</option>
-                  <option value="half_day">Half Day</option>
-                  <option value="on_leave">On Leave</option>
-                  <option value="absent">Absent</option>
-                </select>
-              </label>
-              <label className="block text-sm">
-                <span className="text-xs text-slate-500">Remarks</span>
-                <textarea value={markRemarks} onChange={(event) => setMarkRemarks(event.target.value)} rows={3} placeholder="Optional" />
-              </label>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <Button type="button" variant="secondary" onClick={() => setMarkOpen(false)}>
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                disabled={!markUserId || mark.isPending}
-                onClick={() => mark.mutate({ user_id: markUserId, attendance_date: date, status: markStatus, remarks: markRemarks || undefined })}
-              >
-                {mark.isPending ? "Saving..." : "Save"}
-              </Button>
-            </div>
+      <SlideOverDrawer
+        open={markOpen}
+        title="Mark Attendance"
+        description="For leave, or a correction that can't come from a punch."
+        onClose={() => setMarkOpen(false)}
+        width="sm"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setMarkOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!markUserId || mark.isPending}
+              onClick={() => mark.mutate({ user_id: markUserId, attendance_date: date, status: markStatus, remarks: markRemarks || undefined })}
+            >
+              {mark.isPending ? "Saving..." : "Save"}
+            </Button>
           </div>
-        </div>
-      )}
+        }
+      >
+        <MasterSearchSelect
+          label="Employee"
+          value={markUserId}
+          onChange={setMarkUserId}
+          options={(users.data?.items ?? []).map((item) => ({ id: item.id, label: item.name, hint: item.email }))}
+          isLoading={users.isLoading}
+          isError={users.isError}
+          placeholder="Select an employee"
+          allowEmpty={false}
+          required
+        />
+        <label className="block text-sm">
+          <span className="text-xs text-slate-500">Status</span>
+          <select value={markStatus} onChange={(event) => setMarkStatus(event.target.value as AttendanceStatus)}>
+            <option value="present">Present</option>
+            <option value="half_day">Half Day</option>
+            <option value="on_leave">On Leave</option>
+            <option value="absent">Absent</option>
+          </select>
+        </label>
+        <label className="block text-sm">
+          <span className="text-xs text-slate-500">Remarks</span>
+          <textarea value={markRemarks} onChange={(event) => setMarkRemarks(event.target.value)} rows={3} placeholder="Optional" />
+        </label>
+      </SlideOverDrawer>
     </AppShell>
   );
 }

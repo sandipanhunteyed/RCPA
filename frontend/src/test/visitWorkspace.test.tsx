@@ -220,6 +220,19 @@ describe("VisitWorkspace runtime rendering", () => {
     expect(nav).toHaveTextContent("Complete"); // Visit Context, always complete
   });
 
+  it("renders a distinct desktop section stepper landmark alongside the mobile compact nav, both with the same status vocabulary", async () => {
+    fetchRetailerVisitMock.mockResolvedValue(makeVisit({ status: "draft" }));
+    fetchDefaultVisitTemplateMock.mockResolvedValue(makeTemplate({ sections: ALL_SECTIONS, require_doctor_reference: true }));
+
+    renderWithClient(<VisitWorkspace visitId="visit-1" />);
+    const mobileNav = await screen.findByRole("navigation", { name: /visit sections/i });
+    const stepperNav = screen.getByRole("navigation", { name: "Visit section stepper" });
+
+    expect(mobileNav).not.toBe(stepperNav);
+    expect(stepperNav).toHaveTextContent("Complete");
+    expect(stepperNav).toHaveTextContent("Required");
+  });
+
   it("shows an in_progress section indicator once the visit is actively underway, and displays overall completion plus outstanding required sections", async () => {
     fetchRetailerVisitMock.mockResolvedValue(makeVisit({ status: "in_progress", check_in_at: "2026-07-25T09:00:00Z" }));
     fetchDefaultVisitTemplateMock.mockResolvedValue(makeTemplate({ sections: ALL_SECTIONS, require_doctor_reference: true }));

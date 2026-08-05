@@ -6,6 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Search, ShoppingCart } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { SummaryCards, type SummaryCardItem } from "@/components/shared/SummaryCards";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { fetchOrders } from "@/lib/orderApi";
@@ -30,15 +35,6 @@ function formatAmount(value: string | number | null) {
   return `Rs ${Number(value).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 }
 
-function StatCard({ label, value }: { label: string; value: number }) {
-  return (
-    <Card className="p-5">
-      <p className="text-xs font-black uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-2 text-2xl font-black text-brand-900">{value}</p>
-    </Card>
-  );
-}
-
 export default function OrdersPage() {
   const [status, setStatus] = useState<OrderStatus | "">("");
   const [territoryId, setTerritoryId] = useState("");
@@ -59,16 +55,25 @@ export default function OrdersPage() {
   const dispatchedCount = useQuery({ queryKey: ["orders", "count", "dispatched"], queryFn: () => fetchOrders({ status: "dispatched", size: 1 }) });
   const deliveredCount = useQuery({ queryKey: ["orders", "count", "delivered"], queryFn: () => fetchOrders({ status: "delivered", size: 1 }) });
 
+  const summaryItems: SummaryCardItem[] = [
+    { key: "pending", label: "Pending", value: pendingCount.data?.total ?? 0 },
+    { key: "confirmed", label: "Confirmed", value: confirmedCount.data?.total ?? 0 },
+    { key: "dispatched", label: "Dispatched", value: dispatchedCount.data?.total ?? 0 },
+    { key: "delivered", label: "Delivered", value: deliveredCount.data?.total ?? 0, tone: "success" },
+  ];
+
   return (
     <AppShell>
-      <div className="space-y-6">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
-            <ShoppingCart size={14} /> Operations
-          </div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Orders</h2>
-          <p className="text-sm text-slate-500">Retailer orders collected during visits, ready for confirmation and dispatch.</p>
-        </div>
+      <div className="space-y-5">
+        <PageHeader
+          title="Orders"
+          description="Retailer orders collected during visits, ready for confirmation and dispatch."
+          meta={
+            <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200">
+              <ShoppingCart size={14} /> Operations
+            </div>
+          }
+        />
 
         <PageHelp
           purpose="Every order an MR collects while logging a retailer order quantity during a visit lands here automatically -- nothing to create manually."
@@ -76,12 +81,7 @@ export default function OrdersPage() {
           nextStep="For sales totals by retailer or MR, see Reports -> Retail Visit Reports / User & Productivity Reports."
         />
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <StatCard label="Pending" value={pendingCount.data?.total ?? 0} />
-          <StatCard label="Confirmed" value={confirmedCount.data?.total ?? 0} />
-          <StatCard label="Dispatched" value={dispatchedCount.data?.total ?? 0} />
-          <StatCard label="Delivered" value={deliveredCount.data?.total ?? 0} />
-        </div>
+        <SummaryCards items={summaryItems} />
 
         <Card className="p-5">
           <div className="grid gap-4 md:grid-cols-4">
@@ -123,18 +123,17 @@ export default function OrdersPage() {
 
         <Card className="overflow-hidden">
           {orders.isLoading ? (
-            <div className="p-6 text-sm text-slate-500">Loading orders...</div>
+            <div className="p-6"><LoadingState rows={5} /></div>
           ) : orders.isError ? (
-            <div className="p-6 text-sm text-rose-600">Could not load orders right now.</div>
+            <div className="p-6"><ErrorState description="Could not load orders right now." onRetry={() => orders.refetch()} /></div>
           ) : !orders.data?.items.length ? (
-            <div className="p-8 text-center">
-              <p className="font-bold text-slate-700">No orders yet.</p>
-              <p className="mt-1 text-sm text-slate-500">An order appears here automatically once an MR records a retailer order quantity and submits the visit.</p>
+            <div className="p-6">
+              <EmptyState icon={ShoppingCart} title="No orders yet" description="An order appears here automatically once an MR records a retailer order quantity and submits the visit." />
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-sm">
-                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
                   <tr>
                     <th className="p-4">Order</th>
                     <th className="p-4">Retailer</th>

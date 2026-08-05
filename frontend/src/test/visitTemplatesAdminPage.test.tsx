@@ -21,6 +21,7 @@ const detailMock = vi.fn();
 const createMock = vi.fn();
 const activateMock = vi.fn();
 const cloneMock = vi.fn();
+const deleteMock = vi.fn();
 const updateTemplateMock = vi.fn();
 const setActiveProductsMock = vi.fn();
 
@@ -30,6 +31,7 @@ vi.mock("@/lib/visitTemplateApi", () => ({
   createVisitTemplate: (name: string) => createMock(name),
   activateVisitTemplate: (id: string) => activateMock(id),
   cloneVisitTemplate: (id: string, name?: string) => cloneMock(id, name),
+  deleteVisitTemplate: (id: string) => deleteMock(id),
   updateVisitTemplate: (id: string, patch: unknown) => updateTemplateMock(id, patch),
   setVisitTemplateActiveProducts: (id: string, productIds: string[]) => setActiveProductsMock(id, productIds),
 }));
@@ -135,5 +137,63 @@ describe("VisitTemplatesAdminPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /save gps rules/i }));
 
     await waitFor(() => expect(updateTemplateMock).toHaveBeenCalledWith("tpl-1", expect.objectContaining({ gps_required: true })));
+  });
+
+  it("labels an active-but-not-default template as Active, not Inactive", async () => {
+    listTemplatesMock.mockResolvedValue([
+      { id: "tpl-1", name: "Default Visit Template", is_default: true, is_active: true, updated_at: "2026-01-01T00:00:00Z" },
+      { id: "tpl-2", name: "Regional Visit Template", is_default: false, is_active: true, updated_at: "2026-01-02T00:00:00Z" },
+      { id: "tpl-3", name: "Old Draft Template", is_default: false, is_active: false, updated_at: "2026-01-03T00:00:00Z" },
+    ]);
+    detailMock.mockResolvedValue(fullTemplate());
+
+    renderWithClient(<VisitTemplatesAdminPage />);
+    await screen.findByText("Default Visit Template");
+
+    expect(screen.getByText("Regional Visit Template").closest("button")).toHaveTextContent("Active");
+    expect(screen.getByText("Regional Visit Template").closest("button")).not.toHaveTextContent("Inactive");
+    expect(screen.getByText("Old Draft Template").closest("button")).toHaveTextContent("Inactive");
+  });
+
+  it("filters the template list by search and by status", async () => {
+    const user = userEvent.setup();
+    listTemplatesMock.mockResolvedValue([
+      { id: "tpl-1", name: "Default Visit Template", is_default: true, is_active: true, updated_at: "2026-01-01T00:00:00Z" },
+      { id: "tpl-2", name: "Regional Visit Template", is_default: false, is_active: true, updated_at: "2026-01-02T00:00:00Z" },
+      { id: "tpl-3", name: "Old Draft Template", is_default: false, is_active: false, updated_at: "2026-01-03T00:00:00Z" },
+    ]);
+    detailMock.mockResolvedValue(fullTemplate());
+
+    renderWithClient(<VisitTemplatesAdminPage />);
+    await screen.findByText("Default Visit Template");
+
+    await user.type(screen.getByLabelText("Search templates"), "regional");
+    expect(screen.queryByText("Default Visit Template")).not.toBeInTheDocument();
+    expect(screen.getByText("Regional Visit Template")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("Search templates"));
+    await user.selectOptions(screen.getByLabelText("Filter by status"), "inactive");
+    expect(screen.queryByText("Default Visit Template")).not.toBeInTheDocument();
+    expect(screen.getByText("Old Draft Template")).toBeInTheDocument();
+  });
+
+  it("deletes a template from the row context menu after confirming", async () => {
+    const user = userEvent.setup();
+    listTemplatesMock.mockResolvedValue([
+      { id: "tpl-1", name: "Default Visit Template", is_default: true, is_active: true, updated_at: "2026-01-01T00:00:00Z" },
+      { id: "tpl-2", name: "Regional Visit Template", is_default: false, is_active: true, updated_at: "2026-01-02T00:00:00Z" },
+    ]);
+    detailMock.mockResolvedValue(fullTemplate());
+    deleteMock.mockResolvedValue({});
+
+    renderWithClient(<VisitTemplatesAdminPage />);
+    await screen.findByText("Regional Visit Template");
+
+    await user.click(screen.getByRole("button", { name: "More actions for Regional Visit Template" }));
+    await user.click(screen.getByRole("button", { name: /delete/i }));
+    expect(await screen.findByText('"Regional Visit Template" will be permanently removed. This cannot be undone.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Delete Template" }));
+    await waitFor(() => expect(deleteMock).toHaveBeenCalledWith("tpl-2"));
   });
 });

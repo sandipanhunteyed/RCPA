@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Archive, FileText, HeartPulse, MapPinned, Store, UserPlus } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { StatCard } from "@/components/dashboard/StatCard";
 import { ProductProgressChart } from "@/components/dashboard/ProductProgressChart";
 import { TeamPerformanceChart } from "@/components/dashboard/TeamPerformanceChart";
@@ -30,18 +31,19 @@ export default function DashboardPage() {
   const team = useQuery({ queryKey: ["team-performance"], queryFn: () => api<ChartPoint[]>("/dashboard/team-performance"), enabled: isAdmin || isManager });
   const competitor = useQuery({ queryKey: ["competitor-price"], queryFn: () => api<ChartPoint[]>("/dashboard/competitor-price-comparison"), enabled: isAdmin });
   const s = summary.data;
+  const teamPerformanceChart = (
+    <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
+      <TeamPerformanceChart data={team.data ?? []} />
+    </ChartShell>
+  );
   return (
     <AppShell>
-      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><HeartPulse size={14} /> Business command center</div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Dashboard</h2>
-          <p className="muted-copy">
-            {isAdmin ? "Configuration status, pending requests, today's visits and survey analytics." : isManager ? "Your team's performance, pending approvals and today's visits." : "Today's retailers, draft visits and your pending requests."}
-          </p>
-        </div>
-        {isAdmin && <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm">Live data from survey and master APIs</div>}
-      </div>
+      <PageHeader
+        title="Dashboard"
+        description={isAdmin ? "Configuration status, pending requests, today's visits and survey analytics." : isManager ? "Your team's performance, pending approvals and today's visits." : "Today's retailers, draft visits and your pending requests."}
+        meta={<div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200"><HeartPulse size={14} /> Business command center</div>}
+        actions={isAdmin ? <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm dark:border-line dark:bg-surface/80 dark:text-ink-secondary">Live data from survey and master APIs</div> : undefined}
+      />
 
       <div className="mb-6">
         <VisitsDashboardSummary user={authUser.data} />
@@ -56,11 +58,7 @@ export default function DashboardPage() {
         <OrderFulfilmentOverview user={authUser.data} />
       </div>
 
-      {isManager && !isAdmin && (
-        <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
-          <TeamPerformanceChart data={team.data ?? []} />
-        </ChartShell>
-      )}
+      {isManager && !isAdmin && teamPerformanceChart}
 
       {isAdmin && (
         <>
@@ -75,7 +73,7 @@ export default function DashboardPage() {
           </div>
           <div className="mt-5 grid gap-5 xl:grid-cols-2">
             <ChartShell title="Product-wise Progress" subtitle="Completion trend by active product templates."><ProductProgressChart data={product.data ?? []} /></ChartShell>
-            <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage."><TeamPerformanceChart data={team.data ?? []} /></ChartShell>
+            {teamPerformanceChart}
             <ChartShell title="Competitor Pricing Comparison" subtitle="MRP intelligence collected from the market."><CompetitorPriceChart data={competitor.data ?? []} /></ChartShell>
           </div>
         </>

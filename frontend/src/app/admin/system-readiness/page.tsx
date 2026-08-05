@@ -3,7 +3,9 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { PageHelp } from "@/components/shared/PageHelp";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { ReadinessChecklist } from "@/components/shared/ReadinessChecklist";
 import { useSystemReadiness } from "@/lib/systemReadiness";
 
@@ -13,16 +15,16 @@ export default function SystemReadinessPage() {
   return (
     <AppShell>
       <div className="space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Configuration</p>
-            <h2 className="text-2xl font-black tracking-tight text-brand-900">System Readiness</h2>
-            <p className="text-sm text-slate-500">A single place to confirm the system is ready for field use before Medical Representatives start creating Retailer Visits.</p>
-          </div>
-          {!readiness.isLoading && (
-            <Badge tone={readiness.overallReady ? "green" : "red"}>{readiness.overallReady ? "System Ready" : "Setup Incomplete"}</Badge>
-          )}
-        </div>
+        <PageHeader
+          title="System Readiness"
+          description="A single place to confirm the system is ready for field use before Medical Representatives start creating Retailer Visits."
+          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Configuration</p>}
+          actions={
+            !readiness.isLoading ? (
+              <Badge tone={readiness.overallReady ? "green" : "red"}>{readiness.overallReady ? "System Ready" : "Setup Incomplete"}</Badge>
+            ) : undefined
+          }
+        />
 
         <PageHelp
           purpose="Confirms every prerequisite Retailer Visits depends on is in place: a default Visit Template with active products, and master data (Territories, Retailers, Doctors, Competitors, etc.)."
@@ -31,7 +33,7 @@ export default function SystemReadinessPage() {
         />
 
         {readiness.isLoading ? (
-          <Card className="p-6 text-sm text-slate-500">Checking system readiness...</Card>
+          <Card className="p-6"><LoadingState rows={4} /></Card>
         ) : (
           <Card className="p-5">
             <ReadinessChecklist items={readiness.items} />

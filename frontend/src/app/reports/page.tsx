@@ -7,6 +7,9 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, FileBarChart2, FileSpreadsheet, Layers3 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { api } from "@/lib/api";
 import type { ReportCatalogItem } from "@/types/report";
 
@@ -29,28 +32,28 @@ function ReportsPageContent() {
 
   return (
     <AppShell>
-      <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><BarChart3 size={14} /> Reports center</div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">{requestedCategory ?? "Reports & Analytics"}</h2>
-          <p className="muted-copy">
-            {requestedCategory
-              ? "Live reports in this category, ready to open, filter and export."
-              : "Open live business reports for surveys, products, territories, doctors, retailers and team productivity."}
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {requestedCategory && (
-            <Link href="/reports" className="text-sm font-bold text-brand-700 underline">
-              View all reports
-            </Link>
-          )}
-          <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm">{catalog.data?.length ?? 0} live reports available</div>
-        </div>
-      </div>
+      <PageHeader
+        title={requestedCategory ?? "Reports & Analytics"}
+        description={
+          requestedCategory
+            ? "Live reports in this category, ready to open, filter and export."
+            : "Open live business reports for surveys, products, territories, doctors, retailers and team productivity."
+        }
+        meta={<div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200"><BarChart3 size={14} /> Reports center</div>}
+        actions={
+          <>
+            {requestedCategory && (
+              <Link href="/reports" className="text-sm font-bold text-brand-700 underline dark:text-brand-300">
+                View all reports
+              </Link>
+            )}
+            <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm dark:border-line dark:bg-surface/80 dark:text-ink-secondary">{catalog.data?.length ?? 0} live reports available</div>
+          </>
+        }
+      />
 
-      {catalog.isLoading ? <Card className="p-6 text-sm text-slate-500">Loading report catalog...</Card> : null}
-      {catalog.isError ? <Card className="p-6 text-sm text-rose-600">Unable to load the reports catalog right now.</Card> : null}
+      {catalog.isLoading ? <LoadingState rows={3} className="mb-6" /> : null}
+      {catalog.isError ? <div className="mb-6"><ErrorState description="Unable to load the reports catalog right now." onRetry={() => catalog.refetch()} /></div> : null}
 
       <div className="space-y-6">
         {categoriesToShow.map((category) => {

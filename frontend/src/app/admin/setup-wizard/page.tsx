@@ -6,7 +6,9 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { PageHeader } from "@/components/shared/PageHeader";
 import { PageHelp } from "@/components/shared/PageHelp";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { useSystemReadiness, type ReadinessItem } from "@/lib/systemReadiness";
 
 type WizardStep = {
@@ -43,11 +45,11 @@ export default function SetupWizardPage() {
   return (
     <AppShell>
       <div className="space-y-5">
-        <div>
-          <p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Configuration</p>
-          <h2 className="text-2xl font-black tracking-tight text-brand-900">Admin Setup Wizard</h2>
-          <p className="text-sm text-slate-500">Follow these steps in order to take the system from empty to ready for field use.</p>
-        </div>
+        <PageHeader
+          title="Admin Setup Wizard"
+          description="Follow these steps in order to take the system from empty to ready for field use."
+          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">Configuration</p>}
+        />
 
         <PageHelp
           purpose="Walks a new administrator through every prerequisite for Retailer Visits, in the order it needs to happen, instead of guessing which master data matters."
@@ -69,7 +71,7 @@ export default function SetupWizardPage() {
         </Card>
 
         {readiness.isLoading ? (
-          <Card className="p-6 text-sm text-slate-500">Checking current configuration...</Card>
+          <Card className="p-6"><LoadingState rows={4} /></Card>
         ) : (
           <ol className="space-y-3">
             {steps.map((step, index) => (

@@ -9,6 +9,9 @@ import { AppShell } from "@/components/layout/AppShell";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { ErrorState } from "@/components/shared/ErrorState";
+import { LoadingState } from "@/components/shared/LoadingState";
 import { api, downloadBinary, pageUrl } from "@/lib/api";
 import type { Page } from "@/types/master";
 import type { ReportResult } from "@/types/report";
@@ -86,9 +89,9 @@ function ExportPreviewDialog({
   const copy = formatCopy[format];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/40 px-4 py-6 backdrop-blur-sm">
-      <div className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/80 bg-white shadow-soft">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5">
+    <div className="fixed inset-0 z-50 bg-slate-950/40 px-4 py-6 backdrop-blur-sm dark:bg-black/60">
+      <div className="mx-auto flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-white/80 bg-white shadow-soft dark:border-line dark:bg-surface-elevated dark:shadow-none">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 p-5 dark:border-line">
           <div>
             <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><Eye size={14} /> Export preview</div>
             <h3 className="mt-3 text-2xl font-black text-brand-900">{report.title} ? {copy.label}</h3>
@@ -106,7 +109,7 @@ function ExportPreviewDialog({
                   <button
                     key={item}
                     onClick={() => onSelectFormat(item)}
-                    className={`rounded-xl border px-3 py-2 text-sm font-black transition ${item === format ? "border-brand-200 bg-brand-50 text-brand-800" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"}`}
+                    className={`rounded-xl border px-3 py-2 text-sm font-black transition ${item === format ? "border-brand-200 bg-brand-50 text-brand-800 dark:border-brand-900/60 dark:bg-brand-950/50 dark:text-brand-200" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-line dark:bg-surface dark:hover:bg-surface-muted"}`}
                   >
                     {formatCopy[item].label}
                   </button>
@@ -146,7 +149,7 @@ function ExportPreviewDialog({
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[860px] text-sm">
-                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400">
+                <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 dark:bg-surface">
                   <tr>{report.columns.map((column) => <th key={column.key} className="p-4">{column.label}</th>)}</tr>
                 </thead>
                 <tbody>
@@ -162,7 +165,7 @@ function ExportPreviewDialog({
           </Card>
         </div>
 
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur">
+        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-white/95 p-4 backdrop-blur dark:border-line dark:bg-surface-elevated/95">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button onClick={() => onDownload(format)}><Download size={16} /> Download {copy.label}</Button>
         </div>
@@ -200,20 +203,24 @@ export default function ReportDetailPage() {
 
   return (
     <AppShell>
-      <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div>
-          <Link href="/reports" className="inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-brand-700"><ArrowLeft size={14} /> Back to Reports</Link>
-          <div className="mt-3 inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700"><BarChart3 size={14} /> {report.data?.category ?? "Report"}</div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">{report.data?.title ?? "Loading report..."}</h2>
-          <p className="muted-copy">{report.data?.description ?? "Fetching live business data."}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" onClick={() => { setFilters({}); setAppliedFilters({}); }}><RotateCcw size={16} /> Reset</Button>
-          <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("pdf")}><Eye size={16} /> Preview PDF</Button>
-          <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("xlsx")}><FileSpreadsheet size={16} /> Preview XLSX</Button>
-          <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("csv")}><Download size={16} /> Preview CSV</Button>
-        </div>
-      </div>
+      <PageHeader
+        title={report.data?.title ?? "Loading report..."}
+        description={report.data?.description ?? "Fetching live business data."}
+        meta={
+          <>
+            <Link href="/reports" className="inline-flex items-center gap-2 text-sm font-bold text-slate-500 hover:text-brand-700 dark:text-ink-muted dark:hover:text-brand-300"><ArrowLeft size={14} /> Back to Reports</Link>
+            <div className="mt-2 inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200"><BarChart3 size={14} /> {report.data?.category ?? "Report"}</div>
+          </>
+        }
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => { setFilters({}); setAppliedFilters({}); }}><RotateCcw size={16} /> Reset</Button>
+            <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("pdf")}><Eye size={16} /> Preview PDF</Button>
+            <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("xlsx")}><FileSpreadsheet size={16} /> Preview XLSX</Button>
+            <Button variant="secondary" disabled={!report.data} onClick={() => setPreviewFormat("csv")}><Download size={16} /> Preview CSV</Button>
+          </>
+        }
+      />
 
       <Card className="mb-5 p-4">
         <div className="mb-3 flex items-center gap-2 text-sm font-black text-brand-900"><Filter size={15} /> Filters</div>
@@ -238,12 +245,12 @@ export default function ReportDetailPage() {
           <p className="section-title">Live Results</p>
           <p className="muted-copy mt-1">Showing {report.data?.rows.length ?? 0} of {report.data?.total ?? 0} rows from the live database.</p>
         </div>
-        {report.isLoading ? <div className="p-6 text-sm text-slate-500">Loading report data...</div> : null}
-        {report.isError ? <div className="p-6 text-sm text-rose-600">Unable to load this report right now.</div> : null}
+        {report.isLoading ? <div className="p-6"><LoadingState rows={5} /></div> : null}
+        {report.isError ? <div className="p-6"><ErrorState description="Unable to load this report right now." onRetry={() => report.refetch()} /></div> : null}
         {report.data ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-sm">
-              <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400">
+              <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 dark:bg-surface">
                 <tr>{report.data.columns.map((column) => <th key={column.key} className="p-4">{column.label}</th>)}</tr>
               </thead>
               <tbody>

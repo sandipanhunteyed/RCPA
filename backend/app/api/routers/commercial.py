@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user, db_session, require_permissions
 from app.core.security import utcnow
+from app.models.audit import AuditLog
 from app.models.commercial import MrTarget, PartyMonthlyBill, StockStatement, StockStatementItem
 from app.models.master import Product, Retailer
 from app.models.order import Order, OrderItem, OrderStatus
@@ -21,6 +22,7 @@ from app.schemas.commercial import (
     MrTargetRead,
     MrTargetUpdate,
     PartyBillLineItem,
+    PartyBillPaymentHistoryItem,
     PartyBillPaymentRequest,
     PartyBillStatement,
     PartyMonthlyBillRead,
@@ -329,6 +331,42 @@ async def get_party_bill_statements(
                 detail=f"Cannot generate bill for {party_label} due to missing/insufficient stock: {'; '.join(stock_warnings)}",
             )
 
+        pay_history: list[PartyBillPaymentHistoryItem] = []
+        if mb:
+            audits = list(
+                (
+                    await db.scalars(
+                        select(AuditLog)
+                        .where(
+                            AuditLog.company_id == user.company_id,
+                            AuditLog.entity_type == "party_bill",
+                            AuditLog.entity_id == mb.id,
+                            AuditLog.action == "payment_recorded",
+                        )
+                        .order_by(AuditLog.created_at.desc())
+                    )
+                ).all()
+            )
+            for a in audits:
+                aft = a.after or {}
+                pay_history.append(
+                    PartyBillPaymentHistoryItem(
+                        paid_at=str(aft.get("paid_at") or a.created_at.isoformat()),
+                        amount=Decimal(str(aft.get("amount") or "0.00")),
+                        notes=aft.get("notes"),
+                        recorded_by=aft.get("recorded_by"),
+                    )
+                )
+            if not pay_history and paid > Decimal("0.00"):
+                pay_history.append(
+                    PartyBillPaymentHistoryItem(
+                        paid_at=(mb.updated_at or mb.generated_at).isoformat(),
+                        amount=paid,
+                        notes=mb.notes or "Payment recorded",
+                        recorded_by="Admin",
+                    )
+                )
+
         results.append(
             PartyBillStatement(
                 bill_id=mb.id if mb else None,
@@ -353,6 +391,7 @@ async def get_party_bill_statements(
                 status=status,
                 stock_warnings=stock_warnings,
                 items=[PartyBillLineItem(**v) for v in item_map.values()],
+                payment_history=pay_history,
             )
         )
     return results
@@ -384,6 +423,21 @@ async def record_party_bill_payment(
     bill.status = "paid" if bill.balance_amount == 0 else "partial"
     if data.notes:
         bill.notes = data.notes
+    db.add(
+        AuditLog(
+            company_id=user.company_id,
+            actor_id=user.id,
+            entity_type="party_bill",
+            entity_id=bill.id,
+            action="payment_recorded",
+            after={
+                "amount": str(data.amount),
+                "notes": data.notes,
+                "paid_at": utcnow().isoformat(),
+                "recorded_by": user.name,
+            },
+        )
+    )
     await db.commit()
     await db.refresh(bill)
     return bill

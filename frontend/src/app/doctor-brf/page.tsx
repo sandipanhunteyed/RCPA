@@ -32,6 +32,7 @@ export default function DoctorBrfPage() {
   const [requestedAmount, setRequestedAmount] = useState("0");
   const [expectedBusiness, setExpectedBusiness] = useState("0");
   const [remarks, setRemarks] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const doctors = useQuery({
     queryKey: ["doctors-brf-select"],
@@ -106,6 +107,15 @@ export default function DoctorBrfPage() {
         </Card>
 
         <Card className="p-4">
+          <div className="mb-3">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search BRF by Doctor, MR, Purpose, or Status..."
+              className="w-full max-w-sm rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -121,7 +131,18 @@ export default function DoctorBrfPage() {
                 </tr>
               </thead>
               <tbody>
-                {(brfs.data ?? []).map((b) => (
+                {(brfs.data ?? [])
+                  .filter((b) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (b.doctor_name ?? "").toLowerCase().includes(q) ||
+                      (b.user_name ?? "").toLowerCase().includes(q) ||
+                      (b.purpose ?? "").toLowerCase().includes(q) ||
+                      (b.status ?? "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((b) => (
                   <tr key={b.id} className="border-b">
                     <td className="py-2 pr-3">{b.brf_date}</td>
                     <td className="py-2 pr-3 font-medium">{b.doctor_name || "-"}</td>

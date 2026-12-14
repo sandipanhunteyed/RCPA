@@ -37,6 +37,7 @@ export default function CampsPage() {
   const [prescriptions, setPrescriptions] = useState("0");
   const [pts, setPts] = useState("0");
   const [pob, setPob] = useState("0");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const doctors = useQuery({
     queryKey: ["doctors-camp-select"],
@@ -121,6 +122,15 @@ export default function CampsPage() {
         </Card>
 
         <Card className="p-4">
+          <div className="mb-3">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search camps by Doctor, Venue, or Date..."
+              className="w-full max-w-sm rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -136,7 +146,17 @@ export default function CampsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(camps.data ?? []).map((c) => (
+                {(camps.data ?? [])
+                  .filter((c) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (c.doctor_name ?? "").toLowerCase().includes(q) ||
+                      (c.venue ?? "").toLowerCase().includes(q) ||
+                      (c.camp_date ?? "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((c) => (
                   <tr key={c.id} className="border-b">
                     <td className="py-2 pr-3">{c.camp_date}</td>
                     <td className="py-2 pr-3 font-medium">{c.doctor_name}</td>

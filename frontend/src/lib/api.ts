@@ -1,6 +1,9 @@
 import type { MasterImportMetadata, MasterImportResult, Page } from "@/types/master";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api";
+const API_URL =
+  typeof window !== "undefined"
+    ? "/api"
+    : (process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api");
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {

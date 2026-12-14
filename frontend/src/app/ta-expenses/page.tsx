@@ -53,6 +53,7 @@ function TaExpensesInner() {
   const [daAmount, setDaAmount] = useState("0");
   const [otherAmount, setOtherAmount] = useState("0");
   const [remarks, setRemarks] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const searchParams = useSearchParams();
   const approvalsView = searchParams.get("tab") === "approvals";
@@ -204,6 +205,15 @@ function TaExpensesInner() {
         </Card>
 
         <Card className="overflow-hidden">
+          <div className="border-b border-slate-100 p-3">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search TA claims by Employee, Route, Mode, or Status..."
+              className="w-full max-w-sm rounded-lg border border-slate-200 px-3 py-1.5 text-xs"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
@@ -221,7 +231,19 @@ function TaExpensesInner() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {rows.map((x) => (
+                {rows
+                  .filter((x) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (x.user_name ?? "").toLowerCase().includes(q) ||
+                      (x.from_place ?? "").toLowerCase().includes(q) ||
+                      (x.to_place ?? "").toLowerCase().includes(q) ||
+                      (x.travel_mode ?? "").toLowerCase().includes(q) ||
+                      (x.status ?? "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((x) => (
                   <tr key={x.id} className="hover:bg-slate-50">
                     <td className="px-3 py-2.5 font-mono text-slate-700">{x.claim_date}</td>
                     <td className="px-3 py-2.5 font-medium text-slate-900">{x.user_name || "Employee"}</td>

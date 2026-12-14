@@ -128,6 +128,7 @@ export default function StockStatementPage() {
   const [periodFrom, setPeriodFrom] = useState(new Date().toISOString().slice(0, 8) + "01");
   const [periodTo, setPeriodTo] = useState(new Date().toLocaleDateString("en-CA"));
   const [multiplier, setMultiplier] = useState("1.50");
+  const [stockSearch, setStockSearch] = useState("");
   const [items, setItems] = useState<StatementItem[]>([EMPTY_ITEM()]);
   const [selected, setSelected] = useState<Statement | null>(null);
 
@@ -322,7 +323,15 @@ export default function StockStatementPage() {
             <span className="rounded bg-white px-2 py-0.5 border border-blue-200">3. Party Billing</span>
             <span>→ Auto-generates bill from orders</span>
           </div>
-          <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={stockSearch}
+              onChange={(e) => setStockSearch(e.target.value)}
+              placeholder="Search product or retailer..."
+              className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs text-slate-800"
+            />
+            <div className="flex rounded-lg border border-slate-200 bg-white p-0.5">
             <button
               type="button"
               onClick={() => setViewMode("inventory")}
@@ -337,6 +346,7 @@ export default function StockStatementPage() {
             >
               Party Stock Statements
             </button>
+          </div>
           </div>
         </div>
 
@@ -369,7 +379,13 @@ export default function StockStatementPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {(inventoryQ.data ?? []).map((inv) => {
+                  {(inventoryQ.data ?? [])
+                    .filter((inv) => {
+                      const q = stockSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return inv.name.toLowerCase().includes(q) || (inv.sku ?? "").toLowerCase().includes(q);
+                    })
+                    .map((inv) => {
                     const draft = stockDrafts[inv.product_id] ?? "";
                     return (
                       <tr key={inv.product_id} className="hover:bg-slate-50">
@@ -471,7 +487,17 @@ export default function StockStatementPage() {
 
           <div className="space-y-3">
             {retailersLive.isLoading && <p className="text-xs text-slate-500">Loading live retailer inventory status...</p>}
-            {(retailersLive.data ?? []).slice(0, retailerId ? 50 : 20).map((ret) => (
+            {(retailersLive.data ?? [])
+              .filter((ret) => {
+                const q = stockSearch.trim().toLowerCase();
+                if (!q) return true;
+                return (
+                  ret.retailer_name.toLowerCase().includes(q) ||
+                  ret.items.some((it) => it.product_name.toLowerCase().includes(q))
+                );
+              })
+              .slice(0, retailerId ? 50 : 20)
+              .map((ret) => (
               <div key={ret.retailer_id} className="rounded-xl border border-slate-200 p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div>

@@ -47,6 +47,12 @@ type BillStatement = {
   status: string;
   stock_warnings?: string[];
   items: BillLineItem[];
+  payment_history?: {
+    paid_at: string;
+    amount: string | number;
+    notes?: string | null;
+    recorded_by?: string | null;
+  }[];
 };
 
 type CompanyInfo = {
@@ -77,6 +83,7 @@ export default function PartyBillingPage() {
   const [payAmount, setPayAmount] = useState("");
   const [enforceStock, setEnforceStock] = useState(false);
   const [dueFilter, setDueFilter] = useState<"all" | "due" | "partial" | "paid">("all");
+  const [billSearch, setBillSearch] = useState("");
 
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
   const company = useQuery({
@@ -110,7 +117,17 @@ export default function PartyBillingPage() {
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
-  const activeBill = selectedBill ?? (statements.data && statements.data[0]) ?? null;
+  const filteredBills = (statements.data ?? []).filter((b) => {
+    const q = billSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      b.bill_number.toLowerCase().includes(q) ||
+      b.retailer_name.toLowerCase().includes(q) ||
+      b.order_references.some((o) => o.toLowerCase().includes(q)) ||
+      b.status.toLowerCase().includes(q)
+    );
+  });
+  const activeBill = selectedBill ?? filteredBills[0] ?? null;
   const comp = company.data;
 
   function downloadCsv(bill: BillStatement) {
@@ -144,6 +161,19 @@ export default function PartyBillingPage() {
       ["Grand Total", "", "", "", "", "", bill.total_amount],
       ["Paid", "", "", "", "", "", bill.paid_amount],
       ["Balance Due", "", "", "", "", "", bill.balance_amount],
+      [],
+      ...(bill.payment_history && bill.payment_history.length > 0
+        ? [
+            ["PAYMENT HISTORY", "DATE & TIME", "AMOUNT (RS.)", "RECORDED BY", "NOTES"],
+            ...bill.payment_history.map((ph) => [
+              "Payment",
+              new Date(ph.paid_at).toLocaleString("en-GB"),
+              ph.amount,
+              ph.recorded_by || "-",
+              ph.notes || "-",
+            ]),
+          ]
+        : []),
     ];
     const csv = [...meta, headers, ...rows, ...footer].map((r) => r.map(esc).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -261,6 +291,15 @@ export default function PartyBillingPage() {
         </div>
 
         <Card className="p-4 print:hidden">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <input
+              type="search"
+              value={billSearch}
+              onChange={(e) => setBillSearch(e.target.value)}
+              placeholder="Search bills by Bill No, Party / Retailer, Order Ref, or Status..."
+              className="w-full max-w-md rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -278,7 +317,7 @@ export default function PartyBillingPage() {
                 </tr>
               </thead>
               <tbody>
-                {(statements.data ?? [])
+                {filteredBills
                   .filter((b) => {
                     const bal = Number(b.balance_amount || 0);
                     const paid = Number(b.paid_amount || 0);
@@ -514,6 +553,36 @@ export default function PartyBillingPage() {
                 <div className="flex justify-between"><span>Paid:</span><span>Rs. {Number(activeBill.paid_amount).toFixed(2)}</span></div>
                 <div className="flex justify-between font-bold"><span>Balance Due:</span><span>Rs. {Number(activeBill.balance_amount).toFixed(2)}</span></div>
               </div>
+            </div>
+
+            <div className="mt-4 border-t border-dashed border-slate-300 pt-3">
+              <div className="mb-1.5 text-[11px] font-bold uppercase text-slate-600">
+                Payment History ({activeBill.payment_history?.length ?? 0})
+              </div>
+              {!activeBill.payment_history || activeBill.payment_history.length === 0 ? (
+                <div className="text-xs text-slate-500">No payments recorded for this bill yet.</div>
+              ) : (
+                <table className="w-full border-collapse text-left text-[11px]">
+                  <thead>
+                    <tr className="border-b border-slate-300 text-slate-600">
+                      <th className="py-1 pr-3">Date &amp; Time</th>
+                      <th className="py-1 pr-3">Recorded By</th>
+                      <th className="py-1 pr-3">Notes</th>
+                      <th className="py-1 text-right">Amount (Rs.)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeBill.payment_history.map((ph, idx) => (
+                      <tr key={idx} className="border-b border-slate-200 last:border-0">
+                        <td className="py-1 pr-3">{new Date(ph.paid_at).toLocaleString("en-GB")}</td>
+                        <td className="py-1 pr-3">{ph.recorded_by || "-"}</td>
+                        <td className="py-1 pr-3">{ph.notes || "-"}</td>
+                        <td className="py-1 text-right font-semibold">Rs. {Number(ph.amount).toFixed(2)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </Card>
         )}

@@ -56,6 +56,7 @@ export default function MrTargetsPage() {
   const [targetQty, setTargetQty] = useState("0");
   const [targetAmt, setTargetAmt] = useState("0");
   const [remarks, setRemarks] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
   const isManagerOrAdmin = Boolean(authUser.data?.role && authUser.data.role !== "field_staff");
@@ -246,6 +247,15 @@ export default function MrTargetsPage() {
         )}
 
         <Card className="p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search targets by MR, Product, or Remarks..."
+              className="w-full max-w-sm rounded-lg border border-slate-200 px-3 py-1.5 text-sm"
+            />
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-sm">
               <thead>
@@ -261,7 +271,17 @@ export default function MrTargetsPage() {
                 </tr>
               </thead>
               <tbody>
-                {(targets.data ?? []).map((t) => {
+                {(targets.data ?? [])
+                  .filter((t) => {
+                    const q = searchQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      (t.user_name ?? "").toLowerCase().includes(q) ||
+                      (t.product_name ?? "All Products").toLowerCase().includes(q) ||
+                      (t.remarks ?? "").toLowerCase().includes(q)
+                    );
+                  })
+                  .map((t) => {
                   const tq = Number(t.target_quantity || 0);
                   const rq = Number(t.received_quantity || 0);
                   const pct = tq > 0 ? ((rq / tq) * 100).toFixed(1) : "0.0";

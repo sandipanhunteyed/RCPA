@@ -44,6 +44,13 @@ class PartyBillLineItem(BaseModel):
     stock_status: str = "no_stock_record"
 
 
+class PartyBillPaymentHistoryItem(BaseModel):
+    paid_at: str
+    amount: Decimal
+    notes: str | None = None
+    recorded_by: str | None = None
+
+
 class PartyBillStatement(BaseModel):
     bill_id: uuid.UUID | None = None
     bill_number: str
@@ -67,6 +74,7 @@ class PartyBillStatement(BaseModel):
     status: str
     stock_warnings: list[str] = []
     items: list[PartyBillLineItem] = []
+    payment_history: list[PartyBillPaymentHistoryItem] = []
 
 
 class MrTargetCreate(BaseModel):

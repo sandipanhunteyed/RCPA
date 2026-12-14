@@ -34,6 +34,7 @@ class Attendance(UUIDMixin, TimestampMixin, Base):
     punch_in_accuracy_meters: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     punch_in_location_source: Mapped[str | None] = mapped_column(String(20))
     punch_in_permission_state: Mapped[str | None] = mapped_column(String(20))
+    punch_in_device_imei: Mapped[str | None] = mapped_column(String(80))
 
     punch_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     punch_out_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -41,9 +42,11 @@ class Attendance(UUIDMixin, TimestampMixin, Base):
     punch_out_accuracy_meters: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     punch_out_location_source: Mapped[str | None] = mapped_column(String(20))
     punch_out_permission_state: Mapped[str | None] = mapped_column(String(20))
+    punch_out_device_imei: Mapped[str | None] = mapped_column(String(80))
 
     total_hours: Mapped[Decimal | None] = mapped_column(Numeric(5, 2))
     is_late: Mapped[bool] = mapped_column(Boolean, default=False)
+    lock_overridden: Mapped[bool] = mapped_column(Boolean, default=False)
     remarks: Mapped[str | None] = mapped_column(Text)
     marked_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     leave_request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("leave_requests.id", ondelete="SET NULL"), index=True)

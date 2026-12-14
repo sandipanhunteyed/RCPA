@@ -7,9 +7,27 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_user, db_session, require_permissions
 from app.models.attendance import Attendance
 from app.models.user import User
-from app.schemas.attendance import AttendanceMarkRequest, AttendancePunchRequest, AttendanceRead, AttendanceSummary
+from app.schemas.attendance import (
+    AttendanceLockSettings,
+    AttendanceLockUpdateRequest,
+    AttendanceMarkRequest,
+    AttendancePunchRequest,
+    AttendanceRead,
+    AttendanceSummary,
+    AttendanceUnlockRequest,
+)
 from app.schemas.common import Page
-from app.services.attendance_service import get_attendance_summary, get_my_attendance, list_attendance, mark_attendance, punch_in, punch_out
+from app.services.attendance_service import (
+    get_attendance_summary,
+    get_lock_settings,
+    get_my_attendance,
+    list_attendance,
+    mark_attendance,
+    punch_in,
+    punch_out,
+    unlock_attendance_for_user,
+    update_lock_settings,
+)
 
 router = APIRouter(prefix="/attendance", tags=["attendance"])
 
@@ -66,3 +84,44 @@ async def attendance_summary_route(
 @router.post("/mark", response_model=AttendanceRead)
 async def mark_attendance_route(data: AttendanceMarkRequest, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(require_permissions("attendance.manage"))) -> Attendance:
     return await mark_attendance(db, user, data, request=request)
+
+
+@router.get("/lock-settings", response_model=AttendanceLockSettings)
+async def get_lock_settings_route(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> AttendanceLockSettings:
+    return AttendanceLockSettings(**(await get_lock_settings(db, user)))
+
+
+@router.put("/lock-settings", response_model=AttendanceLockSettings)
+async def update_lock_settings_route(
+    data: AttendanceLockUpdateRequest,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> AttendanceLockSettings:
+    return AttendanceLockSettings(
+        **(
+            await update_lock_settings(
+                db,
+                user,
+                enabled=data.attendance_lock_enabled,
+                lock_time=data.attendance_lock_time,
+                office_start_time=data.office_start_time,
+                office_end_time=data.office_end_time,
+                saturday_end_time=data.saturday_end_time,
+                grace_late_minutes=data.grace_late_minutes,
+                grace_early_minutes=data.grace_early_minutes,
+                weekly_off_day=data.weekly_off_day,
+                request=request,
+            )
+        )
+    )
+
+
+@router.post("/unlock", response_model=AttendanceRead)
+async def unlock_attendance_route(
+    data: AttendanceUnlockRequest,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> Attendance:
+    return await unlock_attendance_for_user(db, user, user_id=data.user_id, attendance_date=data.attendance_date, remarks=data.remarks, request=request)

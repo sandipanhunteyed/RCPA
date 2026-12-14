@@ -1,6 +1,9 @@
 from app.models.attendance import Attendance, AttendanceStatus
 from app.models.audit import AuditLog
 from app.models.beat import Beat
+from app.models.campaign import Campaign, CampaignEvent
+from app.models.commercial import MrTarget, PartyMonthlyBill, StockStatement, StockStatementItem
+from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
 from app.models.leave import Holiday, LeaveRequest, LeaveRequestStatus, LeaveType
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
@@ -25,6 +28,7 @@ from app.models.retailer_visit import (
     VisitStatus,
 )
 from app.models.survey import SurveyEntry, SurveyEntryCompetitor, SurveyEntryValue, SurveyTemplate, SurveyTemplateField
+from app.models.ta_expense import TaExpense
 from app.models.user import Company, Permission, RefreshSession, Role, User
 from app.models.visit_template import (
     VisitFieldType,
@@ -42,12 +46,17 @@ __all__ = [
     "AttendanceStatus",
     "AuditLog",
     "Beat",
+    "Campaign",
+    "CampaignEvent",
     "Company",
     "Competitor",
     "Degree",
     "Designation",
     "DeviceToken",
     "Doctor",
+    "DoctorBrf",
+    "DoctorCall",
+    "DoctorCamp",
     "Division",
     "DoctorPracticeLocation",
     "DoctorPracticeSchedule",
@@ -64,12 +73,14 @@ __all__ = [
     "MasterRequestStatus",
     "MasterRequestType",
     "MasterRequestValue",
+    "MrTarget",
     "Notification",
     "NotificationOutbox",
     "NotificationPreference",
     "Order",
     "OrderItem",
     "OrderStatus",
+    "PartyMonthlyBill",
     "Reminder",
     "ReminderAssignment",
     "ReminderDeliveryLog",
@@ -89,6 +100,8 @@ __all__ = [
     "Role",
     "ScheduleFrequency",
     "Speciality",
+    "StockStatement",
+    "StockStatementItem",
     "SurveyEntry",
     "SurveyEntryCompetitor",
     "SurveyEntryValue",

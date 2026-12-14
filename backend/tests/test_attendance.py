@@ -60,19 +60,29 @@ async def _clear_today_attendance(company_id, user_id) -> None:
     raise AssertionError("no session")
 
 
+def _set_lock(admin_headers: dict[str, str], enabled: bool, lock_time: str = "10:30") -> None:
+    res = client.put("/api/attendance/lock-settings", headers=admin_headers, json={"attendance_lock_enabled": enabled, "attendance_lock_time": lock_time})
+    res.raise_for_status()
+
+
 def test_punch_in_then_duplicate_punch_in_is_rejected():
     admin = _db_run(_admin_user())
-    mr = _db_run(_create_field_staff_user(admin.company_id))
-    _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
-    headers = _login(mr["email"], mr["password"])
+    admin_headers = _login()
+    _set_lock(admin_headers, False)
+    try:
+        mr = _db_run(_create_field_staff_user(admin.company_id))
+        _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
+        headers = _login(mr["email"], mr["password"])
 
-    first = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
-    first.raise_for_status()
-    assert first.json()["status"] == "present"
-    assert first.json()["punch_in_at"] is not None
+        first = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
+        first.raise_for_status()
+        assert first.json()["status"] == "present"
+        assert first.json()["punch_in_at"] is not None
 
-    duplicate = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
-    assert duplicate.status_code == 422
+        duplicate = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
+        assert duplicate.status_code == 422
+    finally:
+        _set_lock(admin_headers, True, "10:30")
 
 
 def test_punch_out_without_punch_in_is_rejected():
@@ -87,37 +97,90 @@ def test_punch_out_without_punch_in_is_rejected():
 
 def test_punch_out_computes_total_hours_and_status():
     admin = _db_run(_admin_user())
-    mr = _db_run(_create_field_staff_user(admin.company_id))
-    _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
-    headers = _login(mr["email"], mr["password"])
+    admin_headers = _login()
+    _set_lock(admin_headers, False)
+    try:
+        mr = _db_run(_create_field_staff_user(admin.company_id))
+        _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
+        headers = _login(mr["email"], mr["password"])
 
-    client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD).raise_for_status()
-    out = client.post("/api/attendance/punch-out", headers=headers, json=GPS_PAYLOAD)
-    out.raise_for_status()
-    body = out.json()
-    assert body["punch_out_at"] is not None
-    assert body["total_hours"] is not None
-    # Punch-in and punch-out happen back-to-back in this test, so elapsed time is well under
-    # the 4-hour full-day threshold -- status should reflect a half day.
-    assert body["status"] == "half_day"
+        client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD).raise_for_status()
+        out = client.post("/api/attendance/punch-out", headers=headers, json=GPS_PAYLOAD)
+        out.raise_for_status()
+        body = out.json()
+        assert body["punch_out_at"] is not None
+        assert body["total_hours"] is not None
+        # Punch-in and punch-out happen back-to-back in this test, so elapsed time is well under
+        # the 4-hour full-day threshold -- status should reflect a half day.
+        assert body["status"] == "half_day"
 
-    duplicate_out = client.post("/api/attendance/punch-out", headers=headers, json=GPS_PAYLOAD)
-    assert duplicate_out.status_code == 422
+        duplicate_out = client.post("/api/attendance/punch-out", headers=headers, json=GPS_PAYLOAD)
+        assert duplicate_out.status_code == 422
+    finally:
+        _set_lock(admin_headers, True, "10:30")
 
 
 def test_my_attendance_lists_the_punched_record():
     admin = _db_run(_admin_user())
-    mr = _db_run(_create_field_staff_user(admin.company_id))
-    _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
-    headers = _login(mr["email"], mr["password"])
+    admin_headers = _login()
+    _set_lock(admin_headers, False)
+    try:
+        mr = _db_run(_create_field_staff_user(admin.company_id))
+        _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
+        headers = _login(mr["email"], mr["password"])
 
-    client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD).raise_for_status()
+        client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD).raise_for_status()
 
-    mine = client.get("/api/attendance/me", headers=headers)
-    mine.raise_for_status()
-    body = mine.json()
-    assert body["total"] >= 1
-    assert body["items"][0]["user_id"] == mr["id"]
+        mine = client.get("/api/attendance/me", headers=headers)
+        mine.raise_for_status()
+        body = mine.json()
+        assert body["total"] >= 1
+        assert body["items"][0]["user_id"] == mr["id"]
+    finally:
+        _set_lock(admin_headers, True, "10:30")
+
+
+def test_attendance_lock_blocks_and_unlock_allows_punch_in():
+    admin = _db_run(_admin_user())
+    admin_headers = _login()
+    _set_lock(admin_headers, True, "00:01")
+    try:
+        mr = _db_run(_create_field_staff_user(admin.company_id))
+        _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
+        headers = _login(mr["email"], mr["password"])
+
+        blocked = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
+        assert blocked.status_code == 422
+
+        client.post("/api/attendance/unlock", headers=admin_headers, json={"user_id": mr["id"]}).raise_for_status()
+        allowed = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
+        allowed.raise_for_status()
+        assert allowed.json()["status"] == "present"
+    finally:
+        _set_lock(admin_headers, True, "10:30")
+
+
+def test_punch_in_captures_gps_and_imei_and_blocks_mismatch():
+    admin = _db_run(_admin_user())
+    admin_headers = _login()
+    _set_lock(admin_headers, False)
+    try:
+        mr = _db_run(_create_field_staff_user(admin.company_id))
+        _db_run(_clear_today_attendance(admin.company_id, mr["id"]))
+        headers = {**_login(mr["email"], mr["password"]), "X-Device-IMEI": "356938035643809"}
+
+        res = client.post("/api/attendance/punch-in", headers=headers, json=GPS_PAYLOAD)
+        res.raise_for_status()
+        body = res.json()
+        assert body["punch_in_device_imei"] == "356938035643809"
+        assert float(body["punch_in_latitude"]) == 12.9
+        assert float(body["punch_in_longitude"]) == 77.5
+
+        mismatch_headers = {"Authorization": headers["Authorization"], "X-Device-IMEI": "999999999999999"}
+        blocked = client.post("/api/attendance/punch-out", headers=mismatch_headers, json=GPS_PAYLOAD)
+        assert blocked.status_code == 403
+    finally:
+        _set_lock(admin_headers, True, "10:30")
 
 
 def test_admin_can_mark_attendance_override():

@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, MapPin, Plus, Search, XCircle } from "lucide-react";
+import { ArrowRight, MapPin, Pencil, Plus, Search, Trash2, XCircle } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialog";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
@@ -13,7 +14,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { api, ApiError, pageUrl } from "@/lib/api";
-import { cancelVisit, fetchRetailerVisits } from "@/lib/retailerVisitApi";
+import { cancelVisit, deleteRetailerVisit, fetchRetailerVisits, reopenRetailerVisit } from "@/lib/retailerVisitApi";
 import { useEmployees, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
 import { useAuthStore } from "@/stores/authStore";
 import type { MasterRecord, Page as PageType } from "@/types/master";
@@ -105,6 +106,9 @@ export default function RetailerVisitsPage() {
   // Beats aren't part of the filter bar's master list yet in this phase, but are shown per row via a lightweight lookup.
   const beatNames = useQuery({ queryKey: ["beats-lookup"], queryFn: () => api<PageType<MasterRecord>>(pageUrl("/beats", { size: 200 })) });
 
+  const router = useRouter();
+  const isAdmin = user?.role === "admin" || user?.role === "super_admin";
+
   const cancelMutation = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => cancelVisit(id, reason),
     onSuccess: () => {
@@ -113,6 +117,25 @@ export default function RetailerVisitsPage() {
       setCancelTarget(undefined);
     },
     onError: (error) => toast({ title: "Could not cancel visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
+  const reopenMutation = useMutation({
+    mutationFn: (id: string) => reopenRetailerVisit(id),
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: ["retailer-visits"] });
+      toast({ title: "Visit reopened for editing", tone: "success" });
+      router.push(`/retailer-visits/${id}`);
+    },
+    onError: (error) => toast({ title: "Could not reopen visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: (id: string) => deleteRetailerVisit(id),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["retailer-visits"] });
+      toast({ title: "Visit deleted", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not delete visit", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
   const items = visits.data?.items ?? [];
@@ -334,11 +357,39 @@ export default function RetailerVisitsPage() {
                       <td className="p-4">
                         <div className="flex flex-wrap justify-end gap-2">
                           <Link href={`/retailer-visits/${visit.id}`}>
-                            <Button variant="secondary">{visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View Submitted" : "Open"}</Button>
+                            <Button size="sm" variant="secondary">{visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View" : "Open"}</Button>
                           </Link>
+                          {visit.status === "submitted" && canFilterByMr && (
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              disabled={reopenMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(`Reopen ${visit.visit_reference} for editing?`)) {
+                                  reopenMutation.mutate(visit.id);
+                                }
+                              }}
+                            >
+                              <Pencil size={14} /> Edit
+                            </Button>
+                          )}
                           {canCancelRow(visit) && (
-                            <Button variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setCancelTarget(visit)}>
-                              <XCircle size={15} /> Cancel
+                            <Button size="sm" variant="ghost" className="text-amber-700 hover:bg-amber-50" onClick={() => setCancelTarget(visit)}>
+                              <XCircle size={14} /> Cancel
+                            </Button>
+                          )}
+                          {(isAdmin || (visit.status !== "submitted" && user?.id === visit.mr_user_id)) && (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              disabled={deleteMutation.isPending}
+                              onClick={() => {
+                                if (window.confirm(`Delete visit ${visit.visit_reference}? This cannot be undone.`)) {
+                                  deleteMutation.mutate(visit.id);
+                                }
+                              }}
+                            >
+                              <Trash2 size={14} /> Delete
                             </Button>
                           )}
                         </div>
@@ -368,13 +419,35 @@ export default function RetailerVisitsPage() {
                   </dl>
                   <div className="mt-3 flex flex-wrap gap-2">
                     <Link href={`/retailer-visits/${visit.id}`} className="flex-1">
-                      <Button variant="secondary" className="w-full">
-                        {visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View Submitted" : "Open"}
+                      <Button size="sm" variant="secondary" className="w-full">
+                        {visit.status === "draft" ? "Continue Draft" : visit.status === "submitted" ? "View" : "Open"}
                       </Button>
                     </Link>
+                    {visit.status === "submitted" && canFilterByMr && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          if (window.confirm(`Reopen ${visit.visit_reference} for editing?`)) reopenMutation.mutate(visit.id);
+                        }}
+                      >
+                        <Pencil size={14} /> Edit
+                      </Button>
+                    )}
                     {canCancelRow(visit) && (
-                      <Button variant="ghost" className="text-rose-600 hover:bg-rose-50" onClick={() => setCancelTarget(visit)}>
-                        <XCircle size={15} />
+                      <Button size="sm" variant="ghost" className="text-amber-700 hover:bg-amber-50" onClick={() => setCancelTarget(visit)}>
+                        <XCircle size={14} />
+                      </Button>
+                    )}
+                    {(isAdmin || (visit.status !== "submitted" && user?.id === visit.mr_user_id)) && (
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        onClick={() => {
+                          if (window.confirm(`Delete visit ${visit.visit_reference}?`)) deleteMutation.mutate(visit.id);
+                        }}
+                      >
+                        <Trash2 size={14} />
                       </Button>
                     )}
                   </div>

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
@@ -10,9 +10,11 @@ import {
   ChevronRight,
   ChevronsLeft,
   ChevronsRight,
+  ClipboardList,
   Clock,
   LayoutDashboard,
   LogOut,
+  MapPin,
   Menu,
   MoreHorizontal,
   ShoppingCart,
@@ -20,17 +22,21 @@ import {
   UserCircle2,
   X,
 } from "lucide-react";
+import { captureLocation } from "@/lib/geo";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { CampaignOverlay } from "@/components/campaigns/CampaignOverlay";
 import { CommandPalette } from "@/components/shared/CommandPalette";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { logout, me } from "@/lib/auth";
+import { api } from "@/lib/api";
 import { hasPermission } from "@/lib/permissions";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/stores/authStore";
 import { NAV_GROUP_ORDER, NAV_ITEMS, isNavItemActive, isRoleAllowed, type NavItem } from "@/components/layout/navConfig";
 import type { UserMe } from "@/types/auth";
 
-const EXPANDED_GROUPS_KEY = "rcpa-nav-expanded-groups";
+const EXPANDED_GROUPS_KEY = "rcpa-nav-expanded-groups-v2";
+const NAV_SCROLL_KEY = "rcpa-nav-scroll-top";
 
 function ShellSkeleton() {
   return (
@@ -171,10 +177,80 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const setUser = useAuthStore((state) => state.setUser);
   const auth = useQuery({ queryKey: ["me"], queryFn: me, retry: false });
   const user = auth.data;
+  const company = useQuery({
+    queryKey: ["company", user?.company_id],
+    queryFn: () =>
+      api<{
+        id: string;
+        name: string;
+        logo_url?: string | null;
+        brand_tagline?: string | null;
+        primary_color?: string | null;
+      }>(`/companies/${user!.company_id}`),
+    enabled: Boolean(user?.company_id),
+  });
   const isSurveyPage = path === "/survey";
   const [desktopCollapsed, setDesktopCollapsed] = useState(isSurveyPage);
   const [expandedGroups, setExpandedGroups] = useState<Set<string>>(() => loadExpandedGroups());
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [liveGps, setLiveGps] = useState<{ lat: number; lng: number; address?: string } | null>(null);
+  const [gpsStatus, setGpsStatus] = useState<"checking" | "ready" | "prompt">("checking");
+  const navScrollRef = useRef<HTMLDivElement | null>(null);
+
+  async function requestLiveGps() {
+    setGpsStatus("checking");
+    try {
+      const pos = await captureLocation();
+      let addr: string | undefined;
+      try {
+        const rev = await api<{ address?: string | null }>(
+          `/geofence/reverse-geocode?lat=${encodeURIComponent(pos.latitude)}&lon=${encodeURIComponent(pos.longitude)}`
+        );
+        if (rev.address) addr = rev.address;
+      } catch {
+        // ignore reverse geocode errors
+      }
+      const next = { lat: pos.latitude, lng: pos.longitude, address: addr };
+      setLiveGps(next);
+      setGpsStatus("ready");
+      try {
+        window.sessionStorage.setItem("rcpa-live-gps", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    } catch {
+      setGpsStatus("prompt");
+    }
+  }
+
+  useEffect(() => {
+    if (!user) return;
+    try {
+      const cached = window.sessionStorage.getItem("rcpa-live-gps");
+      if (cached) {
+        setLiveGps(JSON.parse(cached) as { lat: number; lng: number; address?: string });
+        setGpsStatus("ready");
+        return;
+      }
+    } catch {
+      // ignore
+    }
+    void requestLiveGps();
+  }, [user]);
+
+  useLayoutEffect(() => {
+    if (auth.isLoading) return;
+    const el = navScrollRef.current;
+    if (!el) return;
+    try {
+      const saved = window.sessionStorage.getItem(NAV_SCROLL_KEY);
+      if (saved !== null) {
+        el.scrollTop = Number(saved) || 0;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [auth.isLoading, path]);
 
   const visibleNav = useMemo(() => visibleNavFor(user), [user]);
   const activeItem = useMemo(() => visibleNav.find((item) => isNavItemActive(item.href, path, searchParams)) ?? NAV_ITEMS.find((item) => isNavItemActive(item.href, path, searchParams)), [path, searchParams, visibleNav]);
@@ -221,36 +297,60 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
       { href: "/attendance", label: "Attendance", icon: Clock },
     ];
     if (canOrders) tabs.push({ href: "/orders", label: "Orders", icon: ShoppingCart });
-    else if (canMasterRequests) tabs.push({ href: "/master-requests", label: "Requests", icon: NAV_ITEMS.find((item) => item.href === "/master-requests")!.icon });
+    else if (canMasterRequests) tabs.push({ href: "/master-requests", label: "Requests", icon: NAV_ITEMS.find((item) => item.href === "/master-requests")?.icon ?? ClipboardList });
     return tabs;
   }, [canOrders, canMasterRequests]);
 
   if (auth.isLoading) return <ShellSkeleton />;
 
   return (
-    <div className="min-h-screen bg-transparent text-slate-950">
-      <aside className={`fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-slate-200 bg-white/92 px-3 py-3 backdrop-blur-xl transition-all lg:flex print:hidden dark:border-line dark:bg-surface/95 ${desktopCollapsed ? "w-[72px]" : "w-64"}`}>
-        <div className="flex shrink-0 items-center justify-between">
-          <Link href="/admin/dashboard" className={`flex items-center rounded-xl bg-brand-900 text-white ${desktopCollapsed ? "justify-center p-2.5" : "gap-3 px-3 py-2.5"}`}>
-            <div className="grid size-8 place-items-center rounded-lg bg-white/15 text-sm font-black">R</div>
+    <div className="min-h-screen bg-transparent text-slate-950 lg:flex">
+      <aside className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-3 transition-all duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden dark:border-slate-300 dark:bg-slate-50 ${desktopCollapsed ? "w-16" : "w-60"}`}>
+        <div className={`flex shrink-0 items-center ${desktopCollapsed ? "flex-col gap-2" : "justify-between gap-2"}`}>
+          <Link
+            href="/admin/dashboard"
+            className={`flex min-w-0 flex-1 items-center rounded-lg text-white ${desktopCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}
+            style={{ backgroundColor: company.data?.primary_color || "#2563EB" }}
+          >
+            {company.data?.logo_url ? (
+              <img
+                src={company.data.logo_url}
+                alt={company.data.name}
+                className="size-8 shrink-0 rounded-md bg-white object-contain p-0.5"
+              />
+            ) : (
+              <div className="grid size-8 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">
+                {(company.data?.name || "R").slice(0, 1).toUpperCase()}
+              </div>
+            )}
             {!desktopCollapsed && (
-              <div>
-                <p className="text-sm font-black tracking-wide">RCPA CRM</p>
-                <p className="text-[11px] text-brand-100">Field survey suite</p>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold tracking-wide">{company.data?.name || "RCPA CRM"}</p>
+                <p className="truncate text-[11px] text-white/80">{company.data?.brand_tagline || "Field survey suite"}</p>
               </div>
             )}
           </Link>
-          <Button
-            variant="ghost"
-            className={`hidden h-10 w-10 shrink-0 rounded-xl border text-slate-700 shadow-sm transition hover:bg-slate-50 hover:text-brand-900 lg:inline-flex dark:text-ink-secondary dark:hover:bg-surface-muted ${desktopCollapsed ? "absolute left-[84px] top-4 border-slate-300 bg-white dark:border-line dark:bg-surface" : "border-transparent bg-transparent"}`}
+          <button
+            type="button"
+            className="hidden h-9 w-9 shrink-0 place-items-center rounded-lg border border-slate-200 bg-slate-50 text-slate-700 transition hover:border-brand-300 hover:bg-brand-50 hover:text-brand-600 lg:grid"
             onClick={() => setDesktopCollapsed((current) => !current)}
             title={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             aria-label={desktopCollapsed ? "Expand sidebar" : "Collapse sidebar"}
           >
             {desktopCollapsed ? <ChevronsRight size={18} /> : <ChevronsLeft size={18} />}
-          </Button>
+          </button>
         </div>
-        <div className="mt-5 min-h-0 flex-1 space-y-1 overflow-y-auto pb-4 pr-1">
+        <div
+          ref={navScrollRef}
+          onScroll={(e) => {
+            try {
+              window.sessionStorage.setItem(NAV_SCROLL_KEY, String(e.currentTarget.scrollTop));
+            } catch {
+              // ignore storage errors
+            }
+          }}
+          className="mt-5 min-h-0 flex-1 space-y-1 overflow-y-auto pb-4 pr-1"
+        >
           {NAV_GROUP_ORDER.filter((group) => visibleNav.some((item) => item.group === group)).map((group) => {
             const groupItems = visibleNav.filter((item) => item.group === group);
             const isSingle = groupItems.length === 1 && groupItems[0].label === group;
@@ -278,16 +378,9 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                           key={item.href}
                           href={item.href}
                           title={desktopCollapsed ? item.label : undefined}
-                          className={`relative flex items-center rounded-xl text-sm font-bold transition-colors duration-150 ${desktopCollapsed ? "justify-center px-0 py-2.5" : "gap-3 px-3 py-2.5"} ${active ? "text-brand-700 dark:text-brand-300" : "text-slate-600 hover:bg-slate-100 hover:text-slate-950 dark:text-ink-secondary dark:hover:bg-surface-muted dark:hover:text-ink-primary"}`}
+                          className={`relative flex items-center rounded-lg text-sm font-medium transition-colors duration-100 ${desktopCollapsed ? "justify-center px-0 py-3" : "gap-3 px-4 py-3"} ${active ? "border-l-[3px] border-brand-600 bg-brand-50 font-semibold text-brand-700 dark:bg-brand-50 dark:text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-600 dark:hover:bg-slate-100 dark:hover:text-slate-900"}`}
                         >
-                          {active && (
-                            <motion.div
-                              layoutId="sidebar-active-pill"
-                              className="absolute inset-0 rounded-xl bg-brand-50 dark:bg-brand-950/60"
-                              transition={{ type: "spring", stiffness: 420, damping: 34 }}
-                            />
-                          )}
-                          <Icon size={18} className="relative shrink-0" />
+                          <Icon size={20} strokeWidth={1.5} className="relative shrink-0" />
                           {!desktopCollapsed && (
                             <span className="relative flex min-w-0 items-center gap-1.5">
                               <span className="truncate">{item.label}</span>
@@ -305,22 +398,57 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <header className={`sticky top-0 z-20 border-b border-slate-200 bg-white/88 backdrop-blur-xl print:hidden dark:border-line dark:bg-surface/90 ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"}`}>
-        <div className={`flex items-center gap-3 px-4 ${isSurveyPage ? "py-2.5" : "py-3"} lg:px-5`}>
-          <Button variant="ghost" className="px-3 lg:hidden" onClick={() => setMobileMoreOpen(true)} aria-label="Open menu"><Menu size={18} /></Button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-400">
-              {breadcrumb.map((item, index) => <span key={`${index}-${item}`} className="inline-flex items-center gap-1">{index > 0 && <ChevronRight size={13} />}{item}</span>)}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 h-16 border-b border-slate-200 bg-white/95 backdrop-blur print:hidden dark:border-slate-300 dark:bg-slate-50/95">
+          <div className="flex h-full items-center gap-3 px-4 lg:px-6">
+            <Button variant="ghost" className="px-3 lg:hidden" onClick={() => setMobileMoreOpen(true)} aria-label="Open menu"><Menu size={20} /></Button>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                {breadcrumb.map((item, index) => <span key={`${index}-${item}`} className="inline-flex items-center gap-1.5">{index > 0 && <ChevronRight size={13} className="text-slate-400" />}{item}</span>)}
+              </div>
             </div>
-            <h1 className={`truncate font-black tracking-tight text-brand-900 dark:text-brand-200 ${isSurveyPage ? "text-base md:text-lg" : "text-lg md:text-2xl"}`}>{breadcrumb.at(-1)}</h1>
+            <CommandPalette user={user} />
+            {gpsStatus === "ready" && liveGps ? (
+              <span
+                title={liveGps.address || `${liveGps.lat.toFixed(5)}, ${liveGps.lng.toFixed(5)}`}
+                className="hidden xl:inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700"
+              >
+                <MapPin size={12} />
+                <span className="max-w-[160px] truncate">{liveGps.address || "Live GPS Active"}</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void requestLiveGps()}
+                className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100"
+              >
+                <MapPin size={12} />
+                <span>{gpsStatus === "checking" ? "Locating..." : "Enable GPS"}</span>
+              </button>
+            )}
+            <div className="hidden md:block"><NotificationBell /></div>
+            <div className="hidden lg:block"><ThemeToggle compact /></div>
+            <ProfileMenu user={user} onNavigate={() => setMobileMoreOpen(false)} />
           </div>
-          <CommandPalette user={user} />
-          <div className="hidden md:block"><NotificationBell /></div>
-          <div className="hidden lg:block"><ThemeToggle compact /></div>
-          <ProfileMenu user={user} onNavigate={() => setMobileMoreOpen(false)} />
-        </div>
-      </header>
-      <main className={`px-5 pb-28 print:m-0 print:p-0 ${isSurveyPage ? "py-3" : "py-6"} ${desktopCollapsed ? "lg:ml-[72px]" : "lg:ml-64"} ${isSurveyPage ? "lg:px-5 lg:py-4" : "lg:px-8 lg:py-8"} print:lg:m-0`}>{children}</main>
+        </header>
+        <main className={`flex-1 px-4 pb-28 print:m-0 print:p-0 ${isSurveyPage ? "py-3" : "py-6"} lg:px-6 lg:py-6`}>
+          <div className="w-full">
+            {gpsStatus === "prompt" && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900 print:hidden">
+                <div className="flex items-center gap-2 font-medium">
+                  <MapPin size={15} className="shrink-0 text-amber-700" />
+                  <span>Live Location is required for attendance, nearby visits, and field reporting.</span>
+                </div>
+                <Button size="sm" onClick={() => void requestLiveGps()}>
+                  Enable Live Location
+                </Button>
+              </div>
+            )}
+            <CampaignOverlay enabled={Boolean(user)} />
+            {children}
+          </div>
+        </main>
+      </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-30 flex items-stretch border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden print:hidden dark:border-line dark:bg-surface/95">
         {mobileTabs.map((tab) => {

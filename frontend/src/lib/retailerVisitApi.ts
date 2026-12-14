@@ -57,6 +57,14 @@ export function fetchVisitAudit(id: string) {
   return api<Page<AuditLogItem>>(`${BASE}/${id}/audit`);
 }
 
+export function reopenRetailerVisit(id: string) {
+  return api<RetailerVisitDetail>(`${BASE}/${id}/reopen`, { method: "POST" });
+}
+
+export function deleteRetailerVisit(id: string) {
+  return api<{ deleted: boolean }>(`${BASE}/${id}`, { method: "DELETE" });
+}
+
 // ---------------------------------------------------------------------------
 // Child rows -- one generic factory instead of four hand-copied fetch blocks.
 // ---------------------------------------------------------------------------

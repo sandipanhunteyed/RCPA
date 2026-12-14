@@ -10,10 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import utcnow
 from app.models.attendance import Attendance, AttendanceStatus
-from app.models.user import RoleCode, User
+from app.models.user import Company, RoleCode, User
 from app.schemas.attendance import AttendanceMarkRequest, AttendancePunchRequest
 from app.services import geo_service
 from app.services.audit_service import audit
+from app.services.device_lock_service import verify_and_bind_device_imei
 from app.services.organization_service import visible_user_ids
 
 DISPLAY_TZ = ZoneInfo("Asia/Kolkata")
@@ -48,15 +49,117 @@ async def _get_today_record(db: AsyncSession, actor: User) -> Attendance | None:
     )
 
 
+def _parse_lock_time(value: str | None) -> time:
+    raw = (value or "10:30").strip()
+    try:
+        hh, mm = raw.split(":", 1)
+        return time(int(hh), int(mm))
+    except Exception:
+        return time(10, 30)
+
+
+async def get_lock_settings(db: AsyncSession, actor: User) -> dict[str, Any]:
+    company = await db.scalar(select(Company).where(Company.id == actor.company_id))
+    enabled = bool(getattr(company, "attendance_lock_enabled", True)) if company else True
+    lock_time_str = (getattr(company, "attendance_lock_time", None) or "10:30") if company else "10:30"
+    local_now = utcnow().astimezone(DISPLAY_TZ).time()
+    cutoff = _parse_lock_time(lock_time_str)
+    return {
+        "attendance_lock_enabled": enabled,
+        "attendance_lock_time": f"{cutoff.hour:02d}:{cutoff.minute:02d}",
+        "current_local_time": f"{local_now.hour:02d}:{local_now.minute:02d}",
+        "is_currently_locked": enabled and (local_now > cutoff),
+        "office_start_time": (getattr(company, "office_start_time", None) or "10:30") if company else "10:30",
+        "office_end_time": (getattr(company, "office_end_time", None) or "19:00") if company else "19:00",
+        "saturday_end_time": (getattr(company, "saturday_end_time", None) or "17:00") if company else "17:00",
+        "grace_late_minutes": int(getattr(company, "grace_late_minutes", 10) or 10) if company else 10,
+        "grace_early_minutes": int(getattr(company, "grace_early_minutes", 10) or 10) if company else 10,
+        "weekly_off_day": (getattr(company, "weekly_off_day", None) or "sun") if company else "sun",
+    }
+
+
+def _fmt_hhmm(val: str, label: str) -> str:
+    try:
+        hh, mm = val.strip().split(":", 1)
+        t = time(int(hh), int(mm))
+        return f"{t.hour:02d}:{t.minute:02d}"
+    except Exception as exc:
+        raise HTTPException(422, f"Invalid {label} format. Use HH:MM (24-hour)") from exc
+
+
+async def update_lock_settings(
+    db: AsyncSession,
+    actor: User,
+    *,
+    enabled: bool,
+    lock_time: str,
+    office_start_time: str | None = None,
+    office_end_time: str | None = None,
+    saturday_end_time: str | None = None,
+    grace_late_minutes: int | None = None,
+    grace_early_minutes: int | None = None,
+    weekly_off_day: str | None = None,
+    request: Request | None = None,
+) -> dict[str, Any]:
+    formatted = _fmt_hhmm(lock_time, "lock time")
+    company = await db.scalar(select(Company).where(Company.id == actor.company_id))
+    if not company:
+        raise HTTPException(404, "Company not found")
+    company.attendance_lock_enabled = enabled
+    company.attendance_lock_time = formatted
+    if office_start_time is not None:
+        company.office_start_time = _fmt_hhmm(office_start_time, "office start time")
+    if office_end_time is not None:
+        company.office_end_time = _fmt_hhmm(office_end_time, "office end time")
+    if saturday_end_time is not None:
+        company.saturday_end_time = _fmt_hhmm(saturday_end_time, "saturday end time")
+    if grace_late_minutes is not None:
+        company.grace_late_minutes = max(0, min(120, int(grace_late_minutes)))
+    if grace_early_minutes is not None:
+        company.grace_early_minutes = max(0, min(120, int(grace_early_minutes)))
+    if weekly_off_day is not None:
+        company.weekly_off_day = weekly_off_day.strip().lower()[:12] or "sun"
+    await audit(db, actor.company_id, actor.id, "company", company.id, "attendance.lock_settings_updated", after={"enabled": enabled, "lock_time": formatted}, request=request)
+    await db.commit()
+    return await get_lock_settings(db, actor)
+
+
+async def unlock_attendance_for_user(db: AsyncSession, actor: User, *, user_id: uuid.UUID, attendance_date: date_type | None, remarks: str | None, request: Request | None = None) -> Attendance:
+    target_date = attendance_date or _today_local()
+    target_user = await db.scalar(select(User).where(User.id == user_id, User.company_id == actor.company_id, User.is_deleted.is_(False)))
+    if not target_user:
+        raise HTTPException(404, "User not found")
+    record = await db.scalar(
+        select(Attendance).where(Attendance.company_id == actor.company_id, Attendance.user_id == user_id, Attendance.attendance_date == target_date)
+    )
+    if record is None:
+        record = Attendance(company_id=actor.company_id, user_id=user_id, attendance_date=target_date, status=AttendanceStatus.ABSENT.value)
+        db.add(record)
+        await db.flush()
+    record.lock_overridden = True
+    record.marked_by_user_id = actor.id
+    if remarks:
+        record.remarks = remarks
+    await audit(db, actor.company_id, actor.id, "attendance", record.id, "attendance.unlocked", after={"user_id": str(user_id), "attendance_date": str(target_date)}, request=request)
+    await db.commit()
+    await db.refresh(record)
+    return record
+
+
 async def punch_in(db: AsyncSession, actor: User, data: AttendancePunchRequest, request: Request | None = None) -> Attendance:
+    await verify_and_bind_device_imei(db, actor, request)
     record = await _get_today_record(db, actor)
     if record is not None and record.punch_in_at is not None:
         raise HTTPException(422, "You have already punched in today")
 
+    now = utcnow()
+    lock_info = await get_lock_settings(db, actor)
+    if lock_info["is_currently_locked"] and not (record is not None and record.lock_overridden):
+        raise HTTPException(422, f"Attendance is locked after {lock_info['attendance_lock_time']} IST. Contact admin to unlock.")
+
     latitude, longitude, accuracy, source, permission_state = _validate_gps_fields(
         latitude=data.latitude, longitude=data.longitude, accuracy_meters=data.accuracy_meters, location_source=data.location_source, permission_state=data.permission_state
     )
-    now = utcnow()
 
     if record is None:
         record = Attendance(company_id=actor.company_id, user_id=actor.id, attendance_date=_today_local(), status=AttendanceStatus.PRESENT.value)
@@ -69,6 +172,8 @@ async def punch_in(db: AsyncSession, actor: User, data: AttendancePunchRequest, 
     record.punch_in_accuracy_meters = Decimal(str(accuracy))
     record.punch_in_location_source = source
     record.punch_in_permission_state = permission_state
+    incoming_imei = (request.headers.get("X-Device-IMEI") or "").strip() if request else ""
+    record.punch_in_device_imei = (incoming_imei or getattr(actor, "registered_device_imei", None) or None)
     record.status = AttendanceStatus.PRESENT.value
     record.is_late = now.astimezone(DISPLAY_TZ).time() > LATE_THRESHOLD
 
@@ -79,6 +184,7 @@ async def punch_in(db: AsyncSession, actor: User, data: AttendancePunchRequest, 
 
 
 async def punch_out(db: AsyncSession, actor: User, data: AttendancePunchRequest, request: Request | None = None) -> Attendance:
+    await verify_and_bind_device_imei(db, actor, request)
     record = await _get_today_record(db, actor)
     if record is None or record.punch_in_at is None:
         raise HTTPException(422, "You must punch in before punching out")
@@ -96,6 +202,8 @@ async def punch_out(db: AsyncSession, actor: User, data: AttendancePunchRequest,
     record.punch_out_accuracy_meters = Decimal(str(accuracy))
     record.punch_out_location_source = source
     record.punch_out_permission_state = permission_state
+    incoming_imei = (request.headers.get("X-Device-IMEI") or "").strip() if request else ""
+    record.punch_out_device_imei = (incoming_imei or getattr(actor, "registered_device_imei", None) or None)
 
     elapsed_hours = Decimal(str(round((now - record.punch_in_at).total_seconds() / 3600, 2)))
     record.total_hours = elapsed_hours

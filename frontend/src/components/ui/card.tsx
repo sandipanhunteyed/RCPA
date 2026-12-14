@@ -4,8 +4,8 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
   return (
     <div
       className={clsx(
-        "rounded-2xl border border-white/70 bg-white/90 shadow-soft backdrop-blur dark:border-line/70 dark:bg-surface/90 dark:shadow-none",
-        className
+        "rounded-xl border border-slate-200 bg-white shadow-md transition-all duration-200 ease-in-out hover:-translate-y-0.5 hover:shadow-lg dark:border-slate-300 dark:bg-slate-100 dark:shadow-none",
+        className,
       )}
       {...props}
     />

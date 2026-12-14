@@ -21,63 +21,63 @@
    ========================================================================== */
 :root {
   color-scheme: light;
-  --background: #f4f8f7;
-  --foreground: #10231f;
+  --background: #f8fafc;
+  --foreground: #111827;
 
   --color-slate-50: 248 250 252;
-  --color-slate-100: 241 245 249;
-  --color-slate-200: 226 232 240;
-  --color-slate-300: 203 213 225;
-  --color-slate-400: 148 163 184;
-  --color-slate-500: 100 116 139;
-  --color-slate-600: 71 85 105;
-  --color-slate-700: 51 65 85;
-  --color-slate-800: 30 41 59;
+  --color-slate-100: 243 244 246;
+  --color-slate-200: 229 231 235;
+  --color-slate-300: 209 213 219;
+  --color-slate-400: 156 163 175;
+  --color-slate-500: 107 114 128;
+  --color-slate-600: 75 85 99;
+  --color-slate-700: 55 65 81;
+  --color-slate-800: 31 41 55;
   --color-slate-900: 15 23 42;
   --color-slate-950: 2 6 23;
 
-  --color-brand-50: 238 250 247;
-  --color-brand-100: 213 242 235;
-  --color-brand-200: 174 229 215;
-  --color-brand-300: 122 211 189;
-  --color-brand-400: 69 190 160;
-  --color-brand-500: 24 166 135;
-  --color-brand-600: 17 135 110;
-  --color-brand-700: 14 108 88;
-  --color-brand-800: 15 83 70;
-  --color-brand-900: 13 61 54;
-  --color-brand-950: 7 36 32;
+  --color-brand-50: 239 246 255;
+  --color-brand-100: 219 234 254;
+  --color-brand-200: 191 219 254;
+  --color-brand-300: 147 197 253;
+  --color-brand-400: 96 165 250;
+  --color-brand-500: 59 130 246;
+  --color-brand-600: 37 99 235;
+  --color-brand-700: 29 78 216;
+  --color-brand-800: 30 64 175;
+  --color-brand-900: 30 58 138;
+  --color-brand-950: 23 37 84;
 
-  --color-emerald-50: 236 253 245;
-  --color-emerald-100: 209 250 229;
-  --color-emerald-200: 167 243 208;
-  --color-emerald-300: 110 231 183;
-  --color-emerald-400: 52 211 153;
-  --color-emerald-500: 16 185 129;
-  --color-emerald-600: 5 150 105;
-  --color-emerald-700: 4 120 87;
-  --color-emerald-800: 6 95 70;
-  --color-emerald-900: 6 78 59;
-  --color-emerald-950: 2 44 34;
+  --color-emerald-50: 220 252 231;
+  --color-emerald-100: 187 247 208;
+  --color-emerald-200: 134 239 172;
+  --color-emerald-300: 74 222 128;
+  --color-emerald-400: 34 197 94;
+  --color-emerald-500: 34 197 94;
+  --color-emerald-600: 22 163 74;
+  --color-emerald-700: 21 128 61;
+  --color-emerald-800: 22 101 52;
+  --color-emerald-900: 20 83 45;
+  --color-emerald-950: 5 46 22;
 
-  --color-rose-50: 255 241 242;
-  --color-rose-100: 255 228 230;
-  --color-rose-200: 254 205 211;
-  --color-rose-300: 253 164 175;
-  --color-rose-400: 251 113 133;
-  --color-rose-500: 244 63 94;
-  --color-rose-600: 225 29 72;
-  --color-rose-700: 190 18 60;
-  --color-rose-800: 159 18 57;
-  --color-rose-900: 136 19 55;
-  --color-rose-950: 76 5 25;
+  --color-rose-50: 254 226 226;
+  --color-rose-100: 254 202 202;
+  --color-rose-200: 252 165 165;
+  --color-rose-300: 248 113 113;
+  --color-rose-400: 239 68 68;
+  --color-rose-500: 239 68 68;
+  --color-rose-600: 220 38 38;
+  --color-rose-700: 185 28 28;
+  --color-rose-800: 153 27 27;
+  --color-rose-900: 127 29 29;
+  --color-rose-950: 69 10 10;
 
-  --color-amber-50: 255 251 235;
-  --color-amber-100: 254 243 199;
-  --color-amber-200: 253 230 138;
-  --color-amber-300: 252 211 77;
-  --color-amber-400: 251 191 36;
-  --color-amber-500: 245 158 11;
+  --color-amber-50: 254 243 199;
+  --color-amber-100: 253 230 138;
+  --color-amber-200: 252 211 77;
+  --color-amber-300: 251 191 36;
+  --color-amber-400: 249 115 22;
+  --color-amber-500: 249 115 22;
   --color-amber-600: 217 119 6;
   --color-amber-700: 180 83 9;
   --color-amber-800: 146 64 14;
@@ -107,40 +107,40 @@
   --text-muted: 100 116 139;
   --text-disabled: 148 163 184;
   --text-inverse: 255 255 255;
-  --border-default: 226 232 240;
-  --border-subtle: 241 245 249;
-  --border-strong: 203 213 225;
-  --border-focus: 24 166 135;
+  --border-default: 229 231 235;
+  --border-subtle: 243 244 246;
+  --border-strong: 209 213 219;
+  --border-focus: 37 99 235;
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --background: #0b1220;
+  --background: #0f172a;
   --foreground: #f1f5f9;
 
-  --color-slate-50: 11 18 32;
-  --color-slate-100: 15 23 42;
-  --color-slate-200: 30 41 59;
-  --color-slate-300: 51 65 85;
-  --color-slate-400: 71 85 105;
-  --color-slate-500: 100 116 139;
+  --color-slate-50: 15 23 42;
+  --color-slate-100: 30 41 59;
+  --color-slate-200: 51 65 85;
+  --color-slate-300: 71 85 105;
+  --color-slate-400: 100 116 139;
+  --color-slate-500: 148 163 184;
   --color-slate-600: 148 163 184;
   --color-slate-700: 203 213 225;
   --color-slate-800: 226 232 240;
   --color-slate-900: 241 245 249;
   --color-slate-950: 248 250 252;
 
-  --color-brand-50: 7 36 32;
-  --color-brand-100: 13 61 54;
-  --color-brand-200: 15 83 70;
-  --color-brand-300: 14 108 88;
-  --color-brand-400: 17 135 110;
-  --color-brand-500: 24 166 135;
-  --color-brand-600: 69 190 160;
-  --color-brand-700: 122 211 189;
-  --color-brand-800: 174 229 215;
-  --color-brand-900: 213 242 235;
-  --color-brand-950: 238 250 247;
+  --color-brand-50: 23 37 84;
+  --color-brand-100: 30 58 138;
+  --color-brand-200: 30 64 175;
+  --color-brand-300: 29 78 216;
+  --color-brand-400: 37 99 235;
+  --color-brand-500: 59 130 246;
+  --color-brand-600: 96 165 250;
+  --color-brand-700: 147 197 253;
+  --color-brand-800: 191 219 254;
+  --color-brand-900: 219 234 254;
+  --color-brand-950: 239 246 255;
 
   --color-emerald-50: 2 44 34;
   --color-emerald-100: 6 78 59;
@@ -215,22 +215,22 @@ html {
 
 body {
   min-height: 100vh;
-  background:
-    radial-gradient(circle at top left, rgba(24, 166, 135, 0.14), transparent 30rem),
-    linear-gradient(180deg, #f8fbfb 0%, var(--background) 45%, #eef5f3 100%);
+  background-color: var(--background);
   color: var(--foreground);
   text-rendering: optimizeLegibility;
-  transition: background-color 200ms ease-out, color 200ms ease-out;
+  transition: background-color 200ms ease-in-out, color 200ms ease-in-out;
 }
 
 [data-theme="dark"] body {
-  background:
-    radial-gradient(circle at top left, rgba(24, 166, 135, 0.08), transparent 30rem),
-    linear-gradient(180deg, #0d1526 0%, var(--background) 45%, #0a0f1c 100%);
+  background-color: #0f172a;
 }
 
 input, select, textarea {
-  @apply w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400 dark:bg-surface dark:focus:ring-brand-900/40;
+  @apply w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm text-slate-900 outline-none transition duration-100 ease-out placeholder:text-slate-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400 dark:border-slate-300 dark:bg-slate-100 dark:focus:border-brand-500 dark:focus:ring-brand-500/25;
+}
+
+input:not([type="checkbox"]):not([type="radio"]), select {
+  min-height: 40px;
 }
 
 textarea {

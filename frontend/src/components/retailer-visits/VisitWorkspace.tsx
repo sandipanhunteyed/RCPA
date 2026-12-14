@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, History, Loader2, PlayCircle, Send, ShoppingCart, XCircle } from "lucide-react";
+import { ArrowLeft, Download, History, Loader2, PlayCircle, Printer, Send, ShoppingCart, XCircle } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -15,6 +15,7 @@ import { SectionCard } from "@/components/retailer-visits/SectionCard";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { SubmitVisitDialog } from "@/components/retailer-visits/SubmitVisitDialog";
+import { SubmittedVisitReport } from "@/components/retailer-visits/SubmittedVisitReport";
 import { VisitAuditDrawer } from "@/components/retailer-visits/VisitAuditDrawer";
 import { useVisitAutosave } from "@/components/retailer-visits/useVisitAutosave";
 import { AttachmentsSection } from "@/components/retailer-visits/sections/AttachmentsSection";
@@ -185,7 +186,73 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
                 {retailer.data?.name ?? "Retailer"} · {territory.data?.name ?? territory.data?.area ?? "Territory"} · {mrUser.data?.name ?? "MR"}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap gap-2 print:hidden">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                  const rows: string[] = [
+                    ["Section", "Field / Item", "Details", "Extra / Values"].map(esc).join(","),
+                    ["Visit Summary", "Visit Reference", visit.visit_reference, `Status: ${visit.status}`].map(esc).join(","),
+                    ["Visit Summary", "Retailer", retailer.data?.name ?? "-", `Territory: ${territory.data?.name ?? territory.data?.area ?? "-"} | Beat: ${beat.data?.name ?? "-"}`].map(esc).join(","),
+                    ["Visit Summary", "MR", mrUser.data?.name ?? "-", `Visit Date: ${visit.visit_date}`].map(esc).join(","),
+                    ["Visit Summary", "Order Reference", visit.order_reference ?? "None", `Order Status: ${visit.order_status ?? "-"}`].map(esc).join(","),
+                    ["Location", "Check-In", visit.check_in_at ?? "Not captured", visit.check_in_latitude != null ? `${visit.check_in_latitude}, ${visit.check_in_longitude}` : "-"].map(esc).join(","),
+                    ["Location", "Check-Out", visit.check_out_at ?? "Not captured", visit.check_out_latitude != null ? `${visit.check_out_latitude}, ${visit.check_out_longitude}` : "-"].map(esc).join(","),
+                  ];
+                  const customObj = (visit.custom_values ?? {}) as Record<string, unknown>;
+                  Object.entries(customObj).forEach(([k, val]) => {
+                    rows.push(["Custom Field", k, String(val ?? "-"), ""].map(esc).join(","));
+                  });
+                  const prodNameById = new Map((template.active_products ?? []).map((ap) => [ap.product_id, ap.product_name ?? ap.product_id]));
+                  (visit.products ?? []).forEach((p, idx) => {
+                    rows.push([
+                      "Product Observation",
+                      prodNameById.get(p.product_id) ?? p.product_id ?? `Product ${idx + 1}`,
+                      `Stock: ${p.stock_available ?? "-"} | Monthly Sale: ${p.monthly_sale_qty ?? "-"} | Purchase: ${p.purchase_qty ?? "-"} | Order Qty: ${p.retailer_order_qty ?? "-"}`,
+                      `MRP: ${p.mrp ?? "-"} | PTR: ${p.ptr ?? "-"} | PTS: ${p.pts ?? "-"} | Scheme: ${p.scheme ?? "-"} | Remarks: ${p.observation ?? "-"}`,
+                    ].map(esc).join(","));
+                  });
+                  (visit.competitors ?? []).forEach((c, idx) => {
+                    rows.push([
+                      "Competitor Observation",
+                      c.brand_name ?? `Competitor ${idx + 1}`,
+                      `Pack: ${c.pack ?? "-"} | Strength: ${c.strength ?? "-"} | Stock: ${c.stock_qty ?? "-"} | Monthly Sale: ${c.monthly_sale_qty ?? "-"}`,
+                      `MRP: ${c.mrp ?? "-"} | Remarks: ${c.remarks ?? "-"}`,
+                    ].map(esc).join(","));
+                  });
+                  (visit.doctor_references ?? []).forEach((d, idx) => {
+                    rows.push([
+                      "Doctor Reference",
+                      d.doctor_id ?? `Doctor ${idx + 1}`,
+                      `Relationship: ${d.relationship_type ?? "-"} | Feedback: ${d.retailer_feedback ?? "-"}`,
+                      `Remarks: ${d.remarks ?? "-"}`,
+                    ].map(esc).join(","));
+                  });
+                  (visit.prescriptions ?? []).forEach((rx, idx) => {
+                    rows.push([
+                      "Prescription Observation",
+                      `Rx Entry ${idx + 1}`,
+                      JSON.stringify(rx.custom_values ?? {}),
+                      rx.remarks ?? "",
+                    ].map(esc).join(","));
+                  });
+                  rows.push(["Visit Outcome", "Remarks", visit.remarks ?? "-", `Completed At: ${visit.completed_at ?? "-"}`].map(esc).join(","));
+                  const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement("a");
+                  a.href = url;
+                  a.download = `${visit.visit_reference}_rcpa_report.csv`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                <Download size={15} /> Download CSV
+              </Button>
+              <Button type="button" variant="secondary" onClick={() => window.print()}>
+                <Printer size={15} /> Print / PDF
+              </Button>
               <Button type="button" variant="secondary" onClick={() => setAuditOpen(true)}>
                 <History size={15} /> Audit
               </Button>
@@ -251,7 +318,8 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
             (Tailwind's lg:hidden/hidden lg:block only affects CSS visibility, not the a11y
             tree), so two landmarks sharing one name would both be ambiguous for screen-reader
             landmark navigation and for `getByRole("navigation", { name: /visit sections/i })`. */}
-        <nav className="hidden lg:block" aria-label="Visit section stepper">
+        <div className="lg:grid lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start lg:gap-5">
+        <nav className="hidden lg:block lg:sticky lg:top-28" aria-label="Visit section stepper">
           <Card className="p-3">
             <ol className="relative space-y-0.5">
               {sections.map((section, index) => {
@@ -283,6 +351,19 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
           </Card>
         </nav>
 
+        <div className="min-w-0 space-y-4">
+        {readOnly ? (
+          <SubmittedVisitReport
+            visit={visit}
+            template={template}
+            retailerName={retailer.data?.name ?? "Retailer"}
+            territoryName={territory.data?.name ?? territory.data?.area ?? "Territory"}
+            beatName={beat.data?.name ?? "-"}
+            mrName={mrUser.data?.name ?? "MR"}
+            isAdminOrManager={isAdmin || user?.role === "manager"}
+          />
+        ) : (
+        <>
         <Card className="space-y-4 p-4">
           <p className="text-xs font-black uppercase tracking-wide text-slate-400">Location</p>
           <GpsActionPanel mode="check-in" visit={visit} template={template} readOnly={readOnly} onSuccess={handleCheckInSuccess} />
@@ -353,6 +434,10 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
               return null;
           }
         })}
+        </>
+        )}
+        </div>
+        </div>
       </div>
 
       {(canSubmit || canCancel) && (

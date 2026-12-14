@@ -19,6 +19,7 @@ async def list_orders_route(
     status: str | None = None,
     retailer_id: uuid.UUID | None = None,
     territory_id: uuid.UUID | None = None,
+    product_id: uuid.UUID | None = None,
     mr_user_id: uuid.UUID | None = None,
     date_from: date_type | None = None,
     date_to: date_type | None = None,
@@ -29,7 +30,7 @@ async def list_orders_route(
     user: User = Depends(require_permissions("orders.view")),
 ) -> Page:
     items, total = await list_orders(
-        db, user, status=status, retailer_id=retailer_id, territory_id=territory_id, mr_user_id=mr_user_id,
+        db, user, status=status, retailer_id=retailer_id, territory_id=territory_id, product_id=product_id, mr_user_id=mr_user_id,
         date_from=date_from, date_to=date_to, search=search, page=page, size=size,
     )
     return Page(items=[OrderListItem.model_validate(item).model_dump(mode="json") for item in items], total=total, page=page, size=size)

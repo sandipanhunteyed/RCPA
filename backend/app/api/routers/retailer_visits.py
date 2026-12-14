@@ -1,13 +1,14 @@
 import uuid
 from datetime import date as date_type
 
-from fastapi import APIRouter, Depends, Query, Request
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user, db_session
 from app.models.audit import AuditLog
-from app.models.retailer_visit import RetailerVisit
+from app.models.order import Order
+from app.models.retailer_visit import RetailerVisit, VisitStatus
 from app.models.user import User
 from app.schemas.common import Page
 from app.schemas.retailer_visit import (
@@ -22,6 +23,7 @@ from app.schemas.retailer_visit import (
     VisitCheckOutResponse,
     VisitSubmitResponse,
 )
+from app.services.device_lock_service import verify_and_bind_device_imei
 from app.services.retailer_visit_service import (
     cancel_visit,
     check_in,
@@ -41,6 +43,7 @@ router = APIRouter(tags=["retailer-visits"])
 async def create_retailer_visit(
     data: RetailerVisitCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
 ) -> RetailerVisit:
+    await verify_and_bind_device_imei(db, user, request)
     return await create_visit(db, user, data, request=request)
 
 
@@ -92,6 +95,7 @@ async def update_retailer_visit(
 async def check_in_retailer_visit(
     visit_id: uuid.UUID, data: VisitCheckInRequest, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
 ) -> RetailerVisit:
+    await verify_and_bind_device_imei(db, user, request)
     return await check_in(db, user, visit_id, data, request=request)
 
 
@@ -117,6 +121,34 @@ async def cancel_retailer_visit(
     visit_id: uuid.UUID, data: VisitCancelRequest, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
 ) -> RetailerVisit:
     return await cancel_visit(db, user, visit_id, data, request=request)
+
+
+@router.post("/retailer-visits/{visit_id}/reopen", response_model=RetailerVisitDetailRead)
+async def reopen_retailer_visit(
+    visit_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
+) -> RetailerVisit:
+    visit = await get_visit_detail(db, user, visit_id)
+    role_code = user.role.code if user.role else ""
+    if role_code not in {"admin", "super_admin", "manager"}:
+        raise HTTPException(403, "Only Admin or Manager can reopen a visit for editing")
+    visit.status = VisitStatus.IN_PROGRESS.value
+    await db.commit()
+    await db.refresh(visit)
+    return visit
+
+
+@router.delete("/retailer-visits/{visit_id}")
+async def delete_retailer_visit(
+    visit_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
+) -> dict[str, bool]:
+    visit = await get_visit_detail(db, user, visit_id)
+    role_code = user.role.code if user.role else ""
+    if visit.status == VisitStatus.SUBMITTED.value and role_code not in {"admin", "super_admin"}:
+        raise HTTPException(403, "Only Admin can delete a submitted visit")
+    await db.execute(update(Order).where(Order.retailer_visit_id == visit.id).values(retailer_visit_id=None))
+    await db.delete(visit)
+    await db.commit()
+    return {"deleted": True}
 
 
 @router.get("/retailer-visits/{visit_id}/audit")

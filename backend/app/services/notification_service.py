@@ -2,7 +2,7 @@ import logging
 import uuid
 from collections.abc import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import utcnow
@@ -52,6 +52,9 @@ class NotificationService:
 
     async def notify_user(self, db: AsyncSession, *, company_id: uuid.UUID, recipient_user_id: uuid.UUID, payload: NotificationCreate) -> Notification | None:
         try:
+            channels = await self.channels_for_event(db, company_id=company_id, user_id=recipient_user_id, event_type=payload.type)
+            if not channels:
+                return None
             notification = await self.create_notification(db, company_id=company_id, payload=payload.model_copy(update={"recipient_user_id": recipient_user_id}))
             await self.enqueue_channels(db, company_id=company_id, notification=notification, user_id=recipient_user_id)
             await db.commit()
@@ -99,14 +102,17 @@ class NotificationService:
         return notification
 
     async def mark_all_read(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID) -> int:
-        rows, _ = await notification_repo.list_notifications(db, company_id=company_id, user_id=user_id, search=None, page=1, size=500, is_read=False)
-        count = 0
-        for row in rows:
-            row.is_read = True
-            row.read_at = utcnow()
-            count += 1
+        res = await db.execute(
+            update(Notification)
+            .where(
+                Notification.company_id == company_id,
+                Notification.recipient_user_id == user_id,
+                Notification.is_read.is_(False),
+            )
+            .values(is_read=True, read_at=utcnow())
+        )
         await db.commit()
-        return count
+        return int(res.rowcount or 0)
 
     async def get_unread_count(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID) -> int:
         return await notification_repo.unread_count(db, company_id=company_id, user_id=user_id)

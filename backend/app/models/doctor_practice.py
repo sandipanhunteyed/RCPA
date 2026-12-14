@@ -58,6 +58,9 @@ class DoctorPracticeLocation(UUIDMixin, TimestampMixin, Base):
     location_captured_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     location_captured_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     location_verification_status: Mapped[str | None] = mapped_column(String(20), default="unverified")
+    location_reviewed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
+    location_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    location_review_notes: Mapped[str | None] = mapped_column(Text)
     geofence_radius_meters: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
     schedules: Mapped[list["DoctorPracticeSchedule"]] = relationship(

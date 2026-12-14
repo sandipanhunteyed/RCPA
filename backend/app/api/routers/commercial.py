@@ -1,0 +1,997 @@
+import calendar
+import uuid
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import current_user, db_session, require_permissions
+from app.core.security import utcnow
+from app.models.commercial import MrTarget, PartyMonthlyBill, StockStatement, StockStatementItem
+from app.models.master import Product, Retailer
+from app.models.order import Order, OrderItem, OrderStatus
+from app.models.user import User
+from app.services.product_price_service import get_active_price
+from app.schemas.commercial import (
+    MrTargetCreate,
+    MrTargetRead,
+    MrTargetUpdate,
+    PartyBillLineItem,
+    PartyBillPaymentRequest,
+    PartyBillStatement,
+    PartyMonthlyBillRead,
+    StockStatementCreate,
+    StockStatementRead,
+)
+
+router = APIRouter(tags=["commercial"])
+
+
+def _month_bounds(month_str: str) -> tuple[date, date]:
+    try:
+        year_s, month_s = month_str.split("-", 1)
+        year, month = int(year_s), int(month_s)
+        last_day = calendar.monthrange(year, month)[1]
+        return date(year, month, 1), date(year, month, last_day)
+    except Exception as exc:
+        raise HTTPException(422, "Invalid month format. Use YYYY-MM") from exc
+
+
+def _period_bounds(period_str: str) -> tuple[date, date]:
+    if "W" in period_str:
+        try:
+            year_s, week_s = period_str.split("W", 1)
+            year, week = int(year_s), int(week_s)
+            return date.fromisocalendar(year, week, 1), date.fromisocalendar(year, week, 7)
+        except Exception as exc:
+            raise HTTPException(422, "Invalid week format. Use YYYYWww") from exc
+    return _month_bounds(period_str)
+
+
+async def _generate_bills_for_month(db: AsyncSession, company_id: uuid.UUID, billing_month: str) -> list[PartyMonthlyBill]:
+    start_d, end_d = _month_bounds(billing_month)
+    orders = list(
+        (
+            await db.scalars(
+                select(Order).where(
+                    Order.company_id == company_id,
+                    Order.status != OrderStatus.CANCELLED.value,
+                    or_(
+                        and_(Order.order_date >= start_d, Order.order_date <= end_d),
+                        and_(Order.confirmed_at.is_not(None), func.date(Order.confirmed_at) >= start_d, func.date(Order.confirmed_at) <= end_d),
+                        and_(Order.delivered_at.is_not(None), func.date(Order.delivered_at) >= start_d, func.date(Order.delivered_at) <= end_d),
+                    ),
+                )
+            )
+        ).all()
+    )
+    grouped: dict[uuid.UUID, list[Order]] = {}
+    for order in orders:
+        grouped.setdefault(order.retailer_id, []).append(order)
+
+    existing_bills = {
+        b.retailer_id: b
+        for b in (
+            await db.scalars(
+                select(PartyMonthlyBill).where(
+                    PartyMonthlyBill.company_id == company_id,
+                    PartyMonthlyBill.billing_month == billing_month,
+                )
+            )
+        ).all()
+    }
+
+    now = utcnow()
+    seq = len(existing_bills) + 1
+    for retailer_id, party_orders in grouped.items():
+        subtotal = sum((o.subtotal_amount or o.total_amount or Decimal("0.00")) for o in party_orders)
+        discount = sum((o.discount_amount or Decimal("0.00")) for o in party_orders)
+        tax = sum((o.tax_amount or Decimal("0.00")) for o in party_orders)
+        total = sum((o.grand_total or o.total_amount or Decimal("0.00")) for o in party_orders)
+
+        bill = existing_bills.get(retailer_id)
+        if bill is None:
+            bill = PartyMonthlyBill(
+                company_id=company_id,
+                retailer_id=retailer_id,
+                billing_month=billing_month,
+                bill_number=f"BILL-{billing_month.replace('-', '')}-{seq:04d}",
+                generated_at=now,
+            )
+            seq += 1
+            db.add(bill)
+        bill.orders_count = len(party_orders)
+        bill.subtotal_amount = subtotal
+        bill.discount_amount = discount
+        bill.tax_amount = tax
+        bill.total_amount = total
+        paid_amt = bill.paid_amount or Decimal("0.00")
+        bill.paid_amount = paid_amt
+        bill.balance_amount = max(Decimal("0.00"), total - paid_amt)
+        if paid_amt >= total and total > 0:
+            bill.status = "paid"
+        elif paid_amt > 0:
+            bill.status = "partial"
+        else:
+            bill.status = "generated"
+        bill.generated_at = now
+
+    await db.commit()
+    return list(
+        (
+            await db.scalars(
+                select(PartyMonthlyBill)
+                .where(PartyMonthlyBill.company_id == company_id, PartyMonthlyBill.billing_month == billing_month)
+                .order_by(PartyMonthlyBill.total_amount.desc())
+            )
+        ).all()
+    )
+
+
+@router.get("/party-bills", response_model=list[PartyMonthlyBillRead])
+async def list_party_bills(
+    month: str = Query(default=None),
+    auto_generate: bool = Query(default=True),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[PartyMonthlyBill]:
+    billing_month = month or utcnow().strftime("%Y-%m")
+    if auto_generate:
+        return await _generate_bills_for_month(db, user.company_id, billing_month)
+    _month_bounds(billing_month)
+    return list(
+        (
+            await db.scalars(
+                select(PartyMonthlyBill)
+                .where(PartyMonthlyBill.company_id == user.company_id, PartyMonthlyBill.billing_month == billing_month)
+                .order_by(PartyMonthlyBill.total_amount.desc())
+            )
+        ).all()
+    )
+
+
+@router.get("/party-bills/statement", response_model=list[PartyBillStatement])
+async def get_party_bill_statements(
+    cycle: Literal["7d", "15d", "monthly", "all"] = Query(default="monthly"),
+    anchor_date: date | None = Query(default=None),
+    month: str | None = Query(default=None),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    retailer_id: uuid.UUID | None = Query(default=None),
+    enforce_stock: bool = Query(default=False),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[PartyBillStatement]:
+    today_d = anchor_date or utcnow().date()
+    if date_from and date_to:
+        start_d, end_d = date_from, date_to
+    elif cycle == "all":
+        start_d = date(2020, 1, 1)
+        end_d = today_d + timedelta(days=365)
+    elif cycle == "7d":
+        end_d = today_d
+        start_d = today_d - timedelta(days=6)
+    elif cycle == "15d":
+        end_d = today_d
+        start_d = today_d - timedelta(days=14)
+    else:
+        m_str = month or today_d.strftime("%Y-%m")
+        start_d, end_d = _month_bounds(m_str)
+
+    if end_d < start_d:
+        raise HTTPException(422, "date_to cannot be before date_from")
+
+    stmt = select(Order).where(
+        Order.company_id == user.company_id,
+        Order.status != OrderStatus.CANCELLED.value,
+        or_(
+            and_(Order.order_date >= start_d, Order.order_date <= end_d),
+            and_(Order.confirmed_at.is_not(None), func.date(Order.confirmed_at) >= start_d, func.date(Order.confirmed_at) <= end_d),
+            and_(Order.delivered_at.is_not(None), func.date(Order.delivered_at) >= start_d, func.date(Order.delivered_at) <= end_d),
+        ),
+    )
+    if retailer_id:
+        stmt = stmt.where(Order.retailer_id == retailer_id)
+    orders = list((await db.scalars(stmt.order_by(Order.order_date.asc()))).all())
+
+    grouped: dict[uuid.UUID, list[Order]] = {}
+    for o in orders:
+        grouped.setdefault(o.retailer_id, []).append(o)
+
+    m_key = (start_d if cycle == "monthly" else today_d).strftime("%Y-%m")
+    await _generate_bills_for_month(db, user.company_id, m_key)
+    monthly_bills_by_ret: dict[uuid.UUID, PartyMonthlyBill] = {
+        b.retailer_id: b
+        for b in (
+            await db.scalars(
+                select(PartyMonthlyBill).where(
+                    PartyMonthlyBill.company_id == user.company_id,
+                    PartyMonthlyBill.billing_month == m_key,
+                )
+            )
+        ).all()
+    }
+
+    results: list[PartyBillStatement] = []
+    cycle_tag = {"7d": "7D", "15d": "15D", "monthly": start_d.strftime("%Y%m"), "all": "ALL"}[cycle]
+    for idx, (ret_id, party_orders) in enumerate(grouped.items(), start=1):
+        ret = party_orders[0].retailer
+        item_map: dict[str, dict] = {}
+        subtotal = Decimal("0.00")
+        discount = Decimal("0.00")
+        tax = Decimal("0.00")
+        grand_total = Decimal("0.00")
+
+        for o in party_orders:
+            order_items_total = Decimal("0.00")
+            for it in o.items:
+                p_name = it.product_name or f"Product {str(it.product_id)[:6]}"
+                pack = getattr(it.product, "pack_size", None) or getattr(it.product, "unit", None) if it.product else None
+                rate = it.unit_price or it.ptr_snapshot or it.pts_snapshot or it.mrp_snapshot or Decimal("0.00")
+                qty = it.quantity or Decimal("0.00")
+                line_disc = it.discount_amount or Decimal("0.00")
+                raw_line = it.line_amount if it.line_amount is not None else (qty * rate - line_disc)
+                line_tax = (raw_line * (it.tax_percent or Decimal("0.00")) / Decimal("100.00")).quantize(Decimal("0.01"))
+                order_items_total += raw_line
+
+                key = f"{it.product_id}|{rate}"
+                bucket = item_map.setdefault(
+                    key,
+                    {
+                        "product_id": it.product_id,
+                        "item_description": p_name,
+                        "pack_size": pack,
+                        "quantity": Decimal("0.00"),
+                        "unit_rate": rate,
+                        "discount_amount": Decimal("0.00"),
+                        "tax_amount": Decimal("0.00"),
+                        "line_total": Decimal("0.00"),
+                    },
+                )
+                bucket["quantity"] += qty
+                bucket["discount_amount"] += line_disc
+                bucket["tax_amount"] += line_tax
+                bucket["line_total"] += raw_line + line_tax
+
+            o_sub = o.subtotal_amount or o.total_amount or order_items_total
+            o_disc = o.discount_amount or Decimal("0.00")
+            o_tax = o.tax_amount or Decimal("0.00")
+            o_tot = o.grand_total or o.total_amount or order_items_total
+            subtotal += o_sub
+            discount += o_disc
+            tax += o_tax
+            grand_total += o_tot
+
+        mb = monthly_bills_by_ret.get(ret_id)
+        paid = mb.paid_amount if (mb and mb.paid_amount is not None) else Decimal("0.00")
+        balance = max(Decimal("0.00"), grand_total - paid)
+        bill_no = mb.bill_number if mb else f"BILL-{cycle_tag}-{idx:04d}"
+        status = mb.status if mb else "generated"
+
+        # Cross-check against the party's latest stock statement
+        latest_stmt = await db.scalar(
+            select(StockStatement)
+            .where(
+                StockStatement.company_id == user.company_id,
+                StockStatement.retailer_id == ret_id,
+            )
+            .order_by(StockStatement.period_to.desc(), StockStatement.created_at.desc())
+            .limit(1)
+        )
+        stock_by_product: dict[uuid.UUID, Decimal] = {}
+        stock_by_name: dict[str, Decimal] = {}
+        if latest_stmt:
+            stmt_items = list(
+                (await db.scalars(select(StockStatementItem).where(StockStatementItem.statement_id == latest_stmt.id))).all()
+            )
+            for si in stmt_items:
+                avail_val = si.closing_stock if si.closing_stock is not None else Decimal("0.00")
+                if si.product_id:
+                    stock_by_product[si.product_id] = avail_val
+                if si.item_description:
+                    stock_by_name[si.item_description.strip().lower()] = avail_val
+
+        stock_warnings: list[str] = []
+        for v in item_map.values():
+            req_qty = v["quantity"]
+            prod_id = v.get("product_id")
+            desc_key = (v.get("item_description") or "").strip().lower()
+            avail: Decimal | None = None
+            if prod_id and prod_id in stock_by_product:
+                avail = stock_by_product[prod_id]
+            elif desc_key and desc_key in stock_by_name:
+                avail = stock_by_name[desc_key]
+            elif prod_id:
+                prod_obj = await db.get(Product, prod_id)
+                if prod_obj and prod_obj.current_stock is not None and prod_obj.current_stock > Decimal("0.00"):
+                    avail = prod_obj.current_stock
+
+            if avail is None:
+                v["available_stock"] = Decimal("0.00")
+                v["stock_status"] = "insufficient_stock"
+                stock_warnings.append(f"{v['item_description']}: Out of stock (0 available in Inventory)")
+            elif avail <= Decimal("0.00") or avail < req_qty:
+                v["available_stock"] = avail
+                v["stock_status"] = "insufficient_stock"
+                stock_warnings.append(f"{v['item_description']}: Ordered {req_qty}, available stock {avail}")
+            else:
+                v["available_stock"] = avail
+                v["stock_status"] = "in_stock"
+
+        if enforce_stock and stock_warnings:
+            party_label = ret.name if ret else str(ret_id)
+            raise HTTPException(
+                status_code=422,
+                detail=f"Cannot generate bill for {party_label} due to missing/insufficient stock: {'; '.join(stock_warnings)}",
+            )
+
+        results.append(
+            PartyBillStatement(
+                bill_id=mb.id if mb else None,
+                bill_number=bill_no,
+                cycle=cycle,
+                period_from=start_d,
+                period_to=end_d,
+                retailer_id=ret_id,
+                retailer_name=ret.name if ret else "Party",
+                retailer_address=getattr(ret, "address", None) if ret else None,
+                retailer_phone=getattr(ret, "phone", None) if ret else None,
+                retailer_email=getattr(ret, "email", None) if ret else None,
+                retailer_gstin=getattr(ret, "gstin", None) or getattr(ret, "gst", None) if ret else None,
+                orders_count=len(party_orders),
+                order_references=[o.order_reference for o in party_orders],
+                subtotal_amount=subtotal,
+                discount_amount=discount,
+                tax_amount=tax,
+                total_amount=grand_total,
+                paid_amount=paid,
+                balance_amount=balance,
+                status=status,
+                stock_warnings=stock_warnings,
+                items=[PartyBillLineItem(**v) for v in item_map.values()],
+            )
+        )
+    return results
+
+
+@router.post("/party-bills/generate", response_model=list[PartyMonthlyBillRead])
+async def generate_party_bills(
+    month: str = Query(...),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("orders.view")),
+) -> list[PartyMonthlyBill]:
+    return await _generate_bills_for_month(db, user.company_id, month)
+
+
+@router.post("/party-bills/{bill_id}/payment", response_model=PartyMonthlyBillRead)
+async def record_party_bill_payment(
+    bill_id: uuid.UUID,
+    data: PartyBillPaymentRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("orders.view")),
+) -> PartyMonthlyBill:
+    bill = await db.scalar(
+        select(PartyMonthlyBill).where(PartyMonthlyBill.id == bill_id, PartyMonthlyBill.company_id == user.company_id)
+    )
+    if not bill:
+        raise HTTPException(404, "Bill not found")
+    bill.paid_amount = (bill.paid_amount or Decimal("0.00")) + data.amount
+    bill.balance_amount = max(Decimal("0.00"), bill.total_amount - bill.paid_amount)
+    bill.status = "paid" if bill.balance_amount == 0 else "partial"
+    if data.notes:
+        bill.notes = data.notes
+    await db.commit()
+    await db.refresh(bill)
+    return bill
+
+
+async def _sync_targets_from_orders(db: AsyncSession, company_id: uuid.UUID, targets: list[MrTarget]) -> None:
+    if not targets:
+        return
+    months = {t.target_month for t in targets}
+    orders_by_month: dict[str, list[Order]] = {}
+    for m in months:
+        start_d, end_d = _period_bounds(m)
+        orders_by_month[m] = list(
+            (
+                await db.scalars(
+                    select(Order).where(
+                        Order.company_id == company_id,
+                        Order.order_date >= start_d,
+                        Order.order_date <= end_d,
+                        Order.status != OrderStatus.CANCELLED.value,
+                    )
+                )
+            ).all()
+        )
+    changed = False
+    for t in targets:
+        user_orders = [o for o in orders_by_month.get(t.target_month, []) if o.mr_user_id == t.user_id]
+        if t.product_id is None:
+            new_qty = sum((sum((item.quantity for item in o.items), Decimal("0.00")) for o in user_orders), Decimal("0.00"))
+            new_amt = sum(((o.grand_total or o.total_amount or Decimal("0.00")) for o in user_orders), Decimal("0.00"))
+        else:
+            new_qty = Decimal("0.00")
+            new_amt = Decimal("0.00")
+            for o in user_orders:
+                for item in o.items:
+                    if item.product_id == t.product_id:
+                        new_qty += item.quantity
+                        new_amt += item.line_amount or ((item.quantity or Decimal("0.00")) * (item.unit_price or Decimal("0.00")))
+        if t.received_quantity != new_qty or t.achieved_amount != new_amt:
+            t.received_quantity = new_qty
+            t.achieved_amount = new_amt
+            changed = True
+    if changed:
+        await db.commit()
+        for t in targets:
+            await db.refresh(t)
+
+
+@router.get("/mr-targets", response_model=list[MrTargetRead])
+async def list_mr_targets(
+    month: str | None = Query(default=None),
+    user_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[MrTarget]:
+    stmt = select(MrTarget).where(MrTarget.company_id == user.company_id)
+    if month:
+        stmt = stmt.where(MrTarget.target_month == month)
+    if user_id:
+        stmt = stmt.where(MrTarget.user_id == user_id)
+    stmt = stmt.order_by(MrTarget.target_month.desc(), MrTarget.created_at.desc())
+    targets = list((await db.scalars(stmt)).all())
+    await _sync_targets_from_orders(db, user.company_id, targets)
+    return targets
+
+
+@router.post("/mr-targets", response_model=MrTargetRead)
+async def create_mr_target(
+    data: MrTargetCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> MrTarget:
+    _period_bounds(data.target_month)
+    target_user = await db.scalar(select(User).where(User.id == data.user_id, User.company_id == user.company_id))
+    if not target_user:
+        raise HTTPException(404, "User not found")
+    target_amount = data.target_amount
+    if data.product_id and (target_amount is None or Decimal(target_amount) == 0):
+        active_price = await get_active_price(db, user.company_id, data.product_id)
+        if active_price:
+            unit_price = active_price.pts or active_price.ptr or active_price.retailer_price or active_price.mrp or Decimal("0")
+            qty = Decimal(data.target_quantity or 0)
+            target_amount = unit_price * qty if qty > 0 else unit_price
+    row = MrTarget(
+        company_id=user.company_id,
+        user_id=data.user_id,
+        product_id=data.product_id,
+        target_month=data.target_month,
+        target_quantity=data.target_quantity,
+        received_quantity=Decimal("0.00"),
+        target_amount=target_amount,
+        achieved_amount=Decimal("0.00"),
+        remarks=data.remarks,
+    )
+    db.add(row)
+    await db.commit()
+    await db.refresh(row)
+    await _sync_targets_from_orders(db, user.company_id, [row])
+    return row
+
+
+@router.patch("/mr-targets/{target_id}", response_model=MrTargetRead)
+async def update_mr_target(
+    target_id: uuid.UUID,
+    data: MrTargetUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> MrTarget:
+    row = await db.scalar(select(MrTarget).where(MrTarget.id == target_id, MrTarget.company_id == user.company_id))
+    if not row:
+        raise HTTPException(404, "Target not found")
+    for field in ("product_id", "target_quantity", "received_quantity", "target_amount", "achieved_amount", "remarks"):
+        val = getattr(data, field)
+        if val is not None:
+            setattr(row, field, val)
+    await db.commit()
+    await db.refresh(row)
+    await _sync_targets_from_orders(db, user.company_id, [row])
+    return row
+
+
+@router.delete("/mr-targets/{target_id}")
+async def delete_mr_target(
+    target_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> dict[str, bool]:
+    row = await db.scalar(select(MrTarget).where(MrTarget.id == target_id, MrTarget.company_id == user.company_id))
+    if not row:
+        raise HTTPException(404, "Target not found")
+    await db.delete(row)
+    await db.commit()
+    return {"deleted": True}
+
+
+@router.post("/mr-targets/sync-received", response_model=list[MrTargetRead])
+async def sync_mr_targets_received(
+    month: str = Query(...),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[MrTarget]:
+    _period_bounds(month)
+    targets = list(
+        (
+            await db.scalars(
+                select(MrTarget).where(MrTarget.company_id == user.company_id, MrTarget.target_month == month)
+            )
+        ).all()
+    )
+    await _sync_targets_from_orders(db, user.company_id, targets)
+    return targets
+
+
+@router.get("/stock-statements", response_model=list[StockStatementRead])
+async def list_stock_statements(
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[StockStatement]:
+    stmt = (
+        select(StockStatement)
+        .where(StockStatement.company_id == user.company_id)
+        .order_by(StockStatement.period_to.desc(), StockStatement.created_at.desc())
+    )
+    return list((await db.scalars(stmt)).all())
+
+
+async def _compute_order_sales_by_product(
+    db: AsyncSession,
+    company_id: uuid.UUID,
+    retailer_id: uuid.UUID | None,
+    period_from: date,
+    period_to: date,
+) -> dict[uuid.UUID, Decimal]:
+    if not retailer_id:
+        return {}
+    rows = (
+        await db.execute(
+            select(OrderItem.product_id, OrderItem.quantity)
+            .join(Order, OrderItem.order_id == Order.id)
+            .where(
+                Order.company_id == company_id,
+                Order.retailer_id == retailer_id,
+                Order.status != OrderStatus.CANCELLED,
+                Order.order_date >= period_from,
+                Order.order_date <= period_to,
+            )
+        )
+    ).all()
+    sales: dict[uuid.UUID, Decimal] = {}
+    for prod_id, qty in rows:
+        if prod_id:
+            sales[prod_id] = sales.get(prod_id, Decimal("0.00")) + (qty or Decimal("0.00"))
+    return sales
+
+
+@router.post("/stock-statements", response_model=StockStatementRead)
+async def create_stock_statement(
+    data: StockStatementCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> StockStatement:
+    if data.period_to < data.period_from:
+        raise HTTPException(422, "period_to cannot be before period_from")
+
+    party_name = data.party_name.strip()
+    if data.retailer_id:
+        ret = await db.scalar(select(Retailer).where(Retailer.id == data.retailer_id, Retailer.company_id == user.company_id))
+        if not ret:
+            raise HTTPException(404, "Party/Retailer not found")
+        if not party_name:
+            party_name = ret.name
+
+    statement = StockStatement(
+        company_id=user.company_id,
+        retailer_id=data.retailer_id,
+        created_by_user_id=user.id,
+        party_name=party_name,
+        party_address=data.party_address,
+        party_phone=data.party_phone,
+        party_email=data.party_email,
+        party_gstin=data.party_gstin,
+        division_name=data.division_name,
+        period_from=data.period_from,
+        period_to=data.period_to,
+        reorder_multiplier=data.reorder_multiplier,
+        notes=data.notes,
+    )
+    db.add(statement)
+    await db.flush()
+
+    items_to_create = data.items
+    if not items_to_create:
+        # Auto-populate from company's active products if none supplied, syncing order sales
+        products = list(
+            (
+                await db.scalars(
+                    select(Product).where(Product.company_id == user.company_id, Product.is_deleted.is_(False), Product.is_active.is_(True))
+                )
+            ).all()
+        )
+        sales_by_product = await _compute_order_sales_by_product(
+            db, user.company_id, data.retailer_id, data.period_from, data.period_to
+        )
+        mult = data.reorder_multiplier or Decimal("1.50")
+        for p in products:
+            sold = sales_by_product.get(p.id, Decimal("0.00"))
+            total_stock = Decimal("0.00")
+            closing_stock = total_stock - sold
+            reorder_qty = max(Decimal("0.00"), (sold * mult) - closing_stock)
+            db.add(
+                StockStatementItem(
+                    statement_id=statement.id,
+                    product_id=p.id,
+                    item_description=p.name,
+                    pack_size=getattr(p, "pack_size", None) or getattr(p, "unit", None),
+                    unit_rate=getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00"),
+                    total_stock=total_stock,
+                    sales=sold,
+                    closing_stock=closing_stock,
+                    reorder_qty=reorder_qty,
+                )
+            )
+    else:
+        mult = data.reorder_multiplier or Decimal("1.50")
+        for item in items_to_create:
+            total_stock = item.opening_stock + item.purchases + item.sale_return + item.repl_in
+            closing_stock = total_stock - item.sales - item.purchase_return - item.repl_out
+            reorder_qty = max(Decimal("0.00"), (item.sales * mult) - closing_stock)
+            db.add(
+                StockStatementItem(
+                    statement_id=statement.id,
+                    product_id=item.product_id,
+                    item_description=item.item_description.strip(),
+                    pack_size=item.pack_size,
+                    unit_rate=item.unit_rate,
+                    opening_stock=item.opening_stock,
+                    purchases=item.purchases,
+                    sale_return=item.sale_return,
+                    repl_in=item.repl_in,
+                    total_stock=total_stock,
+                    sales=item.sales,
+                    purchase_return=item.purchase_return,
+                    repl_out=item.repl_out,
+                    closing_stock=closing_stock,
+                    reorder_qty=reorder_qty,
+                    scrap_qty=item.scrap_qty,
+                )
+            )
+
+    await db.commit()
+    await db.refresh(statement)
+    return statement
+
+
+@router.delete("/stock-statements/{statement_id}")
+async def delete_stock_statement(
+    statement_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    statement = await db.scalar(
+        select(StockStatement).where(
+            StockStatement.id == statement_id,
+            StockStatement.company_id == user.company_id,
+        )
+    )
+    if not statement:
+        raise HTTPException(404, "Stock statement not found")
+    await db.delete(statement)
+    await db.commit()
+    return {"deleted": True}
+
+
+class RetailerLiveProductRow(BaseModel):
+    product_id: uuid.UUID
+    product_name: str
+    pack: str | None = None
+    unit_rate: Decimal
+    company_current_stock: Decimal
+    stock_status: str
+    ordered_qty: Decimal
+    ordered_value: Decimal
+    suggested_reorder_qty: Decimal
+
+
+class RetailerLiveInventoryStatus(BaseModel):
+    retailer_id: uuid.UUID
+    retailer_name: str
+    phone: str | None = None
+    address: str | None = None
+    orders_count: int
+    total_ordered_qty: Decimal
+    total_ordered_value: Decimal
+    due_amount: Decimal
+    last_order_date: date | None = None
+    items: list[RetailerLiveProductRow] = []
+
+
+@router.get("/stock-statements/retailers-live", response_model=list[RetailerLiveInventoryStatus])
+async def list_retailers_live_inventory(
+    retailer_id: uuid.UUID | None = Query(default=None),
+    period_from: date | None = Query(default=None),
+    period_to: date | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[RetailerLiveInventoryStatus]:
+    ret_stmt = (
+        select(Retailer)
+        .where(Retailer.company_id == user.company_id, Retailer.is_deleted.is_(False), Retailer.is_active.is_(True))
+        .order_by(Retailer.name.asc())
+    )
+    if retailer_id:
+        ret_stmt = ret_stmt.where(Retailer.id == retailer_id)
+    retailers = list((await db.scalars(ret_stmt)).all())
+
+    products = list(
+        (
+            await db.scalars(
+                select(Product)
+                .where(Product.company_id == user.company_id, Product.is_deleted.is_(False), Product.is_active.is_(True))
+                .order_by(Product.name.asc())
+            )
+        ).all()
+    )
+
+    ord_stmt = select(Order).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED)
+    if retailer_id:
+        ord_stmt = ord_stmt.where(Order.retailer_id == retailer_id)
+    if period_from:
+        ord_stmt = ord_stmt.where(Order.order_date >= period_from)
+    if period_to:
+        ord_stmt = ord_stmt.where(Order.order_date <= period_to)
+    orders = list((await db.scalars(ord_stmt)).all())
+
+    bills = list(
+        (
+            await db.scalars(
+                select(PartyMonthlyBill).where(PartyMonthlyBill.company_id == user.company_id)
+            )
+        ).all()
+    )
+    due_by_ret: dict[uuid.UUID, Decimal] = {}
+    for b in bills:
+        due_by_ret[b.retailer_id] = due_by_ret.get(b.retailer_id, Decimal("0.00")) + (b.balance_amount or Decimal("0.00"))
+
+    orders_by_ret: dict[uuid.UUID, list[Order]] = {}
+    for o in orders:
+        if o.retailer_id:
+            orders_by_ret.setdefault(o.retailer_id, []).append(o)
+
+    out: list[RetailerLiveInventoryStatus] = []
+    for r in retailers:
+        r_orders = orders_by_ret.get(r.id, [])
+        qty_by_prod: dict[uuid.UUID, Decimal] = {}
+        val_by_prod: dict[uuid.UUID, Decimal] = {}
+        last_dt: date | None = None
+        for o in r_orders:
+            if o.order_date and (last_dt is None or o.order_date > last_dt):
+                last_dt = o.order_date
+            for it in o.items:
+                if it.product_id:
+                    qty_by_prod[it.product_id] = qty_by_prod.get(it.product_id, Decimal("0.00")) + (it.quantity or Decimal("0.00"))
+                    val_by_prod[it.product_id] = val_by_prod.get(it.product_id, Decimal("0.00")) + (it.line_amount or ((it.quantity or Decimal("0.00")) * (it.unit_price or Decimal("0.00"))))
+
+        rows: list[RetailerLiveProductRow] = []
+        tot_qty = Decimal("0.00")
+        tot_val = Decimal("0.00")
+        for p in products:
+            rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
+            curr = p.current_stock if p.current_stock is not None else Decimal("0.00")
+            reord = p.reorder_level if p.reorder_level is not None else Decimal("10.00")
+            st = "out_of_stock" if curr <= Decimal("0.00") else ("low_stock" if curr <= reord else "in_stock")
+            oq = qty_by_prod.get(p.id, Decimal("0.00"))
+            ov = val_by_prod.get(p.id, Decimal("0.00"))
+            tot_qty += oq
+            tot_val += ov
+            rows.append(
+                RetailerLiveProductRow(
+                    product_id=p.id,
+                    product_name=p.name,
+                    pack=getattr(p, "pack", None) or getattr(p, "unit_of_measure", None),
+                    unit_rate=rate,
+                    company_current_stock=curr,
+                    stock_status=st,
+                    ordered_qty=oq,
+                    ordered_value=ov.quantize(Decimal("0.01")),
+                    suggested_reorder_qty=max(Decimal("0.00"), (oq * Decimal("1.50")) - curr).quantize(Decimal("0.01")),
+                )
+            )
+
+        out.append(
+            RetailerLiveInventoryStatus(
+                retailer_id=r.id,
+                retailer_name=r.name,
+                phone=r.phone,
+                address=r.address,
+                orders_count=len(r_orders),
+                total_ordered_qty=tot_qty,
+                total_ordered_value=tot_val.quantize(Decimal("0.01")),
+                due_amount=due_by_ret.get(r.id, Decimal("0.00")).quantize(Decimal("0.01")),
+                last_order_date=last_dt,
+                items=rows,
+            )
+        )
+    out.sort(key=lambda x: (0 if (x.orders_count > 0 or x.due_amount > Decimal("0.00")) else 1, -x.orders_count, x.retailer_name.lower()))
+    return out
+
+
+@router.post("/stock-statements/{statement_id}/sync-orders", response_model=StockStatementRead)
+async def sync_stock_statement_orders(
+    statement_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+):
+    statement = await db.scalar(
+        select(StockStatement).where(
+            StockStatement.id == statement_id,
+            StockStatement.company_id == user.company_id,
+        )
+    )
+    if not statement:
+        raise HTTPException(404, "Stock statement not found")
+    if not statement.retailer_id:
+        raise HTTPException(422, "Stock statement must be linked to a party/retailer to sync order sales")
+
+    sales_by_product = await _compute_order_sales_by_product(
+        db, user.company_id, statement.retailer_id, statement.period_from, statement.period_to
+    )
+    items = list(
+        (await db.scalars(select(StockStatementItem).where(StockStatementItem.statement_id == statement.id))).all()
+    )
+    mult = statement.reorder_multiplier or Decimal("1.50")
+    for item in items:
+        if item.product_id:
+            item.sales = sales_by_product.get(item.product_id, Decimal("0.00"))
+        item.total_stock = item.opening_stock + item.purchases + item.sale_return + item.repl_in
+        item.closing_stock = item.total_stock - item.sales - item.purchase_return - item.repl_out
+        item.reorder_qty = max(Decimal("0.00"), (item.sales * mult) - item.closing_stock)
+
+    await db.commit()
+    await db.refresh(statement)
+    return statement
+
+
+class InventoryItemRead(BaseModel):
+    product_id: uuid.UUID
+    name: str
+    sku: str | None = None
+    pack: str | None = None
+    unit_rate: Decimal
+    opening_stock: Decimal
+    purchased_stock: Decimal
+    sold_qty: Decimal
+    current_stock: Decimal
+    reorder_level: Decimal
+    stock_value: Decimal
+    stock_status: str
+
+
+class InventoryAdjustRequest(BaseModel):
+    product_id: uuid.UUID
+    action: Literal["stock_in", "set_opening", "set_reorder"] = "stock_in"
+    quantity: Decimal
+
+
+@router.get("/inventory", response_model=list[InventoryItemRead])
+async def list_inventory(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    retailer_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[InventoryItemRead]:
+    products = list(
+        (
+            await db.scalars(
+                select(Product)
+                .where(Product.company_id == user.company_id, Product.is_deleted.is_(False), Product.is_active.is_(True))
+                .order_by(Product.name.asc())
+            )
+        ).all()
+    )
+    order_stmt = (
+        select(OrderItem.product_id, OrderItem.quantity)
+        .join(Order, OrderItem.order_id == Order.id)
+        .where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED)
+    )
+    if retailer_id:
+        order_stmt = order_stmt.where(Order.retailer_id == retailer_id)
+    if date_from:
+        order_stmt = order_stmt.where(Order.order_date >= date_from)
+    if date_to:
+        order_stmt = order_stmt.where(Order.order_date <= date_to)
+
+    sold_map: dict[uuid.UUID, Decimal] = {}
+    for pid, qty in (await db.execute(order_stmt)).all():
+        if pid:
+            sold_map[pid] = sold_map.get(pid, Decimal("0.00")) + (qty or Decimal("0.00"))
+
+    result: list[InventoryItemRead] = []
+    for p in products:
+        rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
+        curr = p.current_stock if p.current_stock is not None else Decimal("0.00")
+        reord = p.reorder_level if p.reorder_level is not None else Decimal("10.00")
+        if curr <= Decimal("0.00"):
+            st = "out_of_stock"
+        elif curr <= reord:
+            st = "low_stock"
+        else:
+            st = "in_stock"
+        result.append(
+            InventoryItemRead(
+                product_id=p.id,
+                name=p.name,
+                sku=p.sku,
+                pack=getattr(p, "pack", None) or getattr(p, "unit_of_measure", None),
+                unit_rate=rate,
+                opening_stock=p.opening_stock or Decimal("0.00"),
+                purchased_stock=p.purchased_stock or Decimal("0.00"),
+                sold_qty=sold_map.get(p.id, Decimal("0.00")),
+                current_stock=curr,
+                reorder_level=reord,
+                stock_value=(curr * rate).quantize(Decimal("0.01")),
+                stock_status=st,
+            )
+        )
+    return result
+
+
+@router.post("/inventory/adjust", response_model=InventoryItemRead)
+async def adjust_inventory(
+    data: InventoryAdjustRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> InventoryItemRead:
+    p = await db.scalar(
+        select(Product).where(Product.id == data.product_id, Product.company_id == user.company_id, Product.is_deleted.is_(False))
+    )
+    if not p:
+        raise HTTPException(404, "Product not found")
+    qty = data.quantity
+    if data.action == "stock_in":
+        p.purchased_stock = (p.purchased_stock or Decimal("0.00")) + qty
+        p.current_stock = max(Decimal("0.00"), (p.current_stock or Decimal("0.00")) + qty)
+    elif data.action == "set_opening":
+        old_open = p.opening_stock or Decimal("0.00")
+        p.opening_stock = max(Decimal("0.00"), qty)
+        p.current_stock = max(Decimal("0.00"), (p.current_stock or Decimal("0.00")) + (p.opening_stock - old_open))
+    elif data.action == "set_reorder":
+        p.reorder_level = max(Decimal("0.00"), qty)
+
+    await db.commit()
+    await db.refresh(p)
+    rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
+    curr = p.current_stock or Decimal("0.00")
+    reord = p.reorder_level or Decimal("10.00")
+    st = "out_of_stock" if curr <= Decimal("0.00") else ("low_stock" if curr <= reord else "in_stock")
+    return InventoryItemRead(
+        product_id=p.id,
+        name=p.name,
+        sku=p.sku,
+        pack=getattr(p, "pack", None) or getattr(p, "unit_of_measure", None),
+        unit_rate=rate,
+        opening_stock=p.opening_stock or Decimal("0.00"),
+        purchased_stock=p.purchased_stock or Decimal("0.00"),
+        sold_qty=Decimal("0.00"),
+        current_stock=curr,
+        reorder_level=reord,
+        stock_value=(curr * rate).quantize(Decimal("0.01")),
+        stock_status=st,
+    )

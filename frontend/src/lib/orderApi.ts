@@ -8,6 +8,7 @@ export type OrderFilters = Partial<{
   status: string;
   retailer_id: string;
   territory_id: string;
+  product_id: string;
   mr_user_id: string;
   date_from: string;
   date_to: string;

@@ -249,11 +249,19 @@ function UsersPageContent() {
     return items.reduce<Record<string, number>>((acc, user) => ({ ...acc, [user.role_id]: (acc[user.role_id] ?? 0) + 1 }), {});
   }, [usersForAudit.data?.items]);
   const [matrixCodes, setMatrixCodes] = useState<Set<string>>(new Set());
+  const [matrixSyncedRoleId, setMatrixSyncedRoleId] = useState<string | undefined>(undefined);
   const matrixSavedCodes = useMemo(() => new Set((rolePermissions.data ?? []).map((permission) => permission.code)), [rolePermissions.data]);
   useEffect(() => {
-    setMatrixCodes(new Set(matrixSavedCodes));
-  }, [matrixSavedCodes]);
-  const matrixDirty = matrixCodes.size !== matrixSavedCodes.size || Array.from(matrixCodes).some((code) => !matrixSavedCodes.has(code));
+    if (!rolePermissions.data || rolePermissions.isFetching) return;
+    setMatrixCodes(new Set(rolePermissions.data.map((permission) => permission.code)));
+    setMatrixSyncedRoleId(selectedRoleId);
+  }, [rolePermissions.data, rolePermissions.isFetching, selectedRoleId]);
+  const matrixDirty =
+    Boolean(selectedRoleId) &&
+    matrixSyncedRoleId === selectedRoleId &&
+    !rolePermissions.isLoading &&
+    !rolePermissions.isFetching &&
+    (matrixCodes.size !== matrixSavedCodes.size || Array.from(matrixCodes).some((code) => !matrixSavedCodes.has(code)));
 
   const saveRole = useMutation({
     mutationFn: (values: Partial<LegacyRoleRecord>) =>

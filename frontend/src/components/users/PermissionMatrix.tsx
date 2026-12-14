@@ -13,24 +13,29 @@ export type MatrixRole = { id: string; name: string; description?: string };
  * codes. A module only shows up here if `/permissions` can actually return codes for it --
  * nothing in this file invents a code that doesn't exist in the backend's permission table. */
 const MODULE_GROUPS: { group: string; modules: string[] }[] = [
-  { group: "Masters", modules: ["retailers", "doctors", "hospitals", "products", "product_prices", "competitors", "territories", "users"] },
-  { group: "Operations", modules: ["survey", "attendance", "orders", "leave_requests", "master_requests", "notifications", "reminders", "workforce"] },
+  { group: "Masters", modules: ["retailers", "doctors", "hospitals", "products", "product_prices", "competitors", "territories", "specialities", "degrees", "users"] },
+  { group: "Operations", modules: ["survey", "attendance", "orders", "leave_requests", "master_requests", "nearby", "location_intelligence", "location_quality", "notifications", "reminders", "workforce"] },
   { group: "Reports", modules: ["reports"] },
   { group: "Configuration", modules: ["templates", "roles", "settings", "audit_logs"] },
 ];
 
 /** Modules the earlier matrix already showed but the new spec's groups don't name. Kept in
  * their own group instead of silently dropped, so no previously-visible permission disappears. */
-const OTHER_MODULES = ["dashboard", "imports", "exports", "profile", "specialities", "degrees"];
+const OTHER_MODULES = ["dashboard", "imports", "exports", "profile"];
 
 /** Masters the sidebar and Operations menu both name that have no dedicated permission codes
  * in the backend at all (confirmed against app/seed.py and every router's require_permissions
  * calls) -- access to these is gated purely by role (Admin-only, or role-coded for Retailer
  * Visits). Shown as read-only rows so the matrix stays honest about what a toggle would and
  * wouldn't change, instead of rendering checkboxes with no effect. */
-const ROLE_GATED_ONLY: { module: string; label: string; note: string }[] = [
-  { module: "beats", label: "Beats", note: "Admin role required. No separate permission codes exist for Beats yet." },
-  { module: "retailer_visits", label: "Retail Visits", note: "Controlled by role (Admin / Manager / Field Staff), not by a permission toggle." },
+const ROLE_GATED_ONLY: { group: "Masters" | "Operations"; module: string; label: string; note: string }[] = [
+  { group: "Masters", module: "beats", label: "Beats", note: "Admin role required. No separate permission codes exist for Beats yet." },
+  { group: "Operations", module: "retailer_visits", label: "Retail Visits", note: "Controlled by role (Admin / Manager / Field Staff), not by a permission toggle." },
+  { group: "Operations", module: "advertisements", label: "Advertisements & Campaigns", note: "Controlled by role (Admin / Super Admin only)." },
+  { group: "Operations", module: "hrm_portal", label: "HRM Portal (TA/Expenses, Payroll, HR Settings, Device IMEI)", note: "Controlled by role (Admin / Manager for team HR; Field Staff for own attendance & leave)." },
+  { group: "Operations", module: "party_billing", label: "Party Billing & Stock Inventory", note: "Controlled by role (Admin / Manager for billing, inventory & payments)." },
+  { group: "Operations", module: "mr_targets", label: "MR Targets", note: "Admin / Manager assign targets; Field Staff can view their own targets." },
+  { group: "Operations", module: "doctor_operations", label: "Campaign Doctor & Doctor BRF", note: "Available to Admin, Manager, and Field Staff." },
 ];
 
 const ACTION_COLUMNS: { key: string; label: string }[] = [
@@ -61,10 +66,25 @@ const PRESETS: { key: PresetKey; label: string }[] = [
   { key: "custom", label: "Custom" },
 ];
 
-const MR_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "competitors", "territories", "notifications", "reminders", "profile", "master_requests"]);
+const SIMPLE_AREAS: { key: string; label: string; desc: string; modules: string[]; workflow?: boolean }[] = [
+  { key: "attendance", label: "Attendance (MR Submit → Admin Unlock)", desc: "MR submits GPS+IMEI attendance; Admin reviews & unlocks", modules: ["attendance"], workflow: true },
+  { key: "leave", label: "Leave (MR Submit → Admin Approve)", desc: "MR applies for leave; Admin/Manager approves or rejects", modules: ["leave_requests"], workflow: true },
+  { key: "master_requests", label: "Master Requests (MR Request → Admin Approve)", desc: "MR requests new Doctor/Retailer/Hospital; Admin approves", modules: ["master_requests"], workflow: true },
+  { key: "doctors", label: "Doctors, Chambers & Hospitals", desc: "Doctor master, multiple chambers, hospitals & specialities", modules: ["doctors", "hospitals", "specialities", "degrees"] },
+  { key: "retailers", label: "Retailers & Territories", desc: "Chemists/parties and territory assignments", modules: ["retailers", "territories"] },
+  { key: "survey", label: "Field Visits & RCPA Surveys", desc: "MR visit logging, competitor & prescription surveys", modules: ["survey", "competitors"] },
+  { key: "nearby", label: "Nearby & Location Quality", desc: "Nearby doctors/retailers & geofence verification", modules: ["nearby", "location_intelligence", "location_quality"] },
+  { key: "orders", label: "Orders & Commercial", desc: "Order management, confirmation & billing access", modules: ["orders"] },
+  { key: "products", label: "Products & Pricing", desc: "Product master & PTR/PTS/MRP price lists", modules: ["products", "product_prices"] },
+  { key: "reminders", label: "Reminders & Notifications", desc: "Staff reminders and alert notifications", modules: ["reminders", "notifications"] },
+  { key: "reports", label: "Dashboard, Reports & Exports", desc: "Analytics dashboard, CSV/PDF reports & imports", modules: ["dashboard", "reports", "exports", "imports"] },
+  { key: "admin", label: "Users, Roles, Audit Logs & Settings", desc: "User accounts, role matrix, templates & audit trail", modules: ["users", "roles", "settings", "templates", "audit_logs", "workforce", "profile"] },
+];
+
+const MR_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "competitors", "territories", "nearby", "notifications", "reminders", "profile", "master_requests"]);
 const MR_ACTIONS = new Set(["view", "create", "acknowledge", "complete", "view_own", "edit_own", "submit", "cancel"]);
-const MANAGER_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "competitors", "territories", "specialities", "degrees", "notifications", "reminders", "reports", "workforce", "master_requests"]);
-const MANAGER_ACTIONS = new Set(["view", "create", "edit", "export", "assign", "acknowledge", "complete", "recommend", "view_own", "view_team", "view_hierarchy"]);
+const MANAGER_MODULES = new Set(["survey", "retailers", "doctors", "hospitals", "products", "product_prices", "competitors", "territories", "specialities", "degrees", "nearby", "location_quality", "notifications", "reminders", "reports", "workforce", "master_requests", "orders", "attendance", "leave_requests"]);
+const MANAGER_ACTIONS = new Set(["view", "create", "edit", "export", "assign", "acknowledge", "complete", "recommend", "review", "manage", "view_own", "view_team", "view_hierarchy"]);
 /** Order fulfilment is deliberately narrow -- just enough to see orders and their fulfilment
  * status, plus enough attendance visibility to know who's on the floor today. */
 const ORDER_FULFILMENT_CODES = new Set(["orders.view", "orders.manage", "attendance.view"]);
@@ -168,6 +188,7 @@ export function PermissionMatrix({
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set(["Masters", "Operations", "Reports", "Configuration"]));
   const [preset, setPreset] = useState<PresetKey>("custom");
   const [moduleSearch, setModuleSearch] = useState("");
+  const [advancedMode, setAdvancedMode] = useState(false);
   const searchTerm = moduleSearch.trim().toLowerCase();
   const isSearching = searchTerm.length > 0;
 
@@ -266,9 +287,9 @@ export function PermissionMatrix({
                 onSelectRole(role.id);
                 setPreset("custom");
               }}
-              className={`w-full rounded-2xl border px-4 py-3 text-left transition ${selectedRoleId === role.id ? "border-brand-200 bg-brand-50 dark:border-brand-900/60 dark:bg-brand-950/50" : "border-slate-100 bg-white hover:bg-slate-50 dark:border-line dark:bg-surface dark:hover:bg-surface-muted"}`}
+              className={`w-full rounded-xl border px-3.5 py-2.5 text-left transition ${selectedRoleId === role.id ? "border-blue-500 bg-blue-50 text-blue-900" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-900"}`}
             >
-              <p className="font-black text-brand-900 dark:text-brand-200">{role.name}</p>
+              <p className="text-sm font-semibold text-slate-900">{role.name}</p>
               {role.description ? <p className="text-xs text-slate-500">{role.description}</p> : null}
             </button>
           ))}
@@ -279,14 +300,23 @@ export function PermissionMatrix({
         <Card className="p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-black uppercase tracking-wide text-slate-400">Presets</p>
-            {dirty && (
-              <span className="flex items-center gap-2">
-                <Badge tone="amber">Unsaved changes</Badge>
-                <button type="button" onClick={resetToSaved} className="text-xs font-black text-brand-700 underline">
-                  Reset to Role Defaults
-                </button>
-              </span>
-            )}
+            <div className="flex items-center gap-3">
+              {dirty && !loading && (
+                <span className="flex items-center gap-2">
+                  <Badge tone="amber">Unsaved changes</Badge>
+                  <button type="button" onClick={resetToSaved} className="text-xs font-black text-brand-700 underline">
+                    Reset to Role Defaults
+                  </button>
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={() => setAdvancedMode((v) => !v)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                {advancedMode ? "Simple View" : "Advanced Matrix"}
+              </button>
+            </div>
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             {PRESETS.map((item) => (
@@ -308,6 +338,108 @@ export function PermissionMatrix({
           <Card className="p-6 text-sm text-slate-500">Select a role to load its permissions.</Card>
         ) : loading ? (
           <Card className="p-6 text-sm text-slate-500">Loading permissions...</Card>
+        ) : !advancedMode ? (
+          <>
+            <Card className="overflow-hidden p-0">
+              <div className="border-b border-slate-200 bg-slate-50 px-4 py-3">
+                <p className="text-sm font-semibold text-slate-900">Simple Module Access</p>
+                <p className="text-xs text-slate-600">Pick No Access, View Only / MR Submit, or Full Access / Admin Approve per section, then click Save Permissions.</p>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {SIMPLE_AREAS.map((area) => {
+                  const areaCodes = allCodes.filter((c) => area.modules.includes(c.split(".")[0]));
+                  const viewCodes = areaCodes.filter((c) => c.endsWith(".view") || c.endsWith(".view_own") || c.endsWith(".view_team") || c.endsWith(".view_hierarchy"));
+                  const selectedCount = areaCodes.filter((c) => selectedCodes.has(c)).length;
+                  const level =
+                    areaCodes.length > 0 && selectedCount === areaCodes.length
+                      ? "full"
+                      : selectedCount === 0
+                      ? "none"
+                      : viewCodes.length > 0 && selectedCount === viewCodes.length && viewCodes.every((c) => selectedCodes.has(c))
+                      ? "view"
+                      : "custom";
+
+                  const setAreaLevel = (target: "none" | "view" | "full") => {
+                    const next = new Set(selectedCodes);
+                    areaCodes.forEach((c) => next.delete(c));
+                    if (target === "view") {
+                      (viewCodes.length ? viewCodes : areaCodes.slice(0, 1)).forEach((c) => next.add(c));
+                    } else if (target === "full") {
+                      areaCodes.forEach((c) => next.add(c));
+                    }
+                    setPreset("custom");
+                    onChange(next);
+                  };
+
+                  return (
+                    <div key={area.key} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-slate-900">{area.label}</span>
+                          {level === "custom" && (
+                            <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                              Custom ({selectedCount}/{areaCodes.length})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-xs text-slate-500">{area.desc}</div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setAreaLevel("none")}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            level === "none" ? "bg-rose-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          }`}
+                        >
+                          No Access
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAreaLevel("view")}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            level === "view" ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          }`}
+                        >
+                          {area.workflow ? "MR Submit / Own" : "View Only"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAreaLevel("full")}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            level === "full" ? "bg-emerald-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                          }`}
+                        >
+                          {area.workflow ? "Admin Approve & Manage" : "Full Access"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+            <Card className="p-4">
+              <p className="text-xs font-black uppercase tracking-wide text-slate-400 mb-2">Role-Controlled Sections</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {ROLE_GATED_ONLY.map((item) => (
+                  <div key={item.module} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+                    <div className="text-xs font-bold text-slate-800">{item.label}</div>
+                    <div className="text-[11px] text-slate-500">{item.note}</div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+            <Card className="p-4">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm text-slate-500">
+                  <Badge tone="green">{selectedCodes.size}</Badge> permission{selectedCodes.size === 1 ? "" : "s"} selected of {allPermissions.length} available.
+                </p>
+                <Button disabled={saving} onClick={onSave}>
+                  {saving ? "Saving..." : "Save Permissions"}
+                </Button>
+              </div>
+            </Card>
+          </>
         ) : (
           <>
             <Card className="p-3">
@@ -319,10 +451,7 @@ export function PermissionMatrix({
 
             {MODULE_GROUPS.map(({ group, modules }) => {
               const present = modules.filter((module) => byModule.has(module) && matchesSearch(module));
-              const gatedRows = (group === "Masters" || group === "Operations"
-                ? ROLE_GATED_ONLY.filter((item) => (group === "Masters" ? item.module === "beats" : item.module === "retailer_visits"))
-                : []
-              ).filter((item) => matchesSearch(item.module));
+              const gatedRows = ROLE_GATED_ONLY.filter((item) => item.group === group && matchesSearch(item.module));
               if (isSearching && !present.length && !gatedRows.length) return null;
               const open = isSearching || openGroups.has(group);
               return (
@@ -409,6 +538,17 @@ export function PermissionMatrix({
               <Card className="p-6 text-center text-sm text-slate-500 dark:text-ink-muted">No modules match &quot;{moduleSearch}&quot;.</Card>
             )}
 
+            <Card className="p-4">
+              <p className="text-xs font-black uppercase tracking-wide text-slate-400 mb-2">Role-Controlled Sections</p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {ROLE_GATED_ONLY.map((item) => (
+                  <div key={item.module} className="rounded-xl border border-slate-100 bg-slate-50/70 px-3 py-2">
+                    <div className="text-xs font-bold text-slate-800">{item.label}</div>
+                    <div className="text-[11px] text-slate-500">{item.note}</div>
+                  </div>
+                ))}
+              </div>
+            </Card>
             <Card className="p-4">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-sm text-slate-500">

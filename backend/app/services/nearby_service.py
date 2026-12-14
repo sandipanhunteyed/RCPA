@@ -143,7 +143,8 @@ async def get_nearby_recommendations(db: AsyncSession, actor: User, params: Near
 
     warnings: list[str] = []
     min_accuracy = float(settings.minimum_acceptable_accuracy_meters)
-    if accuracy_meters > min_accuracy * 3:
+    hard_limit = max(min_accuracy * 10, 2000.0)
+    if accuracy_meters > hard_limit:
         raise HTTPException(422, f"GPS accuracy ({accuracy_meters:.0f}m) is too poor to generate reliable nearby recommendations. Move to an open area and try again.")
     if accuracy_meters > min_accuracy:
         warnings.append(f"GPS accuracy ({accuracy_meters:.0f}m) is worse than the recommended {min_accuracy:.0f}m -- distances may be imprecise.")

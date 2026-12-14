@@ -286,5 +286,28 @@ class DoctorPracticeLocationRead(BaseRead):
     location_captured_at: datetime | None = None
     location_captured_by: uuid.UUID | None = None
     location_verification_status: str | None = None
+    location_reviewed_by: uuid.UUID | None = None
+    location_reviewed_at: datetime | None = None
+    location_review_notes: str | None = None
     geofence_radius_meters: Decimal | None = None
     schedules: list[DoctorPracticeScheduleRead] = []
+
+
+class DoctorGeotagReviewRequest(BaseModel):
+    notes: str | None = None
+
+
+class DoctorGeotagQueueItem(BaseModel):
+    id: uuid.UUID
+    doctor_id: uuid.UUID
+    doctor_name: str
+    clinic_name: str | None = None
+    location_type: str
+    address: str | None = None
+    city: str | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
+    location_accuracy_meters: Decimal | None = None
+    location_verification_status: str | None = None
+    location_captured_at: datetime | None = None
+    location_review_notes: str | None = None

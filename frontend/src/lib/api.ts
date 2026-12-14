@@ -13,6 +13,38 @@ export function getToken() {
   return localStorage.getItem("access_token");
 }
 
+function computeAutoDeviceId(): string {
+  const win = window as unknown as { __DEVICE_IMEI__?: string; Android?: { getImei?: () => string } };
+  const nativeImei = win.Android?.getImei?.() || win.__DEVICE_IMEI__;
+  if (nativeImei && nativeImei.trim()) return nativeImei.trim();
+
+  const raw = [
+    navigator.userAgent,
+    navigator.platform,
+    navigator.language,
+    String(navigator.hardwareConcurrency ?? ""),
+    `${screen.width}x${screen.height}x${screen.colorDepth}`,
+    Intl.DateTimeFormat().resolvedOptions().timeZone ?? "",
+  ].join("|");
+  let hash = 2166136261;
+  for (let i = 0; i < raw.length; i += 1) {
+    hash ^= raw.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hex = (hash >>> 0).toString(16).toUpperCase().padStart(8, "0");
+  return `DEV-${hex}-${String(screen.width)}${String(screen.height)}`;
+}
+
+export function getDeviceImei(): string | null {
+  if (typeof window === "undefined") return null;
+  let imei = localStorage.getItem("device_imei");
+  if (!imei) {
+    imei = computeAutoDeviceId();
+    localStorage.setItem("device_imei", imei);
+  }
+  return imei;
+}
+
 async function refreshAccessToken() {
   const refreshToken = localStorage.getItem("refresh_token");
   if (!refreshToken) return false;
@@ -29,6 +61,8 @@ async function request(path: string, init: RequestInit = {}) {
   if (!(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
   const token = getToken();
   if (token) headers.set("Authorization", `Bearer ${token}`);
+  const imei = getDeviceImei();
+  if (imei) headers.set("X-Device-IMEI", imei);
   return fetch(`${API_URL}${path}`, { ...init, headers });
 }
 

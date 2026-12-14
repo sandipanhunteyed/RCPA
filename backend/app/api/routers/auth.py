@@ -11,6 +11,7 @@ from app.core.security import create_token, decode_token_payload, hash_token, ut
 from app.models.user import RefreshSession, User
 from app.schemas.auth import LoginRequest, LogoutRequest, MeResponse, RefreshRequest, RefreshSessionRead, TokenResponse
 from app.services.audit_service import audit
+from app.services.device_lock_service import verify_and_bind_device_imei
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -78,6 +79,8 @@ async def login(data: LoginRequest, request: Request, db: AsyncSession = Depends
         )
         await db.commit()
         raise HTTPException(401, "Invalid email or password")
+    if user.role and user.role.code == "field_staff":
+        await verify_and_bind_device_imei(db, user, request)
     tokens = await _issue_tokens(db, user, request)
     await audit(db, user.company_id, user.id, "auth_session", None, "login", request=request, description="User login succeeded")
     await db.commit()

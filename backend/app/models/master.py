@@ -36,6 +36,10 @@ class Product(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     launch_date: Mapped[date | None] = mapped_column(Date)
     marketing_status: Mapped[str | None] = mapped_column(String(40))
     image_url: Mapped[str | None] = mapped_column(String(500))
+    opening_stock: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    purchased_stock: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    current_stock: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    reorder_level: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("10.00"))
 
     manufacturer: Mapped["Company | None"] = relationship("Company", foreign_keys="Product.manufacturer_id", viewonly=True, lazy="selectin")
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, BellDot, CheckCheck, CheckCircle2, CircleAlert, Info, Loader2, TriangleAlert } from "lucide-react";
 import { api, type Page } from "@/lib/api";
@@ -32,6 +32,25 @@ function severityIcon(severity: NotificationItem["severity"]) {
 export function NotificationBell() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
   const unread = useQuery({ queryKey: ["notifications", "unread-count"], queryFn: () => api<NotificationUnreadCount>("/notifications/unread-count"), refetchInterval: 30000 });
   const notifications = useQuery({ queryKey: ["notifications", "dropdown"], enabled: open, queryFn: () => api<Page<NotificationItem>>("/notifications?page=1&size=6") });
   const items = notifications.data?.items ?? [];
@@ -43,7 +62,7 @@ export function NotificationBell() {
   const badge = useMemo(() => unreadCount > 99 ? "99+" : unreadCount > 0 ? String(unreadCount) : null, [unreadCount]);
 
   return (
-    <div className="relative">
+    <div ref={containerRef} className="relative">
       <Button
         variant="secondary"
         className="relative h-8 px-2.5"

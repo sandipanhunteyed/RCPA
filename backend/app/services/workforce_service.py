@@ -20,7 +20,12 @@ from app.services.organization_service import ensure_user_in_scope, scoped_user_
 
 async def _safe_notify(db: AsyncSession, *, actor: User, payload: NotificationCreate) -> None:
     try:
-        await notification_service.notify_user(db, actor=actor, company_id=actor.company_id, payload=payload)
+        await notification_service.notify_user(
+            db,
+            company_id=actor.company_id,
+            recipient_user_id=payload.recipient_user_id,
+            payload=payload,
+        )
     except Exception:
         pass
 

@@ -37,11 +37,14 @@ class AttendanceRead(ORMModel):
     punch_in_at: datetime | None = None
     punch_in_latitude: Decimal | None = None
     punch_in_longitude: Decimal | None = None
+    punch_in_device_imei: str | None = None
     punch_out_at: datetime | None = None
     punch_out_latitude: Decimal | None = None
     punch_out_longitude: Decimal | None = None
+    punch_out_device_imei: str | None = None
     total_hours: Decimal | None = None
     is_late: bool
+    lock_overridden: bool = False
     remarks: str | None = None
     marked_by_user_id: uuid.UUID | None = None
     user_name: str | None = None
@@ -58,3 +61,33 @@ class AttendanceSummary(BaseModel):
     absent: int
     late: int
     scoped_employees: int
+
+
+class AttendanceLockSettings(BaseModel):
+    attendance_lock_enabled: bool
+    attendance_lock_time: str
+    current_local_time: str
+    is_currently_locked: bool
+    office_start_time: str = "10:30"
+    office_end_time: str = "19:00"
+    saturday_end_time: str = "17:00"
+    grace_late_minutes: int = 10
+    grace_early_minutes: int = 10
+    weekly_off_day: str = "sun"
+
+
+class AttendanceLockUpdateRequest(BaseModel):
+    attendance_lock_enabled: bool
+    attendance_lock_time: str
+    office_start_time: str | None = None
+    office_end_time: str | None = None
+    saturday_end_time: str | None = None
+    grace_late_minutes: int | None = None
+    grace_early_minutes: int | None = None
+    weekly_off_day: str | None = None
+
+
+class AttendanceUnlockRequest(BaseModel):
+    user_id: uuid.UUID
+    attendance_date: date | None = None
+    remarks: str | None = None

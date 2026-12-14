@@ -31,6 +31,9 @@ class CompanyCreate(BaseModel):
     gst: str | None = None
     pan: str | None = None
     website: str | None = None
+    logo_url: str | None = None
+    brand_tagline: str | None = None
+    primary_color: str | None = None
     is_active: bool = True
 
 
@@ -43,6 +46,9 @@ class CompanyUpdate(BaseModel):
     gst: str | None = None
     pan: str | None = None
     website: str | None = None
+    logo_url: str | None = None
+    brand_tagline: str | None = None
+    primary_color: str | None = None
     is_active: bool | None = None
 
 
@@ -55,6 +61,9 @@ class CompanyRead(BaseRead):
     gst: str | None = None
     pan: str | None = None
     website: str | None = None
+    logo_url: str | None = None
+    brand_tagline: str | None = None
+    primary_color: str | None = None
 
 
 def _read_company(item: Company) -> dict:
@@ -211,7 +220,8 @@ async def create_company(data: CompanyCreate, db: AsyncSession = Depends(db_sess
 
 @router.get("/{item_id}", response_model=CompanyRead)
 async def get_company(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Company:
-    assert_role(user, RoleCode.ADMIN)
+    if item_id != user.company_id:
+        assert_role(user, RoleCode.ADMIN)
     item = await repo.get(db, item_id)
     if not item:
         raise HTTPException(404, "Company not found")

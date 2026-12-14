@@ -6,6 +6,9 @@ from app.api.routers import auth, companies, competitors, dashboard, degrees, de
 from app.api.routers import attendance
 from app.api.routers import audit_logs
 from app.api.routers import beats
+from app.api.routers import campaigns
+from app.api.routers import commercial
+from app.api.routers import doctor_operations
 from app.api.routers import doctor_practice
 from app.api.routers import geofence
 from app.api.routers import leave
@@ -15,6 +18,7 @@ from app.api.routers import orders
 from app.api.routers import product_prices
 from app.api.routers import retailer_visit_children
 from app.api.routers import retailer_visits
+from app.api.routers import ta_expenses
 from app.api.routers import visit_templates
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -90,6 +94,10 @@ for router in [
     nearby.router,
     geofence.router,
     location_intelligence.router,
+    doctor_operations.router,
+    commercial.router,
+    campaigns.router,
+    ta_expenses.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

@@ -11,6 +11,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
+import { MrFieldActionsPanel } from "@/components/retailer-visits/MrFieldActionsPanel";
 import { createRetailerVisit } from "@/lib/retailerVisitApi";
 import { retailerVisitCreateSchema } from "@/lib/validators";
 import { useBeats, useEmployees, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
@@ -97,7 +98,9 @@ export function CreateVisitForm({ defaultRetailerId }: { defaultRetailerId?: str
   }
 
   return (
-    <Card className="mx-auto max-w-2xl p-5">
+    <div className="space-y-4">
+      <MrFieldActionsPanel />
+      <Card className="mx-auto max-w-2xl p-5">
       <form className="space-y-4" onSubmit={form.handleSubmit(onSubmit)}>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm" htmlFor="visit_date">
@@ -209,5 +212,6 @@ export function CreateVisitForm({ defaultRetailerId }: { defaultRetailerId?: str
         </ol>
       </div>
     </Card>
+    </div>
   );
 }

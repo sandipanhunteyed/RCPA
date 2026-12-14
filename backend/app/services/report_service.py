@@ -13,7 +13,11 @@ from sqlalchemy.orm import selectinload
 
 from app.models.attendance import Attendance
 from app.models.beat import Beat
+from app.models.campaign import Campaign
+from app.models.commercial import MrTarget, PartyMonthlyBill
+from app.models.doctor_operations import DoctorBrf, DoctorCamp
 from app.models.doctor_practice import DoctorPracticeLocation
+from app.models.leave import LeaveRequest
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.product_price import ProductPrice
@@ -26,6 +30,7 @@ from app.models.retailer_visit import (
     VisitStatus,
 )
 from app.models.survey import SurveyEntry, SurveyTemplate
+from app.models.ta_expense import TaExpense
 from app.models.user import Role, User
 from app.schemas.report import ReportCatalogItem, ReportColumn, ReportResult, ReportSummaryCard
 from app.services.audit_service import audit
@@ -123,6 +128,17 @@ REPORT_DEFINITIONS: list[ReportDefinition] = [
     ReportDefinition("working_hours_report", "Working Hours Report", "Total and average working hours per employee.", "Attendance Reports", ["user_id", "territory_id", "date_from", "date_to"], ["csv", "xlsx", "pdf"], "working_hours_report"),
     # -- Master Data Reports (new category -- server-side equivalent of System Readiness checks) --
     ReportDefinition("master_data_quality_report", "Master Data Quality Report", "Products without price, retailers without territory/beat/verified GPS, doctors without practice locations, employees without manager/territory.", "Master Data Reports", ["search"], ["csv", "xlsx", "pdf"], "master_data_quality_report"),
+    ReportDefinition("ta_expenses_report", "TA / DA & Field Expense Claims Report", "Travel allowance, daily allowance, distance and approval status by employee.", "HRM & TA Reports", ["date_from", "date_to", "user_id", "status", "search"], ["csv", "xlsx", "pdf"], "ta_expenses_report"),
+    ReportDefinition("leave_requests_report", "Leave Requests & Approval Report", "Leave applications, leave types, total days and approval status.", "HRM & TA Reports", ["date_from", "date_to", "user_id", "status", "search"], ["csv", "xlsx", "pdf"], "leave_requests_report"),
+    ReportDefinition("attendance_imei_gps_report", "Attendance GPS & Device IMEI Report", "Live punch-in/out times, GPS coordinates, device IMEI and late status.", "HRM & TA Reports", ["date_from", "date_to", "user_id", "status", "search"], ["csv", "xlsx", "pdf"], "attendance_imei_gps_report"),
+    ReportDefinition("device_imei_compliance_report", "Device IMEI Lock Compliance Report", "Registered device IMEI and lock enforcement status per employee.", "HRM & TA Reports", ["search"], ["csv", "xlsx", "pdf"], "device_imei_compliance_report"),
+    ReportDefinition("party_billing_dues_report", "Party Billing & Dues Report", "Generated party bills, paid amounts, balance dues and payment status.", "Billing & Inventory Reports", ["status", "search"], ["csv", "xlsx", "pdf"], "party_billing_dues_report"),
+    ReportDefinition("inventory_stock_report", "Company Inventory & Stock Valuation Report", "Product opening stock, stock in, current available stock and reorder status.", "Billing & Inventory Reports", ["search"], ["csv", "xlsx", "pdf"], "inventory_stock_report"),
+    ReportDefinition("mr_targets_achievement_report", "MR Targets vs Achievement Report", "Monthly target quantity, received quantity, achievement % and target amount.", "Billing & Inventory Reports", ["user_id", "product_id", "search"], ["csv", "xlsx", "pdf"], "mr_targets_achievement_report"),
+    ReportDefinition("doctor_camps_report", "Doctor Campaign (CAMP) Report", "Medical camp dates, doctors, venues, patients attended, prescriptions and PTS/POB.", "Doctor Operations & Campaigns", ["date_from", "date_to", "search"], ["csv", "xlsx", "pdf"], "doctor_camps_report"),
+    ReportDefinition("doctor_brf_report", "Doctor BRF & ROI Report", "Business Request Forms (BRF) with requested amount, expected business and status.", "Doctor Operations & Campaigns", ["status", "search"], ["csv", "xlsx", "pdf"], "doctor_brf_report"),
+    ReportDefinition("doctor_chambers_report", "Doctor Multiple Chambers Report", "All doctor chambers/clinics with type, city, coordinates and verification status.", "Doctor Operations & Campaigns", ["search"], ["csv", "xlsx", "pdf"], "doctor_chambers_report"),
+    ReportDefinition("advertisements_performance_report", "Advertisement & Campaign Analytics Report", "Campaign placements, status, impressions, clicks, dismissals and CTR %.", "Doctor Operations & Campaigns", ["status", "search"], ["csv", "xlsx", "pdf"], "advertisements_performance_report"),
 ]
 REPORT_INDEX = {item.key: item for item in REPORT_DEFINITIONS}
 
@@ -1442,6 +1458,381 @@ async def _master_data_quality_report(db: AsyncSession, user: User, filters: dic
     return columns, rows, summary
 
 
+async def _ta_expenses_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(TaExpense).where(TaExpense.company_id == user.company_id)
+    if filters.get("user_id"):
+        stmt = stmt.where(TaExpense.user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(TaExpense.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(TaExpense.claim_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(TaExpense.claim_date <= filters["date_to"])
+    items = list((await db.scalars(stmt.order_by(TaExpense.claim_date.desc()))).all())
+    rows = [
+        {
+            "claim_date": r.claim_date.isoformat(),
+            "employee": r.user.name if r.user else "-",
+            "travel_mode": r.travel_mode,
+            "route": f"{r.from_place or '-'} -> {r.to_place or '-'}",
+            "distance_km": float(r.distance_km or 0),
+            "ta_amount": float(r.ta_amount or 0),
+            "da_amount": float(r.da_amount or 0),
+            "other_amount": float(r.other_amount or 0),
+            "total_amount": float(r.total_amount or 0),
+            "status": r.status,
+        }
+        for r in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="claim_date", label="Date"),
+        ReportColumn(key="employee", label="Employee"),
+        ReportColumn(key="travel_mode", label="Mode"),
+        ReportColumn(key="route", label="Route"),
+        ReportColumn(key="distance_km", label="Km"),
+        ReportColumn(key="ta_amount", label="TA (Rs.)"),
+        ReportColumn(key="da_amount", label="DA (Rs.)"),
+        ReportColumn(key="other_amount", label="Other (Rs.)"),
+        ReportColumn(key="total_amount", label="Total (Rs.)"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    total_claimed = sum(r["total_amount"] for r in rows)
+    total_approved = sum(r["total_amount"] for r in rows if r["status"] == "approved")
+    return columns, rows, [_summary_card("Claims", len(rows)), _summary_card("Total Claimed", round(total_claimed, 2)), _summary_card("Approved", round(total_approved, 2))]
+
+
+async def _leave_requests_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(LeaveRequest).where(LeaveRequest.company_id == user.company_id)
+    if filters.get("user_id"):
+        stmt = stmt.where(LeaveRequest.user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(LeaveRequest.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(LeaveRequest.start_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(LeaveRequest.end_date <= filters["date_to"])
+    items = list((await db.scalars(stmt.order_by(LeaveRequest.start_date.desc()))).all())
+    rows = [
+        {
+            "employee": r.user_name or "-",
+            "leave_type": r.leave_type_name or "-",
+            "start_date": r.start_date.isoformat(),
+            "end_date": r.end_date.isoformat(),
+            "total_days": r.total_days,
+            "status": r.status,
+            "reason": r.reason or "-",
+        }
+        for r in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="employee", label="Employee"),
+        ReportColumn(key="leave_type", label="Leave Type"),
+        ReportColumn(key="start_date", label="From"),
+        ReportColumn(key="end_date", label="To"),
+        ReportColumn(key="total_days", label="Days"),
+        ReportColumn(key="status", label="Status"),
+        ReportColumn(key="reason", label="Reason"),
+    ]
+    return columns, rows, [_summary_card("Leave Requests", len(rows)), _summary_card("Approved Days", sum(r["total_days"] for r in rows if r["status"] == "approved"))]
+
+
+async def _attendance_imei_gps_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Attendance).where(Attendance.company_id == user.company_id)
+    if filters.get("user_id"):
+        stmt = stmt.where(Attendance.user_id == filters["user_id"])
+    if filters.get("status"):
+        stmt = stmt.where(Attendance.status == filters["status"])
+    if filters.get("date_from"):
+        stmt = stmt.where(Attendance.attendance_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(Attendance.attendance_date <= filters["date_to"])
+    items = list((await db.scalars(stmt.order_by(Attendance.attendance_date.desc()))).all())
+    rows = [
+        {
+            "date": r.attendance_date.isoformat(),
+            "employee": r.user.name if r.user else "-",
+            "punch_in": r.punch_in_at.astimezone(DISPLAY_TZ).strftime("%H:%M:%S") if r.punch_in_at else "-",
+            "punch_out": r.punch_out_at.astimezone(DISPLAY_TZ).strftime("%H:%M:%S") if r.punch_out_at else "-",
+            "in_coords": f"{r.punch_in_latitude}, {r.punch_in_longitude}" if r.punch_in_latitude is not None else "-",
+            "out_coords": f"{r.punch_out_latitude}, {r.punch_out_longitude}" if r.punch_out_latitude is not None else "-",
+            "device_imei": r.punch_in_device_imei or r.punch_out_device_imei or "-",
+            "hours": float(r.total_hours or 0),
+            "late": "Yes" if r.is_late else "No",
+            "status": r.status,
+        }
+        for r in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="date", label="Date"),
+        ReportColumn(key="employee", label="Employee"),
+        ReportColumn(key="punch_in", label="In"),
+        ReportColumn(key="punch_out", label="Out"),
+        ReportColumn(key="in_coords", label="In GPS"),
+        ReportColumn(key="out_coords", label="Out GPS"),
+        ReportColumn(key="device_imei", label="Device IMEI"),
+        ReportColumn(key="hours", label="Hours"),
+        ReportColumn(key="late", label="Late"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    return columns, rows, [_summary_card("Logs", len(rows)), _summary_card("With IMEI", sum(1 for r in rows if r["device_imei"] != "-")), _summary_card("Late", sum(1 for r in rows if r["late"] == "Yes"))]
+
+
+async def _device_imei_compliance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    users = list((await db.scalars(select(User).where(User.company_id == user.company_id, User.is_deleted.is_(False)).order_by(User.name.asc()))).all())
+    rows = [
+        {
+            "employee": u.name,
+            "email": u.email,
+            "role": u.role.name if u.role else "-",
+            "registered_imei": u.registered_device_imei or "Not Captured",
+            "lock_enabled": "Locked" if u.device_lock_enabled else "Unlocked",
+        }
+        for u in users
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="employee", label="Employee"),
+        ReportColumn(key="email", label="Email"),
+        ReportColumn(key="role", label="Role"),
+        ReportColumn(key="registered_imei", label="Registered IMEI"),
+        ReportColumn(key="lock_enabled", label="Lock Status"),
+    ]
+    return columns, rows, [_summary_card("Staff", len(rows)), _summary_card("IMEI Registered", sum(1 for r in rows if r["registered_imei"] != "Not Captured"))]
+
+
+async def _party_billing_dues_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(PartyMonthlyBill).where(PartyMonthlyBill.company_id == user.company_id)
+    if filters.get("status"):
+        stmt = stmt.where(PartyMonthlyBill.status == filters["status"])
+    items = list((await db.scalars(stmt.order_by(PartyMonthlyBill.billing_month.desc(), PartyMonthlyBill.total_amount.desc()))).all())
+    rows = [
+        {
+            "bill_number": b.bill_number,
+            "billing_month": b.billing_month,
+            "party_name": b.retailer.name if b.retailer else str(b.retailer_id),
+            "orders_count": b.orders_count,
+            "total_amount": float(b.total_amount or 0),
+            "paid_amount": float(b.paid_amount or 0),
+            "balance_amount": float(b.balance_amount or 0),
+            "status": b.status,
+        }
+        for b in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="bill_number", label="Bill No"),
+        ReportColumn(key="billing_month", label="Month"),
+        ReportColumn(key="party_name", label="Party / Retailer"),
+        ReportColumn(key="orders_count", label="Orders"),
+        ReportColumn(key="total_amount", label="Total (Rs.)"),
+        ReportColumn(key="paid_amount", label="Paid (Rs.)"),
+        ReportColumn(key="balance_amount", label="Balance Due (Rs.)"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    return columns, rows, [_summary_card("Bills", len(rows)), _summary_card("Total Billed", round(sum(r["total_amount"] for r in rows), 2)), _summary_card("Balance Due", round(sum(r["balance_amount"] for r in rows), 2))]
+
+
+async def _inventory_stock_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    products = list((await db.scalars(select(Product).where(Product.company_id == user.company_id, Product.is_deleted.is_(False), Product.is_active.is_(True)).order_by(Product.name.asc()))).all())
+    rows = []
+    for p in products:
+        curr = float(p.current_stock or 0)
+        reord = float(p.reorder_level or 10)
+        st = "Out of Stock" if curr <= 0 else ("Low Stock" if curr <= reord else "In Stock")
+        rows.append(
+            {
+                "product": p.name,
+                "sku": p.sku or "-",
+                "pack": p.pack or p.unit_of_measure or "-",
+                "opening_stock": float(p.opening_stock or 0),
+                "purchased_stock": float(p.purchased_stock or 0),
+                "current_stock": curr,
+                "reorder_level": reord,
+                "status": st,
+            }
+        )
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="product", label="Product"),
+        ReportColumn(key="sku", label="SKU"),
+        ReportColumn(key="pack", label="Pack"),
+        ReportColumn(key="opening_stock", label="Opening"),
+        ReportColumn(key="purchased_stock", label="Stock In"),
+        ReportColumn(key="current_stock", label="Available Stock"),
+        ReportColumn(key="reorder_level", label="Reorder Level"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    return columns, rows, [_summary_card("Products", len(rows)), _summary_card("Total Units", round(sum(r["current_stock"] for r in rows), 2)), _summary_card("Low/Out of Stock", sum(1 for r in rows if r["status"] != "In Stock"))]
+
+
+async def _mr_targets_achievement_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(MrTarget).where(MrTarget.company_id == user.company_id)
+    if filters.get("user_id"):
+        stmt = stmt.where(MrTarget.user_id == filters["user_id"])
+    if filters.get("product_id"):
+        stmt = stmt.where(MrTarget.product_id == filters["product_id"])
+    items = list((await db.scalars(stmt.order_by(MrTarget.target_month.desc()))).all())
+    rows = []
+    for t in items:
+        tq = float(t.target_quantity or 0)
+        rq = float(t.received_quantity or 0)
+        pct = round((rq / tq) * 100, 1) if tq > 0 else 0.0
+        rows.append(
+            {
+                "month": t.target_month,
+                "mr_name": t.user.name if t.user else "-",
+                "product": t.product.name if t.product else "All Products",
+                "target_qty": tq,
+                "received_qty": rq,
+                "achievement_pct": f"{pct}%",
+                "target_amount": float(t.target_amount or 0),
+            }
+        )
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="month", label="Month"),
+        ReportColumn(key="mr_name", label="MR / Employee"),
+        ReportColumn(key="product", label="Product"),
+        ReportColumn(key="target_qty", label="Target Qty"),
+        ReportColumn(key="received_qty", label="Received Qty"),
+        ReportColumn(key="achievement_pct", label="Achievement %"),
+        ReportColumn(key="target_amount", label="Target Amt (Rs.)"),
+    ]
+    return columns, rows, [_summary_card("Targets", len(rows)), _summary_card("Target Qty", round(sum(r["target_qty"] for r in rows), 2)), _summary_card("Received Qty", round(sum(r["received_qty"] for r in rows), 2))]
+
+
+async def _doctor_camps_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(DoctorCamp).where(DoctorCamp.company_id == user.company_id)
+    if filters.get("date_from"):
+        stmt = stmt.where(DoctorCamp.camp_date >= filters["date_from"])
+    if filters.get("date_to"):
+        stmt = stmt.where(DoctorCamp.camp_date <= filters["date_to"])
+    items = list((await db.scalars(stmt.order_by(DoctorCamp.camp_date.desc()))).all())
+    rows = [
+        {
+            "camp_date": c.camp_date.isoformat(),
+            "doctor_name": c.camp_doctor_name,
+            "venue": c.venue,
+            "start_time": c.start_time or "-",
+            "end_time": c.end_time or "-",
+            "patients": c.patients_attended,
+            "prescriptions": c.prescriptions_generated,
+            "business_pts": float(c.business_pts or 0),
+            "pob_amount": float(c.pob_amount or 0),
+        }
+        for c in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="camp_date", label="Camp Date"),
+        ReportColumn(key="doctor_name", label="Doctor"),
+        ReportColumn(key="venue", label="Venue"),
+        ReportColumn(key="start_time", label="Start"),
+        ReportColumn(key="end_time", label="End"),
+        ReportColumn(key="patients", label="Patients"),
+        ReportColumn(key="prescriptions", label="Rx Generated"),
+        ReportColumn(key="business_pts", label="Business PTS (Rs.)"),
+        ReportColumn(key="pob_amount", label="POB (Rs.)"),
+    ]
+    return columns, rows, [_summary_card("Camps", len(rows)), _summary_card("Patients", sum(r["patients"] for r in rows)), _summary_card("PTS Business", round(sum(r["business_pts"] for r in rows), 2))]
+
+
+async def _doctor_brf_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(DoctorBrf).where(DoctorBrf.company_id == user.company_id)
+    if filters.get("status"):
+        stmt = stmt.where(DoctorBrf.status == filters["status"])
+    items = list((await db.scalars(stmt.order_by(DoctorBrf.created_at.desc()))).all())
+    rows = [
+        {
+            "doctor_name": b.doctor.name if b.doctor else "-",
+            "purpose": b.purpose,
+            "requested_amount": float(b.requested_amount or 0),
+            "expected_business": float(b.expected_business or 0),
+            "status": b.status,
+            "remarks": b.remarks or "-",
+        }
+        for b in items
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="doctor_name", label="Doctor"),
+        ReportColumn(key="purpose", label="Purpose"),
+        ReportColumn(key="requested_amount", label="Requested (Rs.)"),
+        ReportColumn(key="expected_business", label="Expected Business (Rs.)"),
+        ReportColumn(key="status", label="Status"),
+        ReportColumn(key="remarks", label="Remarks"),
+    ]
+    return columns, rows, [_summary_card("BRFs", len(rows)), _summary_card("Requested", round(sum(r["requested_amount"] for r in rows), 2)), _summary_card("Expected ROI", round(sum(r["expected_business"] for r in rows), 2))]
+
+
+async def _doctor_chambers_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    locs = list((await db.scalars(select(DoctorPracticeLocation).where(DoctorPracticeLocation.company_id == user.company_id, DoctorPracticeLocation.is_deleted.is_(False)))).all())
+    doc_ids = {l.doctor_id for l in locs}
+    docs = {d.id: d.name for d in (await db.scalars(select(Doctor).where(Doctor.id.in_(doc_ids)))).all()} if doc_ids else {}
+    rows = [
+        {
+            "doctor_name": docs.get(l.doctor_id, "-"),
+            "chamber": l.clinic_name or "-",
+            "location_type": l.location_type.value if hasattr(l.location_type, "value") else str(l.location_type),
+            "address": l.address or "-",
+            "city": l.city or "-",
+            "coordinates": f"{l.latitude}, {l.longitude}" if l.latitude is not None else "-",
+            "verification": l.location_verification_status or "unverified",
+            "status": "Active" if l.is_active else "Inactive",
+        }
+        for l in locs
+    ]
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="doctor_name", label="Doctor"),
+        ReportColumn(key="chamber", label="Chamber / Clinic"),
+        ReportColumn(key="location_type", label="Type"),
+        ReportColumn(key="address", label="Address"),
+        ReportColumn(key="city", label="City"),
+        ReportColumn(key="coordinates", label="Coordinates"),
+        ReportColumn(key="verification", label="Verification"),
+        ReportColumn(key="status", label="Status"),
+    ]
+    return columns, rows, [_summary_card("Chambers", len(rows)), _summary_card("Doctors", len({r["doctor_name"] for r in rows}))]
+
+
+async def _advertisements_performance_report(db: AsyncSession, user: User, filters: dict[str, Any]):
+    stmt = select(Campaign).where((Campaign.owner_tenant_id == user.company_id) | (Campaign.owner_type == "PLATFORM"))
+    if filters.get("status"):
+        stmt = stmt.where(Campaign.status == filters["status"])
+    items = list((await db.scalars(stmt.order_by(Campaign.created_at.desc()))).all())
+    rows = []
+    for c in items:
+        imp = int(c.impressions_count or 0)
+        clk = int(c.clicks_count or 0)
+        ctr = round((clk / imp) * 100, 2) if imp > 0 else 0.0
+        rows.append(
+            {
+                "title": c.title,
+                "placement": c.placement,
+                "status": c.status,
+                "impressions": imp,
+                "clicks": clk,
+                "dismissals": int(c.dismissals_count or 0),
+                "ctr_pct": f"{ctr}%",
+            }
+        )
+    rows = _filter_rows(rows, filters.get("search"))
+    columns = [
+        ReportColumn(key="title", label="Campaign Title"),
+        ReportColumn(key="placement", label="Placement"),
+        ReportColumn(key="status", label="Status"),
+        ReportColumn(key="impressions", label="Impressions"),
+        ReportColumn(key="clicks", label="Clicks"),
+        ReportColumn(key="dismissals", label="Dismissals"),
+        ReportColumn(key="ctr_pct", label="CTR %"),
+    ]
+    return columns, rows, [_summary_card("Campaigns", len(rows)), _summary_card("Impressions", sum(r["impressions"] for r in rows)), _summary_card("Clicks", sum(r["clicks"] for r in rows))]
+
+
 HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "survey_entry_summary": _survey_entry_summary,
     "daily_survey_report": lambda db, user, filters: _grouped_entry_report(db, user, filters, "day", "Date"),
@@ -1511,6 +1902,17 @@ HANDLERS: dict[str, Callable[[AsyncSession, User, dict[str, Any]], Any]] = {
     "missing_punchout_report": _missing_punchout_report,
     "working_hours_report": _working_hours_report,
     "master_data_quality_report": _master_data_quality_report,
+    "ta_expenses_report": _ta_expenses_report,
+    "leave_requests_report": _leave_requests_report,
+    "attendance_imei_gps_report": _attendance_imei_gps_report,
+    "device_imei_compliance_report": _device_imei_compliance_report,
+    "party_billing_dues_report": _party_billing_dues_report,
+    "inventory_stock_report": _inventory_stock_report,
+    "mr_targets_achievement_report": _mr_targets_achievement_report,
+    "doctor_camps_report": _doctor_camps_report,
+    "doctor_brf_report": _doctor_brf_report,
+    "doctor_chambers_report": _doctor_chambers_report,
+    "advertisements_performance_report": _advertisements_performance_report,
 }
 
 

@@ -29,13 +29,15 @@ export function SlideOverDrawer({
   width?: keyof typeof WIDTH_CLASSES;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return undefined;
 
     function onKeydown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -53,12 +55,16 @@ export function SlideOverDrawer({
     }
 
     window.addEventListener("keydown", onKeydown);
-    const focusTimer = setTimeout(() => panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus(), 30);
+    const focusTimer = setTimeout(() => {
+      const inputs = panelRef.current?.querySelectorAll<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled])");
+      if (inputs?.length) inputs[0].focus();
+      else panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
+    }, 30);
     return () => {
       window.removeEventListener("keydown", onKeydown);
       clearTimeout(focusTimer);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   return (
     <AnimatePresence>

@@ -1,0 +1,182 @@
+import uuid
+from datetime import date
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import current_user, db_session, require_permissions
+from app.core.security import utcnow
+from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
+from app.models.master import Doctor
+from app.models.user import User
+from app.schemas.doctor_operations import (
+    DoctorBrfCreate,
+    DoctorBrfRead,
+    DoctorBrfReview,
+    DoctorCallCreate,
+    DoctorCallRead,
+    DoctorCampCreate,
+    DoctorCampRead,
+)
+
+router = APIRouter(tags=["doctor-operations"])
+
+
+@router.get("/doctor-camps", response_model=list[DoctorCampRead])
+async def list_doctor_camps(
+    doctor_id: uuid.UUID | None = Query(default=None),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[DoctorCamp]:
+    stmt = select(DoctorCamp).where(DoctorCamp.company_id == user.company_id)
+    if doctor_id:
+        stmt = stmt.where(DoctorCamp.doctor_id == doctor_id)
+    if date_from:
+        stmt = stmt.where(DoctorCamp.camp_date >= date_from)
+    if date_to:
+        stmt = stmt.where(DoctorCamp.camp_date <= date_to)
+    stmt = stmt.order_by(DoctorCamp.camp_date.desc(), DoctorCamp.created_at.desc())
+    return list((await db.scalars(stmt)).all())
+
+
+@router.post("/doctor-camps", response_model=DoctorCampRead)
+async def create_doctor_camp(
+    data: DoctorCampCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorCamp:
+    doctor_name = data.doctor_name.strip()
+    if data.doctor_id:
+        doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
+        if not doc:
+            raise HTTPException(404, "Doctor not found")
+        if not doctor_name:
+            doctor_name = doc.name
+    camp = DoctorCamp(
+        company_id=user.company_id,
+        doctor_id=data.doctor_id,
+        created_by_user_id=user.id,
+        camp_date=data.camp_date,
+        doctor_name=doctor_name,
+        venue=data.venue.strip(),
+        start_time=data.start_time.strip(),
+        end_time=data.end_time.strip(),
+        patients_attended=data.patients_attended,
+        prescriptions_generated=data.prescriptions_generated,
+        business_generated_pts=data.business_generated_pts,
+        pob_amount=data.pob_amount,
+        notes=data.notes,
+    )
+    db.add(camp)
+    await db.commit()
+    await db.refresh(camp)
+    return camp
+
+
+@router.get("/doctor-calls", response_model=list[DoctorCallRead])
+async def list_doctor_calls(
+    doctor_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[DoctorCall]:
+    stmt = select(DoctorCall).where(DoctorCall.company_id == user.company_id)
+    if doctor_id:
+        stmt = stmt.where(DoctorCall.doctor_id == doctor_id)
+    stmt = stmt.order_by(DoctorCall.call_date.desc(), DoctorCall.created_at.desc())
+    return list((await db.scalars(stmt)).all())
+
+
+@router.post("/doctor-calls", response_model=DoctorCallRead)
+async def create_doctor_call(
+    data: DoctorCallCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorCall:
+    doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
+    if not doc:
+        raise HTTPException(404, "Doctor not found")
+    call = DoctorCall(
+        company_id=user.company_id,
+        doctor_id=data.doctor_id,
+        user_id=user.id,
+        practice_location_id=data.practice_location_id,
+        call_date=data.call_date,
+        call_type=data.call_type,
+        products_discussed=data.products_discussed,
+        samples_given=data.samples_given,
+        pob_amount=data.pob_amount,
+        next_follow_up_date=data.next_follow_up_date,
+        notes=data.notes,
+    )
+    db.add(call)
+    await db.commit()
+    await db.refresh(call)
+    return call
+
+
+@router.get("/doctor-brfs", response_model=list[DoctorBrfRead])
+async def list_doctor_brfs(
+    doctor_id: uuid.UUID | None = Query(default=None),
+    status: str | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[DoctorBrf]:
+    stmt = select(DoctorBrf).where(DoctorBrf.company_id == user.company_id)
+    if doctor_id:
+        stmt = stmt.where(DoctorBrf.doctor_id == doctor_id)
+    if status:
+        stmt = stmt.where(DoctorBrf.status == status)
+    stmt = stmt.order_by(DoctorBrf.brf_date.desc(), DoctorBrf.created_at.desc())
+    return list((await db.scalars(stmt)).all())
+
+
+@router.post("/doctor-brfs", response_model=DoctorBrfRead)
+async def create_doctor_brf(
+    data: DoctorBrfCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorBrf:
+    doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
+    if not doc:
+        raise HTTPException(404, "Doctor not found")
+    brf = DoctorBrf(
+        company_id=user.company_id,
+        doctor_id=data.doctor_id,
+        user_id=user.id,
+        brf_date=data.brf_date,
+        purpose=data.purpose.strip(),
+        requested_amount=data.requested_amount,
+        expected_business=data.expected_business,
+        actual_business=data.actual_business,
+        status="pending",
+        remarks=data.remarks,
+    )
+    db.add(brf)
+    await db.commit()
+    await db.refresh(brf)
+    return brf
+
+
+@router.post("/doctor-brfs/{brf_id}/review", response_model=DoctorBrfRead)
+async def review_doctor_brf(
+    brf_id: uuid.UUID,
+    data: DoctorBrfReview,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("doctors.edit")),
+) -> DoctorBrf:
+    brf = await db.scalar(select(DoctorBrf).where(DoctorBrf.id == brf_id, DoctorBrf.company_id == user.company_id))
+    if not brf:
+        raise HTTPException(404, "BRF not found")
+    brf.status = data.status
+    if data.actual_business is not None:
+        brf.actual_business = data.actual_business
+    if data.remarks is not None:
+        brf.remarks = data.remarks
+    brf.reviewed_by_user_id = user.id
+    brf.reviewed_at = utcnow()
+    await db.commit()
+    await db.refresh(brf)
+    return brf

@@ -15,6 +15,8 @@ import type { NotificationItem, NotificationPreferences } from "@/types/notifica
 const tabs = [
   { key: "all", label: "All" },
   { key: "unread", label: "Unread" },
+  { key: "field", label: "Field & Orders" },
+  { key: "reminders", label: "Reminders & Leave" },
   { key: "survey", label: "Survey" },
   { key: "security", label: "Security" },
   { key: "imports", label: "Imports" },
@@ -40,6 +42,8 @@ function severityIcon(severity: NotificationItem["severity"]) {
 }
 
 function typeFilter(tab: (typeof tabs)[number]["key"]) {
+  if (tab === "field") return ["retailer_visit_submitted", "doctor_practice_location_added", "doctor_practice_schedule_added", "order_created", "master_request_submitted", "master_request_approved", "master_request_rejected"];
+  if (tab === "reminders") return ["reminder_due", "reminder_overdue", "reminder_assigned", "leave_requested", "leave_approved", "leave_rejected"];
   if (tab === "survey") return ["survey_submitted"];
   if (tab === "security") return ["user_created", "password_reset", "role_changed", "permission_changed"];
   if (tab === "imports") return ["import_completed", "import_failed"];
@@ -83,6 +87,7 @@ export default function NotificationsPage() {
     { key: "email_enabled", label: "Email notifications" },
     { key: "push_enabled", label: "Push notifications" },
     { key: "survey_submitted", label: "Survey submitted" },
+    { key: "reminders", label: "Reminders" },
     { key: "imports", label: "Import results" },
     { key: "user_security", label: "Security alerts" },
   ] as const, []);

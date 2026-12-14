@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ListParams, assert_role, current_user, db_session
@@ -91,6 +92,29 @@ async def create_user(data: UserCreate, request: Request, db: AsyncSession = Dep
         ),
     )
     return item
+
+
+@router.get("/device-locks")
+async def list_device_locks(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> list[dict]:
+    assert_role(user, RoleCode.ADMIN)
+    rows = list(
+        (
+            await db.scalars(
+                select(User).where(User.company_id == user.company_id, User.is_deleted.is_(False)).order_by(User.name.asc())
+            )
+        ).all()
+    )
+    return [
+        {
+            "id": str(u.id),
+            "name": u.name,
+            "email": u.email,
+            "role": u.role.code if u.role else None,
+            "registered_device_imei": u.registered_device_imei,
+            "device_lock_enabled": u.device_lock_enabled,
+        }
+        for u in rows
+    ]
 
 
 @router.get("/{item_id}", response_model=UserRead)
@@ -222,3 +246,69 @@ async def deactivate_user(item_id: uuid.UUID, request: Request, db: AsyncSession
     await db.commit()
     await db.refresh(item)
     return item
+
+
+class DeviceImeiUpdateRequest(BaseModel):
+    registered_device_imei: str | None = Field(default=None, max_length=80)
+    device_lock_enabled: bool = True
+
+
+@router.post("/{item_id}/device-imei")
+async def set_user_device_imei(
+    item_id: uuid.UUID,
+    data: DeviceImeiUpdateRequest,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    assert_role(user, RoleCode.ADMIN)
+    item = await user_repo.get(db, item_id, user.company_id)
+    if not item:
+        raise HTTPException(404, "User not found")
+    item.registered_device_imei = data.registered_device_imei.strip() if data.registered_device_imei else None
+    item.device_lock_enabled = data.device_lock_enabled
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "users",
+        item.id,
+        "device_imei.updated",
+        after={"registered_device_imei": item.registered_device_imei, "device_lock_enabled": item.device_lock_enabled},
+        request=request,
+        entity_label=item.name,
+    )
+    await db.commit()
+    return {
+        "id": str(item.id),
+        "name": item.name,
+        "registered_device_imei": item.registered_device_imei,
+        "device_lock_enabled": item.device_lock_enabled,
+    }
+
+
+@router.post("/{item_id}/reset-device-imei")
+async def reset_user_device_imei(
+    item_id: uuid.UUID,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    assert_role(user, RoleCode.ADMIN)
+    item = await user_repo.get(db, item_id, user.company_id)
+    if not item:
+        raise HTTPException(404, "User not found")
+    item.registered_device_imei = None
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "users",
+        item.id,
+        "device_imei.reset",
+        after={"registered_device_imei": None},
+        request=request,
+        entity_label=item.name,
+    )
+    await db.commit()
+    return {"id": str(item.id), "name": item.name, "registered_device_imei": None, "device_lock_enabled": item.device_lock_enabled}

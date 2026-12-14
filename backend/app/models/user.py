@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, String, Table
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, String, Table, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -34,6 +34,18 @@ class Company(UUIDMixin, TimestampMixin, Base):
     gst: Mapped[str | None] = mapped_column(String(60))
     pan: Mapped[str | None] = mapped_column(String(20))
     website: Mapped[str | None] = mapped_column(String(255))
+    logo_url: Mapped[str | None] = mapped_column(Text)
+    brand_tagline: Mapped[str | None] = mapped_column(String(120))
+    primary_color: Mapped[str | None] = mapped_column(String(20))
+    attendance_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    attendance_lock_time: Mapped[str] = mapped_column(String(5), default="10:30")
+    office_start_time: Mapped[str] = mapped_column(String(5), default="10:30")
+    office_end_time: Mapped[str] = mapped_column(String(5), default="19:00")
+    saturday_end_time: Mapped[str] = mapped_column(String(5), default="17:00")
+    grace_late_minutes: Mapped[int] = mapped_column(default=10)
+    grace_early_minutes: Mapped[int] = mapped_column(default=10)
+    weekly_off_day: Mapped[str] = mapped_column(String(12), default="sun")
+    imei_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -71,6 +83,8 @@ class User(UUIDMixin, TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(180), unique=True, index=True)
     phone: Mapped[str | None] = mapped_column(String(32), index=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
+    registered_device_imei: Mapped[str | None] = mapped_column(String(80), index=True)
+    device_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     role: Mapped[Role] = relationship(lazy="selectin")

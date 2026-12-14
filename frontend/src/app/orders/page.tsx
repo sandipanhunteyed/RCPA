@@ -14,7 +14,7 @@ import { LoadingState } from "@/components/shared/LoadingState";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { OrderStatusBadge } from "@/components/orders/OrderStatusBadge";
 import { fetchOrders } from "@/lib/orderApi";
-import { useRetailers, useTerritories } from "@/lib/visitMasterOptions";
+import { useProducts, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
 import type { OrderStatus } from "@/types/order";
 
 const STATUS_OPTIONS: { value: OrderStatus | ""; label: string }[] = [
@@ -39,16 +39,30 @@ export default function OrdersPage() {
   const [status, setStatus] = useState<OrderStatus | "">("");
   const [territoryId, setTerritoryId] = useState("");
   const [retailerId, setRetailerId] = useState("");
+  const [productId, setProductId] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [search, setSearch] = useState("");
 
   // Used only to populate the filter dropdowns below -- row display names come straight from
   // the orders API response (order.retailer_name / territory_name), not from these lists.
   const territories = useTerritories();
   const retailers = useRetailers();
+  const products = useProducts();
 
   const orders = useQuery({
-    queryKey: ["orders", status, territoryId, retailerId, search],
-    queryFn: () => fetchOrders({ status: status || undefined, territory_id: territoryId || undefined, retailer_id: retailerId || undefined, search: search || undefined, size: 100 }),
+    queryKey: ["orders", status, territoryId, retailerId, productId, dateFrom, dateTo, search],
+    queryFn: () =>
+      fetchOrders({
+        status: status || undefined,
+        territory_id: territoryId || undefined,
+        retailer_id: retailerId || undefined,
+        product_id: productId || undefined,
+        date_from: dateFrom || undefined,
+        date_to: dateTo || undefined,
+        search: search || undefined,
+        size: 100,
+      }),
   });
   const pendingCount = useQuery({ queryKey: ["orders", "count", "pending"], queryFn: () => fetchOrders({ status: "pending", size: 1 }) });
   const confirmedCount = useQuery({ queryKey: ["orders", "count", "confirmed"], queryFn: () => fetchOrders({ status: "confirmed", size: 1 }) });
@@ -84,13 +98,22 @@ export default function OrdersPage() {
         <SummaryCards items={summaryItems} />
 
         <Card className="p-5">
-          <div className="grid gap-4 md:grid-cols-4">
+          <div className="grid gap-4 md:grid-cols-3 lg:grid-cols-6">
             <label className="relative block text-sm">
               <span className="text-xs text-slate-500">Search</span>
               <span className="relative mt-1 block">
                 <Search className="pointer-events-none absolute left-2.5 top-2.5 text-slate-400" size={14} />
-                <input className="pl-8" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Order reference or retailer" />
+                <input className="pl-8" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Order ref, retailer, or product" />
               </span>
+            </label>
+            <label className="block text-sm">
+              <span className="text-xs text-slate-500">Product</span>
+              <select value={productId} onChange={(event) => setProductId(event.target.value)}>
+                <option value="">All products</option>
+                {(products.data ?? []).map((product) => (
+                  <option key={product.id} value={product.id}>{String(product.name)}</option>
+                ))}
+              </select>
             </label>
             <label className="block text-sm">
               <span className="text-xs text-slate-500">Status</span>
@@ -118,7 +141,36 @@ export default function OrdersPage() {
                 ))}
               </select>
             </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block text-sm">
+                <span className="text-xs text-slate-500">From</span>
+                <input type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} />
+              </label>
+              <label className="block text-sm">
+                <span className="text-xs text-slate-500">To</span>
+                <input type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} />
+              </label>
+            </div>
           </div>
+          {(status || territoryId || retailerId || productId || dateFrom || dateTo || search) && (
+            <div className="mt-3 flex justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  setStatus("");
+                  setTerritoryId("");
+                  setRetailerId("");
+                  setProductId("");
+                  setDateFrom("");
+                  setDateTo("");
+                  setSearch("");
+                }}
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Clear all filters
+              </button>
+            </div>
+          )}
         </Card>
 
         <Card className="overflow-hidden">
@@ -154,9 +206,16 @@ export default function OrdersPage() {
                       <td className="p-4 text-slate-600">{formatAmount(order.total_amount)}</td>
                       <td className="p-4"><OrderStatusBadge status={order.status} /></td>
                       <td className="p-4 text-right">
-                        <Link href={`/orders/${order.id}`} className="inline-flex items-center gap-1 text-sm font-bold text-brand-700">
-                          Open <ArrowRight size={14} />
-                        </Link>
+                        <div className="inline-flex items-center gap-3">
+                          {(order.status === "confirmed" || order.status === "dispatched" || order.status === "delivered") && (
+                            <Link href="/party-billing" className="text-xs font-semibold text-emerald-700 hover:underline">
+                              Bill →
+                            </Link>
+                          )}
+                          <Link href={`/orders/${order.id}`} className="inline-flex items-center gap-1 text-sm font-bold text-brand-700">
+                            Open <ArrowRight size={14} />
+                          </Link>
+                        </div>
                       </td>
                     </tr>
                   ))}

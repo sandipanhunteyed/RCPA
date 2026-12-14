@@ -1,83 +1,253 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Archive, FileText, HeartPulse, MapPinned, Store, UserPlus } from "lucide-react";
+import {
+  ClipboardCheck,
+  Clock,
+  FileSpreadsheet,
+  FileText,
+  Lock,
+  MapPin,
+  Receipt,
+  Stethoscope,
+  Target,
+  Unlock,
+} from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
-import { Card } from "@/components/ui/card";
-import { PageHeader } from "@/components/shared/PageHeader";
-import { StatCard } from "@/components/dashboard/StatCard";
-import { ProductProgressChart } from "@/components/dashboard/ProductProgressChart";
-import { TeamPerformanceChart } from "@/components/dashboard/TeamPerformanceChart";
-import { CompetitorPriceChart } from "@/components/dashboard/CompetitorPriceChart";
-import { VisitsDashboardSummary } from "@/components/retailer-visits/VisitsDashboardSummary";
 import { AttendanceOverview } from "@/components/dashboard/AttendanceOverview";
-import { OrdersOverview } from "@/components/dashboard/OrdersOverview";
+import { CompetitorPriceChart } from "@/components/dashboard/CompetitorPriceChart";
 import { OrderFulfilmentOverview } from "@/components/dashboard/OrderFulfilmentOverview";
+import { OrdersOverview } from "@/components/dashboard/OrdersOverview";
+import { ProductProgressChart } from "@/components/dashboard/ProductProgressChart";
+import { StatCard } from "@/components/dashboard/StatCard";
+import { TeamPerformanceChart } from "@/components/dashboard/TeamPerformanceChart";
+import { VisitsDashboardSummary } from "@/components/retailer-visits/VisitsDashboardSummary";
+import { PageHeader } from "@/components/shared/PageHeader";
+import { Card } from "@/components/ui/card";
 import { api } from "@/lib/api";
 import { me } from "@/lib/auth";
 import type { ChartPoint, DashboardSummary } from "@/types/dashboard";
 
 function ChartShell({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
-  return <Card className="p-5"><div className="mb-4"><h2 className="section-title">{title}</h2><p className="muted-copy">{subtitle}</p></div>{children}</Card>;
+  return (
+    <Card className="p-5">
+      <div className="mb-4">
+        <h2 className="section-title">{title}</h2>
+        <p className="muted-copy">{subtitle}</p>
+      </div>
+      {children}
+    </Card>
+  );
 }
+
+const ADMIN_LINKS = [
+  { href: "/doctors", label: "Doctor Core", icon: Stethoscope },
+  { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
+  { href: "/doctor-brf", label: "Doctor BRF", icon: FileText },
+  { href: "/party-billing", label: "Party Billing", icon: Receipt },
+  { href: "/mr-targets", label: "MR Targets", icon: Target },
+  { href: "/stock-statement", label: "Stock Statement", icon: FileSpreadsheet },
+  { href: "/reports", label: "Reports", icon: MapPin },
+  { href: "/admin/attendance", label: "Attendance Lock", icon: Clock },
+];
+
+const MR_LINKS = [
+  { href: "/attendance", label: "My Attendance", icon: Clock },
+  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin },
+  { href: "/nearby", label: "Nearby Locations", icon: MapPin },
+  { href: "/doctors", label: "Doctor Core", icon: Stethoscope },
+  { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
+  { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt },
+  { href: "/leave-requests", label: "Leave Requests", icon: FileText },
+  { href: "/mr-targets", label: "MR Targets", icon: Target },
+];
 
 export default function DashboardPage() {
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
   const isAdmin = authUser.data?.role === "admin" || authUser.data?.role === "super_admin";
   const isManager = authUser.data?.role === "manager";
+  const isFieldStaff = authUser.data?.role === "field_staff";
+  const currentMonth = new Date().toISOString().slice(0, 7);
 
-  const summary = useQuery({ queryKey: ["summary"], queryFn: () => api<DashboardSummary>("/dashboard/summary"), enabled: isAdmin });
-  const product = useQuery({ queryKey: ["product-progress"], queryFn: () => api<ChartPoint[]>("/dashboard/product-progress"), enabled: isAdmin });
-  const team = useQuery({ queryKey: ["team-performance"], queryFn: () => api<ChartPoint[]>("/dashboard/team-performance"), enabled: isAdmin || isManager });
-  const competitor = useQuery({ queryKey: ["competitor-price"], queryFn: () => api<ChartPoint[]>("/dashboard/competitor-price-comparison"), enabled: isAdmin });
+  const summary = useQuery({
+    queryKey: ["summary"],
+    queryFn: () => api<DashboardSummary>("/dashboard/summary"),
+    enabled: isAdmin,
+  });
+  const product = useQuery({
+    queryKey: ["product-progress"],
+    queryFn: () => api<ChartPoint[]>("/dashboard/product-progress"),
+    enabled: isAdmin,
+  });
+  const team = useQuery({
+    queryKey: ["team-performance"],
+    queryFn: () => api<ChartPoint[]>("/dashboard/team-performance"),
+    enabled: isAdmin || isManager,
+  });
+  const competitor = useQuery({
+    queryKey: ["competitor-price"],
+    queryFn: () => api<ChartPoint[]>("/dashboard/competitor-price-comparison"),
+    enabled: isAdmin,
+  });
+
+  const lockInfo = useQuery({
+    queryKey: ["attendance-lock"],
+    queryFn: () =>
+      api<{
+        attendance_lock_enabled: boolean;
+        attendance_lock_time: string;
+        current_local_time: string;
+        is_currently_locked: boolean;
+      }>("/attendance/lock-settings"),
+  });
+
+  const camps = useQuery({ queryKey: ["dash-camps"], queryFn: () => api<{ id: string; patients_attended: number }[]>("/doctor-camps") });
+  const calls = useQuery({ queryKey: ["dash-calls"], queryFn: () => api<{ id: string }[]>("/doctor-calls") });
+  const brfs = useQuery({ queryKey: ["dash-brfs"], queryFn: () => api<{ id: string; status: string }[]>("/doctor-brfs") });
+  const geotags = useQuery({
+    queryKey: ["dash-geotags"],
+    queryFn: () => api<{ id: string; location_verification_status: string | null }[]>("/doctor-practice-locations/geotags/queue"),
+    enabled: isAdmin || isManager,
+  });
+  const bills = useQuery({
+    queryKey: ["dash-bills", currentMonth],
+    queryFn: () => api<{ total_amount: string | number; balance_amount: string | number }[]>(`/party-bills?month=${currentMonth}&auto_generate=true`),
+    enabled: isAdmin || isManager,
+  });
+  const taClaims = useQuery({
+    queryKey: ["dash-ta"],
+    queryFn: () => api<{ total_amount: string | number; status: string }[]>("/ta-expenses"),
+    enabled: isFieldStaff,
+  });
+  const targets = useQuery({ queryKey: ["dash-targets", currentMonth], queryFn: () => api<{ target_quantity: string | number; received_quantity: string | number }[]>(`/mr-targets?month=${currentMonth}`) });
+
   const s = summary.data;
-  const teamPerformanceChart = (
-    <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
-      <TeamPerformanceChart data={team.data ?? []} />
-    </ChartShell>
-  );
+  const pendingBrfs = (brfs.data ?? []).filter((b) => b.status === "pending").length;
+  const pendingGeotags = (geotags.data ?? []).filter((g) => !g.location_verification_status || g.location_verification_status === "pending" || g.location_verification_status === "unverified").length;
+  const totalBilling = (bills.data ?? []).reduce((sum, b) => sum + Number(b.total_amount || 0), 0);
+  const totalTargetQty = (targets.data ?? []).reduce((sum, t) => sum + Number(t.target_quantity || 0), 0);
+  const totalReceivedQty = (targets.data ?? []).reduce((sum, t) => sum + Number(t.received_quantity || 0), 0);
+  const targetPct = totalTargetQty > 0 ? ((totalReceivedQty / totalTargetQty) * 100).toFixed(0) : "0";
+
   return (
     <AppShell>
-      <PageHeader
-        title="Dashboard"
-        description={isAdmin ? "Configuration status, pending requests, today's visits and survey analytics." : isManager ? "Your team's performance, pending approvals and today's visits." : "Today's retailers, draft visits and your pending requests."}
-        meta={<div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200"><HeartPulse size={14} /> Business command center</div>}
-        actions={isAdmin ? <div className="rounded-2xl border border-white/70 bg-white/80 px-4 py-3 text-sm font-bold text-slate-600 shadow-sm dark:border-line dark:bg-surface/80 dark:text-ink-secondary">Live data from survey and master APIs</div> : undefined}
-      />
+      <div className="space-y-6">
+        <PageHeader
+          title={isFieldStaff ? "MR Field Dashboard" : "RCPA Operations Dashboard"}
+          description={
+            isFieldStaff
+              ? "Your daily attendance, retailer visits, doctor calls, TA claims, and monthly targets."
+              : "Complete field force, doctor operations, attendance lock, party billing, targets, and RCPA analytics."
+          }
+          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">{isFieldStaff ? "Field Workspace" : "Command Centre"}</p>}
+          actions={
+            lockInfo.data && (
+              <Link
+                href={isFieldStaff ? "/attendance" : "/admin/attendance"}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+                  lockInfo.data.is_currently_locked
+                    ? "border-amber-200 bg-amber-50 text-amber-800"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                }`}
+              >
+                {lockInfo.data.is_currently_locked ? <Lock size={14} /> : <Unlock size={14} />}
+                <span>
+                  Attendance {lockInfo.data.is_currently_locked ? "Locked" : "Open"} (Cutoff {lockInfo.data.attendance_lock_time} IST)
+                </span>
+              </Link>
+            )
+          }
+        />
 
-      <div className="mb-6">
-        <VisitsDashboardSummary user={authUser.data} />
-      </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard
+            label="Doctor Calls & Camps"
+            value={`${calls.data?.length ?? 0} / ${camps.data?.length ?? 0}`}
+            helper={`${(camps.data ?? []).reduce((a, c) => a + (c.patients_attended || 0), 0)} camp patients attended`}
+            icon={Stethoscope}
+          />
+          {isFieldStaff ? (
+            <StatCard
+              label="My TA / Expenses"
+              value={`Rs. ${(taClaims.data ?? []).reduce((s, c) => s + Number(c.total_amount || 0), 0).toFixed(0)}`}
+              helper={`${(taClaims.data ?? []).filter((c) => c.status === "pending").length} pending approval`}
+              icon={Receipt}
+            />
+          ) : (
+            <StatCard
+              label="Pending Approvals"
+              value={pendingGeotags + pendingBrfs}
+              helper={`${pendingGeotags} geotags · ${pendingBrfs} doctor BRFs`}
+              icon={ClipboardCheck}
+            />
+          )}
+          {isFieldStaff ? (
+            <StatCard
+              label="Attendance Cutoff"
+              value={`${lockInfo.data?.attendance_lock_time ?? "10:30"} IST`}
+              helper={lockInfo.data?.is_currently_locked ? "Locked — contact manager" : "Open for punch-in"}
+              icon={Clock}
+            />
+          ) : (
+            <StatCard
+              label={`Party Billing (${currentMonth})`}
+              value={`Rs. ${totalBilling.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}
+              helper={`${bills.data?.length ?? 0} monthly party bills`}
+              icon={Receipt}
+            />
+          )}
+          <StatCard
+            label={`MR Target (${currentMonth})`}
+            value={`${targetPct}%`}
+            helper={`${totalReceivedQty} / ${totalTargetQty} units received`}
+            icon={Target}
+          />
+        </div>
 
-      <div className="mb-6 grid gap-5 xl:grid-cols-2">
-        <AttendanceOverview user={authUser.data} />
-        <OrdersOverview user={authUser.data} />
-      </div>
-
-      <div className="mb-6">
-        <OrderFulfilmentOverview user={authUser.data} />
-      </div>
-
-      {isManager && !isAdmin && teamPerformanceChart}
-
-      {isAdmin && (
-        <>
-          <div className="mb-2 mt-2 text-xs font-black uppercase tracking-[0.18em] text-slate-400">Survey Analytics</div>
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-6">
-            <StatCard label="Today's Visits" value={s?.total_entries ?? 0} helper="All captured RCPA entries" icon={MapPinned} />
-            <StatCard label="Submitted Surveys" value={s?.submitted ?? 0} helper="Final records captured by the field team" icon={FileText} />
-            <StatCard label="Draft Surveys" value={s?.draft ?? 0} helper="Still editable by the creator" icon={FileText} />
-            <StatCard label="Retailers Covered" value={(s?.submitted ?? 0) + (s?.archived ?? 0)} helper="Linked master coverage" icon={Store} />
-            <StatCard label="Doctors Added" value={s?.total_entries ?? 0} helper="Mapped from survey forms" icon={UserPlus} />
-            <StatCard label="Archived" value={s?.archived ?? 0} helper={`${s?.draft ?? 0} drafts, ${s?.submitted ?? 0} submitted`} icon={Archive} />
+        <Card className="p-4">
+          <div className="mb-3 text-xs font-black uppercase tracking-wider text-slate-400">Quick Access</div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
+            {(isFieldStaff ? MR_LINKS : ADMIN_LINKS).map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/70 p-3 text-center text-xs font-semibold text-slate-700 transition hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-800"
+                >
+                  <Icon size={17} />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
           </div>
-          <div className="mt-5 grid gap-5 xl:grid-cols-2">
-            <ChartShell title="Product-wise Progress" subtitle="Completion trend by active product templates."><ProductProgressChart data={product.data ?? []} /></ChartShell>
-            {teamPerformanceChart}
-            <ChartShell title="Competitor Pricing Comparison" subtitle="MRP intelligence collected from the market."><CompetitorPriceChart data={competitor.data ?? []} /></ChartShell>
+        </Card>
+
+        {(isAdmin || isManager) && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <AttendanceOverview user={authUser.data} />
+            <OrdersOverview user={authUser.data} />
           </div>
-        </>
-      )}
+        )}
+
+        {isAdmin && (
+          <div className="grid gap-4 lg:grid-cols-2">
+            <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
+              <TeamPerformanceChart data={team.data ?? []} />
+            </ChartShell>
+            <ChartShell title="Product RCPA Progress" subtitle="Recorded RCPA activity by product.">
+              <ProductProgressChart data={product.data ?? []} />
+            </ChartShell>
+          </div>
+        )}
+
+        {isManager && !isAdmin && (
+          <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
+            <TeamPerformanceChart data={team.data ?? []} />
+          </ChartShell>
+        )}
+      </div>
     </AppShell>
   );
 }

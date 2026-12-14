@@ -29,6 +29,7 @@ export type NotificationPreferences = {
   survey_submitted: boolean;
   survey_approved: boolean;
   survey_rejected: boolean;
+  reminders: boolean;
   user_security: boolean;
   imports: boolean;
   created_at: string;

@@ -14,7 +14,7 @@ export function LoginForm() {
 
   async function onSubmit(values: z.infer<typeof loginSchema>) {
     await login(values.email, values.password);
-    router.push("/survey");
+    router.push("/admin/dashboard");
   }
 
   return (

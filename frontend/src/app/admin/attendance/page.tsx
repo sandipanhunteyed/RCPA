@@ -53,6 +53,51 @@ export default function AdminAttendancePage() {
   const [markStatus, setMarkStatus] = useState<AttendanceStatus>("on_leave");
   const [markUserId, setMarkUserId] = useState("");
   const [markRemarks, setMarkRemarks] = useState("");
+  const [lockTimeInput, setLockTimeInput] = useState("10:30");
+  const [lockEnabledInput, setLockEnabledInput] = useState(true);
+  const [unlockUserId, setUnlockUserId] = useState("");
+
+  const lockInfo = useQuery({
+    queryKey: ["attendance-lock"],
+    queryFn: async () => {
+      const res = await api<{
+        attendance_lock_enabled: boolean;
+        attendance_lock_time: string;
+        current_local_time: string;
+        is_currently_locked: boolean;
+      }>("/attendance/lock-settings");
+      setLockTimeInput(res.attendance_lock_time);
+      setLockEnabledInput(res.attendance_lock_enabled);
+      return res;
+    },
+  });
+
+  const saveLock = useMutation({
+    mutationFn: () =>
+      api("/attendance/lock-settings", {
+        method: "PUT",
+        body: JSON.stringify({ attendance_lock_enabled: lockEnabledInput, attendance_lock_time: lockTimeInput }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attendance-lock"] });
+      toast({ title: "Lock settings saved", tone: "success" });
+    },
+    onError: (err) => toast({ title: "Failed to save lock settings", description: err instanceof Error ? err.message : "Error", tone: "error" }),
+  });
+
+  const unlockUser = useMutation({
+    mutationFn: (uid: string) =>
+      api("/attendance/unlock", {
+        method: "POST",
+        body: JSON.stringify({ user_id: uid, attendance_date: date }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["attendance-list"] });
+      setUnlockUserId("");
+      toast({ title: "Attendance unlocked for user", tone: "success" });
+    },
+    onError: (err) => toast({ title: "Failed to unlock", description: err instanceof Error ? err.message : "Error", tone: "error" }),
+  });
 
   const territories = useTerritories();
   // Used for the Employee filter dropdown and the Mark Attendance picker -- row display names
@@ -113,6 +158,58 @@ export default function AdminAttendancePage() {
 
         <SummaryCards items={summaryItems} />
 
+        <Card className="p-4">
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={lockEnabledInput}
+                  onChange={(e) => setLockEnabledInput(e.target.checked)}
+                />
+                <span>Lock Attendance at</span>
+              </label>
+              <input
+                type="time"
+                value={lockTimeInput}
+                onChange={(e) => setLockTimeInput(e.target.value)}
+                className="w-32 rounded border px-2 py-1 text-sm"
+              />
+              <Button type="button" onClick={() => saveLock.mutate()} disabled={saveLock.isPending}>
+                Save Lock Time
+              </Button>
+              {lockInfo.data && (
+                <span className="text-xs text-muted-foreground">
+                  Current IST: {lockInfo.data.current_local_time} ({lockInfo.data.is_currently_locked ? "Locked" : "Open"})
+                </span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-end gap-2">
+              <select
+                value={unlockUserId}
+                onChange={(e) => setUnlockUserId(e.target.value)}
+                className="rounded border px-2 py-1 text-sm"
+              >
+                <option value="">Unlock user for {date}...</option>
+                {(users.data?.items ?? []).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+              </select>
+              <Button
+                type="button"
+               
+                variant="secondary"
+                disabled={!unlockUserId || unlockUser.isPending}
+                onClick={() => unlockUser.mutate(unlockUserId)}
+              >
+                Unlock
+              </Button>
+            </div>
+          </div>
+        </Card>
+
         <Card className="p-5">
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block text-sm">
@@ -159,8 +256,9 @@ export default function AdminAttendancePage() {
                 <thead className="bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm dark:bg-surface">
                   <tr>
                     <th className="p-4">Employee</th>
-                    <th className="p-4">Punch In</th>
-                    <th className="p-4">Punch Out</th>
+                    <th className="p-4">Punch In &amp; Location</th>
+                    <th className="p-4">Punch Out &amp; Location</th>
+                    <th className="p-4">Device IMEI</th>
                     <th className="p-4">Hours</th>
                     <th className="p-4">Status</th>
                   </tr>
@@ -175,8 +273,35 @@ export default function AdminAttendancePage() {
                             <span className="font-bold text-slate-800">{record.user_name ?? "Unknown"}</span>
                           </div>
                         </td>
-                        <td className="p-4 text-slate-600">{formatTime(record.punch_in_at)}</td>
-                        <td className="p-4 text-slate-600">{formatTime(record.punch_out_at)}</td>
+                        <td className="p-4 text-slate-600">
+                          <div>{formatTime(record.punch_in_at)}</div>
+                          {record.punch_in_latitude != null && record.punch_in_longitude != null && (
+                            <a
+                              href={`https://maps.google.com/?q=${record.punch_in_latitude},${record.punch_in_longitude}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-mono text-brand-600 hover:underline"
+                            >
+                              {Number(record.punch_in_latitude).toFixed(4)}, {Number(record.punch_in_longitude).toFixed(4)}
+                            </a>
+                          )}
+                        </td>
+                        <td className="p-4 text-slate-600">
+                          <div>{formatTime(record.punch_out_at)}</div>
+                          {record.punch_out_latitude != null && record.punch_out_longitude != null && (
+                            <a
+                              href={`https://maps.google.com/?q=${record.punch_out_latitude},${record.punch_out_longitude}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-mono text-brand-600 hover:underline"
+                            >
+                              {Number(record.punch_out_latitude).toFixed(4)}, {Number(record.punch_out_longitude).toFixed(4)}
+                            </a>
+                          )}
+                        </td>
+                        <td className="p-4 font-mono text-xs text-slate-600">
+                          {record.punch_in_device_imei || record.punch_out_device_imei || "-"}
+                        </td>
                         <td className="p-4 text-slate-600">{record.total_hours ? `${Number(record.total_hours).toFixed(1)}h` : "-"}</td>
                         <td className="p-4">
                           <div className="flex items-center gap-2">

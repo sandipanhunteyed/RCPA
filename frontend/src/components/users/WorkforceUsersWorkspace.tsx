@@ -481,6 +481,7 @@ function EmployeeFormDrawer({
   designations,
   managers,
   territories,
+  zones,
   canAssignManager,
   canAssignTerritory,
   onClose,
@@ -492,7 +493,8 @@ function EmployeeFormDrawer({
   divisions: Array<{ id: string; label: string }>;
   designations: Array<{ id: string; label: string }>;
   managers: Array<{ id: string; label: string; hint?: string }>;
-  territories: Array<{ id: string; label: string; hint?: string }>;
+  territories: Array<{ id: string; label: string; hint?: string; zone_id?: string | null }>;
+  zones: Array<{ id: string; label: string }>;
   canAssignManager: boolean;
   canAssignTerritory: boolean;
   onClose: () => void;
@@ -522,10 +524,12 @@ function EmployeeFormDrawer({
   });
   const [values, setValues] = useState(emptyValues);
   const [step, setStep] = useState(0);
+  const [selectedZoneId, setSelectedZoneId] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setValues(emptyValues());
+    setSelectedZoneId(employee?.zone_id ?? "");
     setStep(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [employee, open, roles]);
@@ -709,18 +713,42 @@ function EmployeeFormDrawer({
 
           {step === 2 && (
             <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-              <h3 className="mb-3 font-black text-brand-900">Field Assignment</h3>
+              <h3 className="mb-3 font-black text-brand-900">Field Assignment (Zone &amp; Territory)</h3>
               <p className="mb-3 text-xs text-slate-500">
-                Territory is the primary field assignment this system tracks today (with full effective-dated history). Region/Zone/Beat and
-                per-retailer assignment aren't yet modeled at the employee level -- assign those via Territories/Beats master data instead.
+                Select a Zone to filter territories, then assign the employee&apos;s Primary Territory (with effective-dated history).
               </p>
-              <div className="grid gap-3 md:grid-cols-2">
+              <div className="grid gap-3 md:grid-cols-3">
+                <div>
+                  <label>Zone</label>
+                  <select
+                    value={selectedZoneId}
+                    onChange={(event) => {
+                      const nextZone = event.target.value;
+                      setSelectedZoneId(nextZone);
+                      if (nextZone && values.territory_id) {
+                        const match = territories.find((t) => t.id === values.territory_id);
+                        if (match && match.zone_id && match.zone_id !== nextZone) {
+                          setValues((current) => ({ ...current, territory_id: "" }));
+                        }
+                      }
+                    }}
+                  >
+                    <option value="">All zones</option>
+                    {zones.map((z) => (
+                      <option key={z.id} value={z.id}>{z.label}</option>
+                    ))}
+                  </select>
+                </div>
                 <SearchableSelect
                   label="Territory"
                   renderLabel="Primary Territory"
                   value={values.territory_id}
-                  onChange={(nextValue) => setValues((current) => ({ ...current, territory_id: nextValue }))}
-                  options={territories}
+                  onChange={(nextValue) => {
+                    const t = territories.find((x) => x.id === nextValue);
+                    if (t?.zone_id) setSelectedZoneId(t.zone_id);
+                    setValues((current) => ({ ...current, territory_id: nextValue }));
+                  }}
+                  options={selectedZoneId ? territories.filter((t) => !t.zone_id || t.zone_id === selectedZoneId) : territories}
                   placeholder="No territory"
                   disabled={!canAssignTerritory}
                 />
@@ -1101,6 +1129,7 @@ export function WorkforceUsersWorkspace({
     id: row.id,
     label: String(row.area ?? row.name),
     hint: territoryLabel(row),
+    zone_id: (row as { zone_id?: string | null }).zone_id ?? null,
   }));
   const managerOptions = (employeesForOptions.data?.items ?? [])
     .filter(isManagerCapable)
@@ -1499,23 +1528,16 @@ export function WorkforceUsersWorkspace({
         {employees.isError ? <div className="p-6 text-sm text-rose-600">Unable to load the employee directory right now.</div> : null}
         {!employees.isLoading && !employees.isError ? (
           <div className="overflow-x-auto">
-            <table className="min-w-[1500px] w-full text-sm">
-              <thead className="sticky top-0 bg-white text-left text-xs uppercase tracking-wide text-slate-400 shadow-sm">
+            <table className="w-full text-xs">
+              <thead className="sticky top-0 bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="p-4">Employee</th>
-                  <th className="p-4">Employee Code</th>
-                  <th className="p-4">Role</th>
-                  <th className="p-4">Designation</th>
-                  <th className="p-4">Division</th>
-                  <th className="p-4">Manager</th>
-                  <th className="p-4">Territory</th>
-                  <th className="p-4">Zone</th>
-                  <th className="p-4">Phone</th>
-                  <th className="p-4">Work Type</th>
-                  <th className="p-4">Employment Status</th>
-                  <th className="p-4">Account Status</th>
-                  <th className="p-4">Last Login</th>
-                  <th className="p-4 text-right">Actions</th>
+                  <th className="px-3 py-2.5">Employee</th>
+                  <th className="px-3 py-2.5">Role &amp; Org</th>
+                  <th className="px-3 py-2.5">Manager</th>
+                  <th className="px-3 py-2.5">Territory &amp; Zone</th>
+                  <th className="px-3 py-2.5">Phone</th>
+                  <th className="px-3 py-2.5">Status</th>
+                  <th className="px-3 py-2.5 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1523,96 +1545,70 @@ export function WorkforceUsersWorkspace({
                   const display = employeeDisplayName(employee);
                   return (
                     <tr key={employee.id} className="border-t border-slate-100 hover:bg-brand-50/40">
-                      <td className="p-4">
-                        <div className="flex items-center gap-3">
-                          <div className="grid size-11 place-items-center rounded-2xl bg-brand-50 text-brand-700">
-                            <UserRound size={19} />
+                      <td className="px-3 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-brand-700">
+                            <UserRound size={15} />
                           </div>
-                          <div>
+                          <div className="min-w-0">
                             <button type="button" className="text-left" onClick={() => onUserActivity(employee.id)}>
-                              <p className="font-black text-slate-900 hover:text-brand-700">{display.primary}</p>
+                              <p className="font-bold text-slate-900 hover:text-brand-700 truncate">{display.primary}</p>
                             </button>
-                            <p className="text-xs text-slate-500">{display.secondary || employee.email}</p>
+                            <p className="text-[11px] text-slate-500 truncate">
+                              {display.secondary || employee.email}
+                              {employee.employee_code ? ` · ${employee.employee_code}` : ""}
+                            </p>
                           </div>
                         </div>
                       </td>
-                      <td className="p-4 font-semibold text-slate-700">{employee.employee_code || "-"}</td>
-                      <td className="p-4 text-slate-600">{employee.role_name || "-"}</td>
-                      <td className="p-4 text-slate-600">{employee.designation_name || "-"}</td>
-                      <td className="p-4 text-slate-600">{employee.division_name || "-"}</td>
-                      <td className="p-4 text-slate-600">{employee.manager_name || "Unassigned"}</td>
-                      <td className="p-4 text-slate-600">{employeeTerritoryLabel(employee)}</td>
-                      <td className="p-4 text-slate-600">{employee.zone_name || "-"}</td>
-                      <td className="p-4">
-                        <p className="text-slate-700">{employee.phone || "No phone"}</p>
-                        <PhoneActions phone={employee.phone} entityType="User" entityName={employee.name} compact />
+                      <td className="px-3 py-2.5 text-slate-700">
+                        <div className="font-semibold">{employee.role_name || "-"}</div>
+                        <div className="text-[11px] text-slate-500">
+                          {[employee.designation_name, employee.division_name, titleCase(employee.work_type)].filter((v) => v && v !== "-").join(" · ") || "—"}
+                        </div>
                       </td>
-                      <td className="p-4 text-slate-600">{titleCase(employee.work_type)}</td>
-                      <td className="p-4">
-                        <Badge tone={employee.employment_status === "active" ? "green" : "slate"}>
-                          {titleCase(employee.employment_status)}
-                        </Badge>
+                      <td className="px-3 py-2.5 text-slate-700">{employee.manager_name || "Unassigned"}</td>
+                      <td className="px-3 py-2.5 text-slate-700">
+                        <div>{employeeTerritoryLabel(employee)}</div>
+                        {employee.zone_name && <div className="text-[11px] text-slate-500">Zone: {employee.zone_name}</div>}
                       </td>
-                      <td className="p-4">
-                        <Badge tone={employee.is_active ? "green" : "slate"}>{employee.is_active ? "Active" : "Inactive"}</Badge>
+                      <td className="px-3 py-2.5">
+                        <div className="font-mono text-slate-700">{employee.phone || "—"}</div>
+                        {employee.phone && <PhoneActions phone={employee.phone} entityType="User" entityName={employee.name} compact />}
                       </td>
-                      <td className="p-4 text-slate-500">{formatDateTime(lastLoginByUser[employee.id])}</td>
-                      <td className="p-4">
-                        <div className="flex flex-wrap justify-end gap-2">
-                          <Button variant="secondary" onClick={() => onUserActivity(employee.id)}>
-                            <Activity size={15} /> View Activity
-                          </Button>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <Badge tone={employee.is_active ? "green" : "slate"}>{employee.is_active ? "Active" : "Inactive"}</Badge>
+                        </div>
+                        <div className="mt-0.5 text-[10px] text-slate-400">{formatDateTime(lastLoginByUser[employee.id])}</div>
+                      </td>
+                      <td className="px-3 py-2.5">
+                        <div className="flex flex-wrap justify-end gap-1.5">
                           {canEdit ? (
                             <Button
-                              variant="secondary"
+                              size="sm"
+                              variant="primary"
                               onClick={() => {
                                 setEditingEmployee(employee);
                                 setEmployeeDrawerOpen(true);
                               }}
                             >
-                              <Edit2 size={15} /> Edit
+                              <Edit2 size={13} /> Edit
                             </Button>
                           ) : null}
-                          {canAssignManager ? (
-                            <Button
-                              variant="secondary"
-                              onClick={() => {
-                                setAssignManagerEmployee(employee);
-                                setManagerAssignmentValue(employee.manager_id ?? "");
-                                setAssignmentEffectiveFrom(new Date().toISOString().slice(0, 10));
-                              }}
-                            >
-                              <UsersRound size={15} /> Assign Manager
-                            </Button>
-                          ) : null}
-                          {canAssignTerritory ? (
-                            <Button
-                              variant="secondary"
-                              onClick={() => {
-                                setAssignTerritoryEmployee(employee);
-                                setTerritoryAssignmentValue(employee.territory_id ?? "");
-                                setAssignmentEffectiveFrom(new Date().toISOString().slice(0, 10));
-                              }}
-                            >
-                              <UsersRound size={15} /> Assign Territory
-                            </Button>
-                          ) : null}
-                          <Button variant="secondary" onClick={() => setHistoryEmployee(employee)}>
-                            <Activity size={15} /> View Assignments
-                          </Button>
                           {canEdit ? (
-                            <Button variant="secondary" onClick={() => setResetEmployee(employee)}>
-                              <KeyRound size={15} /> Reset Password
+                            <Button size="sm" variant="secondary" onClick={() => setResetEmployee(employee)}>
+                              <KeyRound size={13} /> Reset PW
                             </Button>
                           ) : null}
                           {canDeactivate ? (
-                            <Button variant="secondary" onClick={() => toggleEmployeeStatus.mutate(employee)}>
-                              <Power size={15} /> {employee.is_active ? "Deactivate" : "Activate"}
+                            <Button size="sm" variant="secondary" onClick={() => toggleEmployeeStatus.mutate(employee)}>
+                              <Power size={13} /> {employee.is_active ? "Deactivate" : "Activate"}
                             </Button>
                           ) : null}
                           {canEdit ? (
-                            <Button variant="danger" onClick={() => setDeleteEmployee(employee)}>
-                              <Trash2 size={15} /> Delete
+                            <Button size="sm" variant="danger" onClick={() => setDeleteEmployee(employee)}>
+                              <Trash2 size={13} />
                             </Button>
                           ) : null}
                         </div>
@@ -1622,7 +1618,7 @@ export function WorkforceUsersWorkspace({
                 })}
                 {!employeeItems.length ? (
                   <tr>
-                    <td colSpan={14} className="p-12 text-center">
+                    <td colSpan={7} className="p-8 text-center">
                       <div className="mx-auto max-w-md">
                         <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-700">
                           <UsersRound size={22} />
@@ -1649,6 +1645,7 @@ export function WorkforceUsersWorkspace({
         designations={designationOptions}
         managers={managerOptions.filter((manager) => manager.id !== editingEmployee?.id)}
         territories={territoryOptions}
+        zones={zoneOptions}
         canAssignManager={canAssignManager}
         canAssignTerritory={canAssignTerritory}
         onClose={() => {

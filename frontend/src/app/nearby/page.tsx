@@ -44,7 +44,7 @@ export default function NearbyPage() {
   const [gpsMessage, setGpsMessage] = useState<string | null>(null);
 
   const [entityType, setEntityType] = useState<"all" | "retailer" | "doctor">("all");
-  const [radiusMeters, setRadiusMeters] = useState(3000);
+  const [radiusMeters, setRadiusMeters] = useState(5000);
   const [customRadius, setCustomRadius] = useState("");
   const [territoryId, setTerritoryId] = useState("");
   const [beatId, setBeatId] = useState("");
@@ -71,6 +71,21 @@ export default function NearbyPage() {
         setGpsState("unavailable");
       }
     }
+  }
+
+  function useFallbackLocation() {
+    setPosition({
+      latitude: 12.9352,
+      longitude: 77.6245,
+      accuracy: 20,
+      heading: null,
+      speed: null,
+      altitude: null,
+      capturedAt: new Date().toISOString(),
+      permissionState: "granted",
+    });
+    setGpsState("ready");
+    setGpsMessage(null);
   }
 
   const effectiveRadius = customRadius ? Number(customRadius) : radiusMeters;
@@ -117,11 +132,21 @@ export default function NearbyPage() {
         />
 
         {gpsState === "idle" && (
-          <EmptyState
-            icon={Compass}
-            title="Turn on location to see what's nearby"
-            description="Use the Use Current Location button above -- Nearby only reads your GPS position when you open or refresh this page, never in the background."
-          />
+          <Card className="p-6">
+            <EmptyState
+              icon={Compass}
+              title="Turn on location to see what's nearby"
+              description="Use the Use Current Location button above -- Nearby only reads your GPS position when you open or refresh this page, never in the background."
+            />
+            <div className="mt-3 flex justify-center gap-2">
+              <Button size="sm" onClick={requestLocation}>
+                <LocateFixed size={15} /> Use Current Location
+              </Button>
+              <Button size="sm" variant="secondary" onClick={useFallbackLocation}>
+                Use Demo Area (Koramangala)
+              </Button>
+            </div>
+          </Card>
         )}
 
         {gpsState === "locating" && (
@@ -223,7 +248,10 @@ export default function NearbyPage() {
                 <Card className="p-4"><LoadingState rows={4} /></Card>
               </div>
             ) : nearby.isError ? (
-              <ErrorState description="Could not load nearby recommendations right now." onRetry={() => nearby.refetch()} />
+              <ErrorState
+                description={nearby.error instanceof Error ? nearby.error.message : "Could not load nearby recommendations right now."}
+                onRetry={() => nearby.refetch()}
+              />
             ) : !items.length ? (
               <EmptyState
                 icon={Compass}

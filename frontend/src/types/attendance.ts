@@ -9,11 +9,14 @@ export type AttendanceRecord = {
   punch_in_at: string | null;
   punch_in_latitude: string | number | null;
   punch_in_longitude: string | number | null;
+  punch_in_device_imei?: string | null;
   punch_out_at: string | null;
   punch_out_latitude: string | number | null;
   punch_out_longitude: string | number | null;
+  punch_out_device_imei?: string | null;
   total_hours: string | number | null;
   is_late: boolean;
+  lock_overridden?: boolean;
   remarks: string | null;
   marked_by_user_id: string | null;
   user_name: string | null;

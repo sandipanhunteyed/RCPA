@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import utcnow
-from app.models.master import Retailer
+from app.models.master import Product, Retailer
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.product_price import ProductPrice
 from app.models.retailer_visit import RetailerVisit
@@ -113,6 +113,9 @@ async def promote_visit_to_order(db: AsyncSession, actor: User, visit: RetailerV
                 tax_percent=tax_percent, scheme=item.scheme,
             )
         )
+        prod_row = await db.get(Product, item.product_id)
+        if prod_row and prod_row.current_stock is not None and prod_row.current_stock > Decimal("0"):
+            prod_row.current_stock = max(Decimal("0.00"), prod_row.current_stock - item.retailer_order_qty)
     grand_total = (subtotal_amount or Decimal("0")) + (tax_amount or Decimal("0")) if (subtotal_amount is not None or tax_amount is not None) else None
     order.subtotal_amount = subtotal_amount
     order.tax_amount = tax_amount
@@ -134,6 +137,7 @@ async def list_orders(
     status: str | None,
     retailer_id: uuid.UUID | None,
     territory_id: uuid.UUID | None,
+    product_id: uuid.UUID | None = None,
     mr_user_id: uuid.UUID | None,
     date_from: date_type | None,
     date_to: date_type | None,
@@ -154,6 +158,8 @@ async def list_orders(
         conditions.append(Order.retailer_id == retailer_id)
     if territory_id:
         conditions.append(Order.territory_id == territory_id)
+    if product_id:
+        conditions.append(Order.id.in_(select(OrderItem.order_id).where(OrderItem.product_id == product_id)))
     if mr_user_id:
         conditions.append(Order.mr_user_id == mr_user_id)
     if date_from:
@@ -163,7 +169,18 @@ async def list_orders(
     if search:
         needle = f"%{search.strip()}%"
         matching_retailer_ids = select(Retailer.id).where(Retailer.company_id == actor.company_id, Retailer.name.ilike(needle))
-        conditions.append(or_(Order.order_reference.ilike(needle), Order.retailer_id.in_(matching_retailer_ids)))
+        matching_order_ids_by_product = (
+            select(OrderItem.order_id)
+            .join(Product, OrderItem.product_id == Product.id)
+            .where(Product.company_id == actor.company_id, Product.name.ilike(needle))
+        )
+        conditions.append(
+            or_(
+                Order.order_reference.ilike(needle),
+                Order.retailer_id.in_(matching_retailer_ids),
+                Order.id.in_(matching_order_ids_by_product),
+            )
+        )
 
     total = int((await db.scalar(select(func.count()).select_from(Order).where(*conditions))) or 0)
     rows = list((await db.scalars(select(Order).where(*conditions).order_by(Order.created_at.desc()).offset((page - 1) * size).limit(size))).all())

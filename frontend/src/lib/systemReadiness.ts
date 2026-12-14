@@ -103,8 +103,11 @@ export function useSystemReadiness() {
   const [dqProducts, dqRetailers, dqDoctors, dqPracticeLocations, dqEmployees] = dataQualityQueries;
 
   const locationSettings = useQuery({ queryKey: ["readiness-location-intelligence-settings"], queryFn: fetchLocationIntelligenceSettings });
+  const inventoryQ = useQuery({ queryKey: ["readiness-inventory"], queryFn: () => api<{ product_id: string; current_stock: string | number }[]>("/inventory") });
+  const lockSettingsQ = useQuery({ queryKey: ["readiness-lock-settings"], queryFn: () => api<{ office_start_time?: string; attendance_lock_time?: string }>("/attendance/lock-settings") });
 
   const productsWithoutPrice = (dqProducts.data ?? []).filter((p) => p.current_mrp === null && p.current_ptr === null && p.current_pts === null).length;
+  const productsWithStock = (inventoryQ.data ?? []).filter((p) => Number(p.current_stock ?? 0) > 0).length;
   const retailersWithoutTerritory = (dqRetailers.data ?? []).filter((r) => !r.territory_id).length;
   const retailersWithoutBeat = (dqRetailers.data ?? []).filter((r) => !r.beat_id).length;
   // Bug fix: this previously compared against the literal string "verified", which never
@@ -180,8 +183,8 @@ export function useSystemReadiness() {
       label: "Beats",
       status: (beats.data ?? 0) > 0 ? "ready" : "warning",
       detail: (beats.data ?? 0) > 0 ? `${beats.data} beats` : "No Beats configured",
-      configureHref: "/master-requests",
-      configureLabel: "Request New Beat",
+      configureHref: "/admin/masters?master=beats",
+      configureLabel: "Configure Beats",
       blocksVisitCreation: false,
     },
     {
@@ -376,8 +379,8 @@ export function useSystemReadiness() {
       label: "Practice Locations Without GPS Coordinates",
       status: practiceLocationsWithoutCoordinates === 0 ? "ready" : "warning",
       detail: practiceLocationsWithoutCoordinates === 0 ? "Every practice location has a GPS coordinate on file" : `${practiceLocationsWithoutCoordinates} practice location(s) have no latitude/longitude -- they will never appear in Nearby`,
-      configureHref: "/admin/masters?master=doctors",
-      configureLabel: "Fix Practice Locations",
+      configureHref: "/doctors",
+      configureLabel: "Manage Doctor Chambers",
       blocksVisitCreation: false,
     },
     {
@@ -385,8 +388,8 @@ export function useSystemReadiness() {
       label: "Practice Locations With Unverified GPS",
       status: practiceLocationsWithoutVerifiedGps === 0 ? "ready" : "warning",
       detail: practiceLocationsWithoutVerifiedGps === 0 ? "Every practice location's GPS is verified" : `${practiceLocationsWithoutVerifiedGps} practice location(s) have unverified GPS -- hidden from Medical Representatives by default`,
-      configureHref: "/admin/masters?master=doctors",
-      configureLabel: "Fix Practice Locations",
+      configureHref: "/doctors",
+      configureLabel: "Manage Doctor Chambers",
       blocksVisitCreation: false,
     },
     {
@@ -394,8 +397,28 @@ export function useSystemReadiness() {
       label: "Practice Locations Without Schedules",
       status: practiceLocationsWithoutSchedules === 0 ? "ready" : "warning",
       detail: practiceLocationsWithoutSchedules === 0 ? "Every practice location has at least one schedule" : `${practiceLocationsWithoutSchedules} practice location(s) have no schedule -- Nearby will show "Schedule not configured" instead of availability for them`,
-      configureHref: "/admin/masters?master=doctors",
-      configureLabel: "Fix Practice Locations",
+      configureHref: "/doctors",
+      configureLabel: "Manage Doctor Chambers",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "company_inventory",
+      label: "Company Inventory / Stock",
+      status: productsWithStock > 0 ? "ready" : "warning",
+      detail: productsWithStock > 0 ? `${productsWithStock} product(s) have live stock available` : "No product stock added yet -- orders & billing require live inventory",
+      configureHref: "/stock-statement",
+      configureLabel: "Manage Stock Inventory",
+      blocksVisitCreation: false,
+    },
+    {
+      key: "hrm_office_timings",
+      label: "HRM Office Timings & Lock",
+      status: lockSettingsQ.data?.office_start_time ? "ready" : "warning",
+      detail: lockSettingsQ.data?.office_start_time
+        ? `Office start ${lockSettingsQ.data.office_start_time}, Lock ${lockSettingsQ.data.attendance_lock_time ?? "10:30"} IST`
+        : "Configure office hours & attendance lock cutoff",
+      configureHref: "/hrm",
+      configureLabel: "Configure HRM Timings",
       blocksVisitCreation: false,
     },
   ];

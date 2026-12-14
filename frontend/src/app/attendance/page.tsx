@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { captureLocation, geoErrorMessage, GeoCaptureError, type GeoCaptureResult } from "@/lib/geo";
+import { api } from "@/lib/api";
 import { fetchMyAttendance, punchIn, punchOut } from "@/lib/attendanceApi";
 import type { AttendancePunchPayload } from "@/types/attendance";
 
@@ -42,6 +43,16 @@ export default function AttendancePage() {
   const [capturing, setCapturing] = useState<"in" | "out" | null>(null);
 
   const history = useQuery({ queryKey: ["my-attendance"], queryFn: () => fetchMyAttendance({ size: 31 }) });
+  const lockInfo = useQuery({
+    queryKey: ["attendance-lock"],
+    queryFn: () =>
+      api<{
+        attendance_lock_enabled: boolean;
+        attendance_lock_time: string;
+        current_local_time: string;
+        is_currently_locked: boolean;
+      }>("/attendance/lock-settings"),
+  });
   const today = history.data?.items[0];
   const todayIso = new Date().toLocaleDateString("en-CA");
   const isToday = today?.attendance_date === todayIso;
@@ -113,13 +124,23 @@ export default function AttendancePage() {
             {isToday && today && <Badge tone={STATUS_TONE[today.status] ?? "slate"}>{today.status.replace("_", " ")}</Badge>}
           </div>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <Button type="button" disabled={hasPunchedInToday || capturing !== null} onClick={() => handlePunch("in")}>
+            <Button
+              type="button"
+              disabled={hasPunchedInToday || capturing !== null || (Boolean(lockInfo.data?.is_currently_locked) && !today?.lock_overridden)}
+              onClick={() => handlePunch("in")}
+            >
               <LogIn size={16} /> {capturing === "in" ? "Getting location..." : "Start Day"}
             </Button>
             <Button type="button" variant="secondary" disabled={!hasPunchedInToday || hasPunchedOutToday || capturing !== null} onClick={() => handlePunch("out")}>
               <LogOut size={16} /> {capturing === "out" ? "Getting location..." : "End Day"}
             </Button>
           </div>
+          {lockInfo.data?.attendance_lock_enabled && (
+            <p className="mt-3 text-xs text-slate-600">
+              Lock time: <strong>{lockInfo.data.attendance_lock_time} IST</strong> (Current: {lockInfo.data.current_local_time} IST)
+              {lockInfo.data.is_currently_locked && !hasPunchedInToday ? " — Locked! Contact admin to unlock." : ""}
+            </p>
+          )}
           {hasPunchedInToday && !hasPunchedOutToday && (
             <p className="mt-3 flex items-center justify-center gap-1.5 text-xs text-amber-700">
               <AlertTriangle size={13} /> Don&apos;t forget to end your day before you sign off.

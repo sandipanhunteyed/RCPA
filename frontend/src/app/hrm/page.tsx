@@ -34,7 +34,6 @@ type TabKey =
   | "payroll"
   | "holidays"
   | "device_imei"
-  | "reminders"
   | "hr_settings";
 
 type UserRow = {
@@ -121,7 +120,6 @@ const TABS: { key: TabKey; label: string }[] = [
   { key: "payroll", label: "Payroll Summary" },
   { key: "holidays", label: "Holidays" },
   { key: "device_imei", label: "Device IMEI" },
-  { key: "reminders", label: "Reminders" },
   { key: "hr_settings", label: "HR Settings" },
 ];
 
@@ -329,12 +327,6 @@ export default function HrmPage() {
     queryKey: ["hrm-device-locks"],
     queryFn: () => api<DeviceLockRow[]>("/users/device-locks"),
     enabled: activeTab === "device_imei",
-  });
-
-  const remindersQ = useQuery({
-    queryKey: ["hrm-reminders-list"],
-    queryFn: () => api<Page<ReminderRow>>(pageUrl("/reminders", { size: 50 })),
-    enabled: activeTab === "reminders",
   });
 
   const taExpensesQ = useQuery({
@@ -1528,51 +1520,6 @@ export default function HrmPage() {
         </Card>
       )}
 
-      {/* TAB: REMINDERS */}
-      {activeTab === "reminders" && (
-        <Card className="p-5">
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <BellRing className="h-5 w-5 text-blue-600" />
-              <h2 className="text-base font-semibold text-slate-900">HR &amp; Staff Reminders</h2>
-            </div>
-            <Link href="/reminders">
-              <Button size="sm">Open Full Reminders Manager</Button>
-            </Link>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Title</th>
-                  <th className="px-3 py-2">Scheduled</th>
-                  <th className="px-3 py-2">Priority</th>
-                  <th className="px-3 py-2">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {(remindersQ.data?.items ?? []).map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="px-3 py-2.5 font-medium text-slate-900">{r.title}</td>
-                    <td className="px-3 py-2.5 font-mono text-slate-600">{r.remind_at || r.due_at || "—"}</td>
-                    <td className="px-3 py-2.5 capitalize text-slate-700">{r.priority || "normal"}</td>
-                    <td className="px-3 py-2.5 capitalize text-slate-700">
-                      {r.is_completed ? "Completed" : r.status || "Pending"}
-                    </td>
-                  </tr>
-                ))}
-                {(remindersQ.data?.items ?? []).length === 0 && (
-                  <tr>
-                    <td colSpan={4} className="px-4 py-6 text-center text-slate-500">
-                      No reminders found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
       {/* TAB: HR SETTINGS */}
       {activeTab === "hr_settings" && (
         <Card className="p-5 space-y-4">

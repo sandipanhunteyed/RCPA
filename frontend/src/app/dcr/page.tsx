@@ -56,8 +56,8 @@ export default function DcrPage() {
             <h1 className="text-2xl font-black tracking-tight text-brand-900">Daily Call Report (DCR)</h1>
             <p className="text-sm text-slate-500">Consolidated daily summary of Attendance, STP, Doctor Calls, Retailer Visits, and TA/Expenses.</p>
           </div>
-          <div className="flex items-center gap-2">
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="rounded border bg-white px-3 py-1.5 text-sm" />
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-auto shrink-0 rounded border bg-white px-3 py-1.5 text-sm" />
             <Link href="/attendance"><Button variant="secondary" size="sm">Attendance</Button></Link>
             <Link href="/ta-expenses"><Button size="sm">+ Submit TA</Button></Link>
           </div>

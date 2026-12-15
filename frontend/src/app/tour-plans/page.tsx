@@ -173,8 +173,8 @@ export default function TourPlansPage() {
             <h1 className="text-2xl font-black tracking-tight text-brand-900">Tour Plans (MTP &amp; STP)</h1>
             <p className="text-sm text-slate-500">Monthly Tour Plans (MTP) for manager approval and Daily Tour Plans (STP) for field execution.</p>
           </div>
-          <div className="flex items-center gap-2">
-            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="rounded border bg-white px-3 py-1.5 text-sm" />
+          <div className="flex flex-wrap items-center gap-2">
+            <input type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="w-auto shrink-0 rounded border bg-white px-3 py-1.5 text-sm" />
             <Button onClick={() => createPlan.mutate()} disabled={createPlan.isPending}>
               <Plus size={15} /> Create / Open My MTP
             </Button>

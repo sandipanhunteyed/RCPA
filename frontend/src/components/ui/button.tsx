@@ -9,7 +9,7 @@ export function Button({ className, variant = "primary", size = "md", ...props }
   return (
     <button
       className={clsx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-all duration-100 ease-out focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus:ring-offset-slate-900",
+        "inline-flex shrink-0 whitespace-nowrap items-center justify-center gap-2 rounded-lg font-medium transition-all duration-100 ease-out focus:outline-none focus:ring-2 focus:ring-brand-600 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-40 dark:focus:ring-offset-slate-900",
         size === "sm" && "h-8 px-3 text-sm",
         size === "md" && "h-10 px-4 text-[15px]",
         size === "lg" && "h-12 px-6 text-base",

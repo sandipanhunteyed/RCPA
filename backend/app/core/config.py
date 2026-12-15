@@ -20,6 +20,17 @@ class Settings(BaseSettings):
     reminder_scheduler_batch_size: int = 25
     feature_workforce_hierarchy: bool = False
 
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: str) -> str:
+        if isinstance(value, str):
+            v = value.strip()
+            if v.startswith("postgres://"):
+                return "postgresql+asyncpg://" + v[len("postgres://"):]
+            if v.startswith("postgresql://"):
+                return "postgresql+asyncpg://" + v[len("postgresql://"):]
+        return value
+
     @field_validator("backend_cors_origins", mode="before")
     @classmethod
     def split_origins(cls, value: str | list[AnyHttpUrl]) -> list[str]:

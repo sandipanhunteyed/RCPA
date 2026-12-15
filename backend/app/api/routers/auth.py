@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user, db_session, require_permissions
 from app.core.config import settings
-from app.core.security import create_token, decode_token_payload, hash_token, utcnow, verify_password
+from pydantic import BaseModel, Field
+from app.core.security import create_token, decode_token_payload, hash_password, hash_token, utcnow, verify_password
 from app.models.user import RefreshSession, User
 from app.schemas.auth import LoginRequest, LogoutRequest, MeResponse, RefreshRequest, RefreshSessionRead, TokenResponse
 from app.services.audit_service import audit
@@ -196,3 +197,23 @@ async def revoke_session(
 @router.get("/me", response_model=MeResponse)
 async def me(user: User = Depends(current_user)) -> MeResponse:
     return MeResponse(id=user.id, company_id=user.company_id, name=user.name, email=user.email, role=user.role.code, permissions=[p.code for p in user.role.permissions])
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1)
+    new_password: str = Field(min_length=6, max_length=128)
+
+
+@router.post("/change-password")
+async def change_password(
+    data: ChangePasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    if not verify_password(data.current_password, user.hashed_password):
+        raise HTTPException(400, "Current password is incorrect")
+    user.hashed_password = hash_password(data.new_password)
+    await audit(db, user.company_id, user.id, "users", user.id, "change_password", request=request, description="User changed own password")
+    await db.commit()
+    return {"ok": True}

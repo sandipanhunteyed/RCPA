@@ -97,6 +97,10 @@ class TenantOnboardResponse(BaseModel):
     admin_email: str
 
 
+class TenantAdminPasswordReset(BaseModel):
+    password: str = Field(min_length=6, max_length=128)
+
+
 def _read_company(item: Company) -> dict:
     return CompanyRead.model_validate(item).model_dump(mode="json")
 
@@ -404,6 +408,32 @@ async def create_company(data: CompanyCreate, db: AsyncSession = Depends(db_sess
     await db.commit()
     await db.refresh(item)
     return item
+
+
+@router.post("/{item_id}/reset-admin-password")
+async def reset_tenant_admin_password(
+    item_id: uuid.UUID,
+    data: TenantAdminPasswordReset,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, str]:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    company = await repo.get(db, item_id)
+    if not company or not company.is_tenant:
+        raise HTTPException(404, "Tenant company not found")
+    admin_user = await db.scalar(
+        select(User)
+        .join(Role, Role.id == User.role_id)
+        .where(User.company_id == item_id, User.is_deleted.is_(False), Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value]))
+        .order_by(User.created_at.asc())
+        .limit(1)
+    )
+    if not admin_user:
+        raise HTTPException(404, "No admin user found for this tenant company")
+    admin_user.hashed_password = hash_password(data.password)
+    await audit(db, item_id, user.id, "users", admin_user.id, "tenant_admin_password_reset", after={"admin_email": admin_user.email})
+    await db.commit()
+    return {"ok": "true", "admin_email": admin_user.email}
 
 
 @router.get("/{item_id}", response_model=CompanyRead)

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Plus, Upload, X } from "lucide-react";
+import Link from "next/link";
+import { Building2, KeyRound, Plus, Upload, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,22 @@ export default function CompanyPage() {
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPhone, setNewAdminPhone] = useState("");
   const [newAdminPassword, setNewAdminPassword] = useState("");
+  const [resetTenantId, setResetTenantId] = useState<string | null>(null);
+  const [resetPasswordVal, setResetPasswordVal] = useState("");
+
+  const resetTenantPassword = useMutation({
+    mutationFn: ({ id, password }: { id: string; password: string }) =>
+      api<{ ok: string; admin_email: string }>(`/companies/${id}/reset-admin-password`, {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      }),
+    onSuccess: (res) => {
+      setResetTenantId(null);
+      setResetPasswordVal("");
+      toast({ title: "Admin password reset", description: `Updated password for ${res.admin_email}`, tone: "success" });
+    },
+    onError: (err) => toast({ title: "Reset failed", description: err instanceof Error ? err.message : "Error", tone: "error" }),
+  });
 
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -286,7 +303,10 @@ export default function CompanyPage() {
                 </label>
               </div>
 
-              <div className="flex justify-end">
+              <div className="flex flex-wrap justify-between gap-2">
+                <Link href="/profile">
+                  <Button type="button" variant="secondary"><KeyRound size={15} /> Change My Password</Button>
+                </Link>
                 <Button type="button" disabled={!dirty || !name.trim() || save.isPending} onClick={() => save.mutate()}>
                   {save.isPending ? "Saving..." : "Save Changes"}
                 </Button>
@@ -342,7 +362,8 @@ export default function CompanyPage() {
                     <th className="py-2 pr-3">Code</th>
                     <th className="py-2 pr-3">Email</th>
                     <th className="py-2 pr-3">Phone</th>
-                    <th className="py-2">Status</th>
+                    <th className="py-2 pr-3">Status</th>
+                    <th className="py-2 text-right">Admin Password</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -352,7 +373,34 @@ export default function CompanyPage() {
                       <td className="py-2.5 pr-3">{t.code ?? "-"}</td>
                       <td className="py-2.5 pr-3">{t.email ?? "-"}</td>
                       <td className="py-2.5 pr-3">{t.phone ?? "-"}</td>
-                      <td className="py-2.5"><Badge tone={t.is_active ? "green" : "slate"}>{t.is_active ? "Active" : "Inactive"}</Badge></td>
+                      <td className="py-2.5 pr-3"><Badge tone={t.is_active ? "green" : "slate"}>{t.is_active ? "Active" : "Inactive"}</Badge></td>
+                      <td className="py-2.5 text-right">
+                        {resetTenantId === t.id ? (
+                          <div className="flex justify-end gap-1.5">
+                            <input
+                              type="password"
+                              value={resetPasswordVal}
+                              onChange={(e) => setResetPasswordVal(e.target.value)}
+                              placeholder="New password"
+                              className="w-36 rounded border px-2 py-1 text-xs"
+                            />
+                            <Button
+                              size="sm"
+                              disabled={resetPasswordVal.length < 6 || resetTenantPassword.isPending}
+                              onClick={() => resetTenantPassword.mutate({ id: t.id, password: resetPasswordVal })}
+                            >
+                              Save
+                            </Button>
+                            <Button size="sm" variant="secondary" onClick={() => { setResetTenantId(null); setResetPasswordVal(""); }}>
+                              Cancel
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button size="sm" variant="secondary" onClick={() => setResetTenantId(t.id)}>
+                            <KeyRound size={13} /> Reset Password
+                          </Button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, BadgeCheck, Mail, MapPinned, Phone, ShieldCheck, Store, UserRound, Users } from "lucide-react";
+import { useMemo, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { AlertTriangle, BadgeCheck, KeyRound, Mail, MapPinned, Phone, ShieldCheck, Store, UserRound, Users } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
 import { me } from "@/lib/auth";
 import { fetchRetailerVisits } from "@/lib/retailerVisitApi";
@@ -27,6 +29,24 @@ function SectionCard({ title, icon: Icon, children }: { title: string; icon: Rea
 
 export default function ProfilePage() {
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const changePassword = useMutation({
+    mutationFn: () =>
+      api("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+      }),
+    onSuccess: () => {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      toast({ title: "Password updated", description: "Your account password has been changed.", tone: "success" });
+    },
+    onError: (err) => toast({ title: "Could not change password", description: err instanceof Error ? err.message : "Error", tone: "error" }),
+  });
 
   const fullUser = useQuery({
     queryKey: ["user-full", authUser.data?.id],
@@ -218,6 +238,32 @@ export default function ProfilePage() {
               ))}
             </div>
           )}
+        </SectionCard>
+
+        <SectionCard title="Account Security & Password" icon={KeyRound}>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <label className="text-sm">
+              <span className="text-xs text-slate-500">Current Password</span>
+              <input type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} className="mt-1" />
+            </label>
+            <label className="text-sm">
+              <span className="text-xs text-slate-500">New Password (min 6 chars)</span>
+              <input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} className="mt-1" />
+            </label>
+            <label className="text-sm">
+              <span className="text-xs text-slate-500">Confirm New Password</span>
+              <input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} className="mt-1" />
+            </label>
+          </div>
+          <div className="mt-3 flex justify-end">
+            <Button
+              type="button"
+              disabled={!currentPassword || newPassword.length < 6 || newPassword !== confirmPassword || changePassword.isPending}
+              onClick={() => changePassword.mutate()}
+            >
+              {changePassword.isPending ? "Updating..." : "Change Password"}
+            </Button>
+          </div>
         </SectionCard>
       </div>
     </AppShell>

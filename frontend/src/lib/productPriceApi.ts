@@ -1,6 +1,6 @@
 import { api, pageUrl } from "@/lib/api";
 import type { Page } from "@/types/master";
-import type { ProductPrice, ProductPriceCreatePayload } from "@/types/productPrice";
+import type { ProductPrice, ProductPriceCreatePayload, ProductPriceUpdatePayload } from "@/types/productPrice";
 
 const BASE = "/product-prices";
 
@@ -14,6 +14,10 @@ export function fetchCurrentProductPrice(productId: string) {
 
 export function createProductPrice(payload: ProductPriceCreatePayload) {
   return api<ProductPrice>(BASE, { method: "POST", body: JSON.stringify(payload) });
+}
+
+export function updateProductPrice(id: string, payload: ProductPriceUpdatePayload) {
+  return api<ProductPrice>(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify(payload) });
 }
 
 export function deactivateProductPrice(id: string) {

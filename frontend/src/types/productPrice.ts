@@ -32,3 +32,15 @@ export type ProductPriceCreatePayload = {
   effective_from: string;
   is_active?: boolean;
 };
+
+export type ProductPriceUpdatePayload = {
+  price_list_name?: string | null;
+  mrp?: number | null;
+  ptr?: number | null;
+  pts?: number | null;
+  distributor_price?: number | null;
+  retailer_price?: number | null;
+  tax_percent?: number | null;
+  effective_from?: string;
+  is_active?: boolean;
+};

@@ -10,8 +10,14 @@ from app.api.deps import current_user, db_session, require_permissions
 from app.models.product_price import ProductPrice
 from app.models.user import User
 from app.schemas.common import Page
-from app.schemas.product_price import ProductPriceCreate, ProductPriceRead
-from app.services.product_price_service import deactivate_product_price, get_active_price, list_product_prices, set_product_price
+from app.schemas.product_price import ProductPriceCreate, ProductPriceRead, ProductPriceUpdate
+from app.services.product_price_service import (
+    deactivate_product_price,
+    get_active_price,
+    list_product_prices,
+    set_product_price,
+    update_product_price,
+)
 
 router = APIRouter(tags=["product-prices"])
 
@@ -61,6 +67,17 @@ async def create_product_price_route(
     data: ProductPriceCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(require_permissions("product_prices.manage"))
 ) -> ProductPrice:
     return await set_product_price(db, user, data, request=request)
+
+
+@router.patch("/product-prices/{price_id}", response_model=ProductPriceRead)
+async def update_product_price_route(
+    price_id: uuid.UUID,
+    data: ProductPriceUpdate,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("product_prices.manage")),
+) -> ProductPrice:
+    return await update_product_price(db, user, price_id, data, request=request)
 
 
 @router.post("/product-prices/{price_id}/deactivate", response_model=ProductPriceRead)

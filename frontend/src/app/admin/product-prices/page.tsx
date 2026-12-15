@@ -3,7 +3,7 @@
 import { Suspense, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,8 +11,8 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PageHelp } from "@/components/shared/PageHelp";
 import { useProducts } from "@/lib/visitMasterOptions";
-import { createProductPrice, deactivateProductPrice, fetchProductPrices } from "@/lib/productPriceApi";
-import type { ProductPriceCreatePayload } from "@/types/productPrice";
+import { createProductPrice, deactivateProductPrice, fetchProductPrices, updateProductPrice } from "@/lib/productPriceApi";
+import type { ProductPrice, ProductPriceCreatePayload, ProductPriceUpdatePayload } from "@/types/productPrice";
 
 function money(value: string | null) {
   if (value === null || value === undefined || value === "") return "-";
@@ -32,6 +32,7 @@ function ProductPricesPageContent() {
   const searchParams = useSearchParams();
   const products = useProducts();
   const [productId, setProductId] = useState(() => searchParams.get("product") ?? "");
+  const [editingPriceId, setEditingPriceId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
 
   const prices = useQuery({
@@ -54,6 +55,17 @@ function ProductPricesPageContent() {
     onError: (error) => toast({ title: "Could not save price", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
+  const update = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: ProductPriceUpdatePayload }) => updateProductPrice(id, payload),
+    onSuccess: () => {
+      invalidate();
+      setEditingPriceId(null);
+      setForm(EMPTY_FORM);
+      toast({ title: "Price updated", description: "Product price details have been updated.", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not update price", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
+  });
+
   const deactivate = useMutation({
     mutationFn: (id: string) => deactivateProductPrice(id),
     onSuccess: () => {
@@ -63,8 +75,43 @@ function ProductPricesPageContent() {
     onError: (error) => toast({ title: "Could not deactivate price", description: error instanceof Error ? error.message : "Please try again.", tone: "error" }),
   });
 
+  function startEdit(price: ProductPrice) {
+    setEditingPriceId(price.id);
+    setForm({
+      price_list_name: price.price_list_name ?? "Standard",
+      mrp: price.mrp ?? "",
+      ptr: price.ptr ?? "",
+      pts: price.pts ?? "",
+      distributor_price: price.distributor_price ?? "",
+      retailer_price: price.retailer_price ?? "",
+      tax_percent: price.tax_percent ?? "",
+      effective_from: price.effective_from,
+    });
+  }
+
+  function cancelEdit() {
+    setEditingPriceId(null);
+    setForm(EMPTY_FORM);
+  }
+
   function submit() {
     if (!productId) return;
+    if (editingPriceId) {
+      update.mutate({
+        id: editingPriceId,
+        payload: {
+          price_list_name: form.price_list_name || null,
+          mrp: form.mrp ? Number(form.mrp) : null,
+          ptr: form.ptr ? Number(form.ptr) : null,
+          pts: form.pts ? Number(form.pts) : null,
+          distributor_price: form.distributor_price ? Number(form.distributor_price) : null,
+          retailer_price: form.retailer_price ? Number(form.retailer_price) : null,
+          tax_percent: form.tax_percent ? Number(form.tax_percent) : null,
+          effective_from: form.effective_from,
+        },
+      });
+      return;
+    }
     const payload: ProductPriceCreatePayload = {
       product_id: productId,
       price_list_name: form.price_list_name || null,
@@ -103,7 +150,14 @@ function ProductPricesPageContent() {
           <div className="grid gap-4 md:grid-cols-3">
             <label className="block text-sm md:col-span-3">
               <span className="text-xs text-slate-500">Product</span>
-              <select value={productId} onChange={(event) => setProductId(event.target.value)}>
+              <select
+                value={productId}
+                onChange={(event) => {
+                  setProductId(event.target.value);
+                  setEditingPriceId(null);
+                  setForm(EMPTY_FORM);
+                }}
+              >
                 <option value="">Select a product...</option>
                 {productList.map((product) => (
                   <option key={product.id} value={product.id}>{product.name}</option>
@@ -146,10 +200,22 @@ function ProductPricesPageContent() {
                 <span className="text-xs text-slate-500">Effective From</span>
                 <input type="date" value={form.effective_from} onChange={(event) => setForm((prev) => ({ ...prev, effective_from: event.target.value }))} />
               </label>
-              <div className="flex items-end md:col-span-4">
-                <Button type="button" disabled={create.isPending} onClick={submit}>
-                  <Plus size={15} /> {create.isPending ? "Saving..." : `Set Price for ${selectedProduct?.name ?? "Product"}`}
+              <div className="flex flex-wrap items-end gap-2 md:col-span-4">
+                <Button type="button" disabled={create.isPending || update.isPending} onClick={submit}>
+                  {editingPriceId ? <Pencil size={15} /> : <Plus size={15} />}{" "}
+                  {editingPriceId
+                    ? update.isPending
+                      ? "Updating..."
+                      : `Update Price for ${selectedProduct?.name ?? "Product"}`
+                    : create.isPending
+                      ? "Saving..."
+                      : `Set Price for ${selectedProduct?.name ?? "Product"}`}
                 </Button>
+                {editingPriceId && (
+                  <Button type="button" variant="secondary" onClick={cancelEdit}>
+                    <X size={15} /> Cancel Edit
+                  </Button>
+                )}
               </div>
             </div>
           )}
@@ -195,17 +261,22 @@ function ProductPricesPageContent() {
                         </div>
                       </td>
                       <td className="p-4 text-right">
-                        {price.is_active && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            className="text-rose-600 hover:bg-rose-50"
-                            disabled={deactivate.isPending}
-                            onClick={() => deactivate.mutate(price.id)}
-                          >
-                            Deactivate
+                        <div className="flex justify-end gap-1.5">
+                          <Button type="button" variant="ghost" onClick={() => startEdit(price)}>
+                            <Pencil size={14} /> Edit
                           </Button>
-                        )}
+                          {price.is_active && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="text-rose-600 hover:bg-rose-50"
+                              disabled={deactivate.isPending}
+                              onClick={() => deactivate.mutate(price.id)}
+                            >
+                              Deactivate
+                            </Button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

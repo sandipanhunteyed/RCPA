@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.master import Product
 from app.models.product_price import ProductPrice
 from app.models.user import User
-from app.schemas.product_price import ProductPriceCreate
+from app.schemas.product_price import ProductPriceCreate, ProductPriceUpdate
 from app.services.audit_service import audit
 
 
@@ -88,6 +88,36 @@ async def set_product_price(db: AsyncSession, actor: User, data: ProductPriceCre
     await audit(
         db, actor.company_id, actor.id, "product_price", row.id, "product_price.created",
         after={"product_id": str(data.product_id), "mrp": str(data.mrp) if data.mrp is not None else None, "ptr": str(data.ptr) if data.ptr is not None else None, "effective_from": str(data.effective_from)},
+        request=request,
+    )
+    await db.commit()
+    await db.refresh(row)
+    return row
+
+
+async def update_product_price(
+    db: AsyncSession, actor: User, price_id: uuid.UUID, data: ProductPriceUpdate, request: Request | None = None
+) -> ProductPrice:
+    row = await db.scalar(select(ProductPrice).where(ProductPrice.id == price_id, ProductPrice.company_id == actor.company_id))
+    if not row:
+        raise HTTPException(404, "Product price not found")
+    updates = data.model_dump(exclude_unset=True)
+    for key, value in updates.items():
+        setattr(row, key, value)
+    row.updated_by = actor.id
+    await audit(
+        db,
+        actor.company_id,
+        actor.id,
+        "product_price",
+        row.id,
+        "product_price.updated",
+        after={
+            "mrp": str(row.mrp) if row.mrp is not None else None,
+            "ptr": str(row.ptr) if row.ptr is not None else None,
+            "pts": str(row.pts) if row.pts is not None else None,
+            "effective_from": str(row.effective_from),
+        },
         request=request,
     )
     await db.commit()

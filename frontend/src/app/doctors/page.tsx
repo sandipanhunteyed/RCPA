@@ -62,8 +62,13 @@ export default function DoctorCorePage() {
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<"doctors" | "geotags" | "calls">("doctors");
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorRow | null>(null);
-  const [actionMode, setActionMode] = useState<"call" | "camp" | "brf" | "geotag" | "chambers" | null>(null);
+  const [actionMode, setActionMode] = useState<"call" | "camp" | "brf" | "geotag" | "chambers" | "edit" | null>(null);
   const [selectedChamberId, setSelectedChamberId] = useState<string | null>(null);
+  const [editingChamberId, setEditingChamberId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editCity, setEditCity] = useState("");
+  const [editActive, setEditActive] = useState(true);
   const [chamberType, setChamberType] = useState("personal_chamber");
   const [chamberCity, setChamberCity] = useState("");
   const [chamberPrimary, setChamberPrimary] = useState(false);
@@ -295,6 +300,54 @@ export default function DoctorCorePage() {
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
+  const updateDoctor = useMutation({
+    mutationFn: () =>
+      api(`/doctors/${selectedDoctor!.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editName.trim(),
+          phone: editPhone.trim() || null,
+          city: editCity.trim() || null,
+          is_active: editActive,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["doctors-all"] });
+      setActionMode(null);
+      toast({ title: "Doctor updated", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const updateChamber = useMutation({
+    mutationFn: () =>
+      api(`/doctor-practice-locations/${editingChamberId!}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          clinic_name: clinicName || null,
+          location_type: chamberType,
+          address: address || null,
+          city: chamberCity || null,
+          latitude: lat ? Number(lat) : null,
+          longitude: lng ? Number(lng) : null,
+          is_primary: chamberPrimary,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["doctor-chambers", selectedDoctor?.id] });
+      qc.invalidateQueries({ queryKey: ["doctor-geotags-queue"] });
+      setEditingChamberId(null);
+      setClinicName("");
+      setAddress("");
+      setChamberCity("");
+      setLat("");
+      setLng("");
+      setChamberPrimary(false);
+      toast({ title: "Chamber updated", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
   async function resolveAddressFromCoords(latitude: number, longitude: number) {
     try {
       const res = await api<{ address?: string | null; city?: string | null }>(
@@ -354,9 +407,29 @@ export default function DoctorCorePage() {
                 {actionMode === "brf" && `Submit BRF — ${selectedDoctor.name}`}
                 {actionMode === "geotag" && `Add Geotag Location — ${selectedDoctor.name}`}
                 {actionMode === "chambers" && `Multiple Chambers & Schedules — ${selectedDoctor.name}`}
+                {actionMode === "edit" && `Edit Doctor — ${selectedDoctor.name}`}
               </div>
-              <Button variant="secondary" onClick={() => { setActionMode(null); setSelectedChamberId(null); }}>Close</Button>
+              <Button variant="secondary" onClick={() => { setActionMode(null); setSelectedChamberId(null); setEditingChamberId(null); }}>Close</Button>
             </div>
+
+            {actionMode === "edit" && (
+              <div className="grid gap-3 sm:grid-cols-4">
+                <label className="text-sm">Doctor Name<input value={editName} onChange={(e) => setEditName(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">Phone<input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">City<input value={editCity} onChange={(e) => setEditCity(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">Status
+                  <select value={editActive ? "active" : "inactive"} onChange={(e) => setEditActive(e.target.value === "active")} className="mt-1 w-full rounded border px-2 py-1">
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                  </select>
+                </label>
+                <div className="sm:col-span-4">
+                  <Button onClick={() => updateDoctor.mutate()} disabled={!editName.trim() || updateDoctor.isPending}>
+                    {updateDoctor.isPending ? "Saving..." : "Save Doctor"}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {actionMode === "call" && (
               <div className="grid gap-3 sm:grid-cols-3">
@@ -467,13 +540,31 @@ export default function DoctorCorePage() {
                           <td className="px-2 py-2 font-mono">{ch.latitude != null ? `${ch.latitude}, ${ch.longitude}` : "—"}</td>
                           <td className="px-2 py-2 capitalize">{ch.location_verification_status || "unverified"}</td>
                           <td className="px-2 py-2">
-                            <Button
-                              size="sm"
-                              variant={selectedChamberId === ch.id ? "primary" : "secondary"}
-                              onClick={() => setSelectedChamberId(selectedChamberId === ch.id ? null : ch.id)}
-                            >
-                              {selectedChamberId === ch.id ? "Hide Timings" : "Timings"}
-                            </Button>
+                            <div className="flex flex-wrap gap-1.5">
+                              <Button
+                                size="sm"
+                                variant={selectedChamberId === ch.id ? "primary" : "secondary"}
+                                onClick={() => setSelectedChamberId(selectedChamberId === ch.id ? null : ch.id)}
+                              >
+                                {selectedChamberId === ch.id ? "Hide Timings" : "Timings"}
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="secondary"
+                                onClick={() => {
+                                  setEditingChamberId(ch.id);
+                                  setClinicName(ch.clinic_name ?? "");
+                                  setChamberType(ch.location_type || "personal_chamber");
+                                  setChamberCity(ch.city ?? "");
+                                  setAddress(ch.address ?? "");
+                                  setLat(ch.latitude != null ? String(ch.latitude) : "");
+                                  setLng(ch.longitude != null ? String(ch.longitude) : "");
+                                  setChamberPrimary(Boolean(ch.is_primary));
+                                }}
+                              >
+                                Edit
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -509,7 +600,9 @@ export default function DoctorCorePage() {
                 )}
 
                 <div className="border-t pt-3">
-                  <div className="mb-2 text-xs font-semibold uppercase text-slate-500">Add Another Chamber / Practice Location</div>
+                  <div className="mb-2 text-xs font-semibold uppercase text-slate-500">
+                    {editingChamberId ? "Edit Chamber / Practice Location" : "Add Another Chamber / Practice Location"}
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-3">
                     <label className="text-xs">Chamber / Clinic Name<input value={clinicName} onChange={(e) => setClinicName(e.target.value)} placeholder="e.g. City Clinic / Apollo Chamber" className="mt-1 w-full rounded border px-2 py-1.5 text-xs" /></label>
                     <label className="text-xs">Type
@@ -543,7 +636,30 @@ export default function DoctorCorePage() {
                     >
                       Fetch Address
                     </Button>
-                    <Button size="sm" onClick={() => addGeotag.mutate()} disabled={!clinicName || addGeotag.isPending}>+ Add Chamber</Button>
+                    {editingChamberId ? (
+                      <>
+                        <Button size="sm" onClick={() => updateChamber.mutate()} disabled={!clinicName || updateChamber.isPending}>
+                          {updateChamber.isPending ? "Saving..." : "Save Chamber"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setEditingChamberId(null);
+                            setClinicName("");
+                            setAddress("");
+                            setChamberCity("");
+                            setLat("");
+                            setLng("");
+                            setChamberPrimary(false);
+                          }}
+                        >
+                          Cancel Edit
+                        </Button>
+                      </>
+                    ) : (
+                      <Button size="sm" onClick={() => addGeotag.mutate()} disabled={!clinicName || addGeotag.isPending}>+ Add Chamber</Button>
+                    )}
                   </div>
                 </div>
               </div>
@@ -569,7 +685,7 @@ export default function DoctorCorePage() {
                     <th className="py-2 pr-3">Phone</th>
                     <th className="py-2 pr-3">City</th>
                     <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Actions (Call / Campaign / BRF / Geotag)</th>
+                    <th className="py-2">Actions (Call / Campaign / BRF / Chambers / Geotag / Edit)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -584,8 +700,21 @@ export default function DoctorCorePage() {
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("call"); }}>Call</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("camp"); }}>Campaign</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("brf"); }}>BRF</Button>
-                          <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setSelectedChamberId(null); setActionMode("chambers"); }}>Chambers</Button>
+                          <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setSelectedChamberId(null); setEditingChamberId(null); setActionMode("chambers"); }}>Chambers</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("geotag"); }}>+ Geotag</Button>
+                          <Button
+                            variant="secondary"
+                            onClick={() => {
+                              setSelectedDoctor(d);
+                              setEditName(d.name);
+                              setEditPhone(d.phone ?? "");
+                              setEditCity(d.city ?? "");
+                              setEditActive(d.is_active);
+                              setActionMode("edit");
+                            }}
+                          >
+                            Edit
+                          </Button>
                         </div>
                       </td>
                     </tr>

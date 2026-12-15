@@ -6,10 +6,14 @@ import { Button } from "@/components/ui/button";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
 import { DoctorPicker } from "@/components/retailer-visits/DoctorPicker";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
-import { PracticeLocationPicker } from "@/components/retailer-visits/PracticeLocationPicker";
+import { formatPracticeLocationLabel, PracticeLocationPicker } from "@/components/retailer-visits/PracticeLocationPicker";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
+import { api, pageUrl } from "@/lib/api";
+import { normalizeApiList } from "@/lib/apiListNormalizer";
 import { doctorReferenceRowApi } from "@/lib/retailerVisitApi";
 import { useDoctors } from "@/lib/visitMasterOptions";
+import { useQuery } from "@tanstack/react-query";
+import type { MasterRecord, Page } from "@/types/master";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
 import type { RetailerVisitDetail, RetailerVisitDoctorReference } from "@/types/retailerVisit";
 import type { VisitTemplateSection } from "@/types/visitTemplate";
@@ -63,6 +67,15 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
   const { create, update, remove } = useChildRowMutations<RetailerVisitDoctorReference>(visit.id, doctorReferenceRowApi);
   const fields = useMemo(() => effectiveFields(section).filter((field) => !IDENTITY_KEYS.includes(field.field_key)), [section]);
   const doctors = useDoctors();
+  const allLocations = useQuery({
+    queryKey: ["doctor-practice-locations-lookup"],
+    queryFn: async () => normalizeApiList<MasterRecord>(await api<Page<MasterRecord>>(pageUrl("/doctor-practice-locations", { size: 200 }))),
+  });
+  const locationLabel = (locationId: string | null) => {
+    if (!locationId) return null;
+    const found = (allLocations.data ?? []).find((l) => l.id === locationId);
+    return found ? formatPracticeLocationLabel(found) : "Practice location on file";
+  };
   const [newDoctorId, setNewDoctorId] = useState("");
   const [newLocationId, setNewLocationId] = useState("");
   const [justAddedId, setJustAddedId] = useState<string | null>(null);
@@ -87,7 +100,7 @@ export function DoctorReferenceSection({ visit, section, readOnly }: { visit: Re
           key={row.id}
           row={row}
           doctorName={doctorName(row.doctor_id)}
-          locationName={row.practice_location_id ? "Practice location on file" : null}
+          locationName={locationLabel(row.practice_location_id)}
           fields={fields}
           readOnly={readOnly}
           update={update}

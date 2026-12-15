@@ -1,3 +1,4 @@
+import { formatPracticeTimings } from "@/components/retailer-visits/PracticeLocationPicker";
 import { MASTER_REGISTRY, type MasterKey } from "@/lib/masterRegistry";
 import type { MasterRecord } from "@/types/master";
 
@@ -141,6 +142,7 @@ export const MASTER_TABLE_REGISTRY: Record<MasterKey, MasterColumn[]> = {
   practice_locations: [
     { key: "location", heading: "Practice Location", type: "identity", required: true, getValue: (row) => text(row.clinic_name, "Practice location"), getSecondary: (row) => text(row.location_type, shortId(row)) },
     { key: "doctor", heading: "Doctor", type: "text", getValue: (row, lookups) => lookupName(lookups, "doctors", row.doctor_id) },
+    { key: "timings", heading: "Clinic Timings", type: "text", getValue: (row) => formatPracticeTimings(row.schedules) || "-" },
     { key: "territory", heading: "Territory", type: "text", getValue: (row, lookups) => territoryLabel(row, lookups) },
     { key: "city", heading: "City", type: "text", getValue: (row) => text(row.city) },
     { key: "contact", heading: "Contact", type: "phone", getValue: (row) => text(row.contact_number) },

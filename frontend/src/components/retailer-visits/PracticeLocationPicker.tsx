@@ -10,6 +10,44 @@ import { EmptyStateNotice } from "@/components/shared/EmptyStateNotice";
 import { useMyMasterRequests } from "@/lib/masterRequestPending";
 import { useDoctorPracticeLocations } from "@/lib/visitMasterOptions";
 
+const DAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+export function formatPracticeTimings(schedules: unknown): string {
+  if (!Array.isArray(schedules) || schedules.length === 0) return "";
+  const groups = new Map<string, number[]>();
+  for (const raw of schedules) {
+    if (!raw || typeof raw !== "object") continue;
+    const s = raw as { day_of_week?: number; start_time?: string; end_time?: string; is_active?: boolean };
+    if (s.is_active === false) continue;
+    const st = String(s.start_time ?? "").slice(0, 5);
+    const et = String(s.end_time ?? "").slice(0, 5);
+    if (!st || !et) continue;
+    const slot = `${st}-${et}`;
+    const list = groups.get(slot) ?? [];
+    if (typeof s.day_of_week === "number") list.push(s.day_of_week);
+    groups.set(slot, list);
+  }
+  const parts: string[] = [];
+  for (const [slot, days] of groups.entries()) {
+    const uniq = Array.from(new Set(days)).sort((a, b) => a - b);
+    const dayStr =
+      uniq.length === 7
+        ? "Daily"
+        : uniq.length >= 2 && uniq[uniq.length - 1] - uniq[0] === uniq.length - 1
+          ? `${DAY_SHORT[uniq[0]] ?? ""}-${DAY_SHORT[uniq[uniq.length - 1]] ?? ""}`
+          : uniq.map((d) => DAY_SHORT[d] ?? "").filter(Boolean).join(",");
+    parts.push(dayStr ? `${dayStr} ${slot}` : slot);
+  }
+  return parts.join(", ");
+}
+
+export function formatPracticeLocationLabel(location: Record<string, unknown>): string {
+  const base = String(location.clinic_name ?? location.location_type ?? "Practice location");
+  const city = location.city ? ` — ${String(location.city)}` : "";
+  const timings = formatPracticeTimings(location.schedules);
+  return timings ? `${base}${city} (${timings})` : `${base}${city}`;
+}
+
 /** Doctor Reference and Prescription sections both let the user pick an existing practice
  * location for the chosen doctor, or request a new one -- shared so the logic lives once. */
 export function PracticeLocationPicker({ id, doctorId, value, onChange }: { id: string; doctorId: string; value: string; onChange: (locationId: string) => void }) {
@@ -28,7 +66,7 @@ export function PracticeLocationPicker({ id, doctorId, value, onChange }: { id: 
           <option value="">{doctorId ? "Optional" : "Select a doctor first"}</option>
           {locations.data?.map((location) => (
             <option key={location.id} value={location.id}>
-              {String(location.clinic_name ?? location.location_type ?? "Practice location")}
+              {formatPracticeLocationLabel(location)}
             </option>
           ))}
         </select>

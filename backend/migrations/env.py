@@ -51,7 +51,7 @@ def run_migrations_online_sync() -> None:
 
 if context.is_offline_mode():
     run_migrations_offline()
-elif "+pg8000" in settings.database_url:
+elif "+pg8000" in settings.database_url or "+psycopg" in settings.database_url:
     run_migrations_online_sync()
 else:
     import asyncio

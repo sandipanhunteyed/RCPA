@@ -26,9 +26,9 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             v = value.strip()
             if v.startswith("postgres://"):
-                return "postgresql+pg8000://" + v[len("postgres://"):]
+                return "postgresql+psycopg://" + v[len("postgres://"):]
             if v.startswith("postgresql://"):
-                return "postgresql+pg8000://" + v[len("postgresql://"):]
+                return "postgresql+psycopg://" + v[len("postgresql://"):]
         return value
 
     @field_validator("backend_cors_origins", mode="before")

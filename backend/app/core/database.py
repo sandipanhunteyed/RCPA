@@ -63,7 +63,7 @@ class AsyncLikeSession:
         return AsyncLikeTransaction(self._session.begin_nested())
 
 
-if "+pg8000" in settings.database_url:
+if "+pg8000" in settings.database_url or "+psycopg" in settings.database_url:
     engine = create_engine(settings.database_url, pool_pre_ping=True)
     SyncSessionLocal = sessionmaker(engine, expire_on_commit=False, class_=Session)
     AsyncSessionLocal = None

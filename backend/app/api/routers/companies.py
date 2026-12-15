@@ -380,7 +380,10 @@ async def onboard_tenant_company(data: TenantOnboardRequest, db: AsyncSession = 
     admin_role: Role | None = None
     for code, name, desc in role_specs:
         role = Role(company_id=company.id, name=name, code=code, description=desc, is_active=True)
-        role.permissions = [perms_by_code[p] for p in DEFAULT_PERMISSION_MAP.get(code, []) if p in perms_by_code]
+        if code == RoleCode.ADMIN.value:
+            role.permissions = list(perms_by_code.values())
+        else:
+            role.permissions = [perms_by_code[p] for p in DEFAULT_PERMISSION_MAP.get(code, []) if p in perms_by_code]
         db.add(role)
         if code == RoleCode.ADMIN.value:
             admin_role = role

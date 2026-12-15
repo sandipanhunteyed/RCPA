@@ -36,9 +36,11 @@ async def _serialize_role(db: AsyncSession, role: Role) -> dict:
 @router.get("", response_model=Page)
 async def list_roles(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
     assert_role(user, RoleCode.ADMIN, RoleCode.MANAGER)
-    stmt = select(Role).where(Role.company_id == user.company_id, Role.is_deleted.is_(False))
-    if not _is_super_admin(user):
-        stmt = stmt.where(Role.code != RoleCode.SUPER_ADMIN.value)
+    stmt = select(Role).where(
+        Role.company_id == user.company_id,
+        Role.is_deleted.is_(False),
+        Role.code != RoleCode.SUPER_ADMIN.value,
+    )
     if params.is_active is not None:
         stmt = stmt.where(Role.is_active.is_(params.is_active))
     if params.search:

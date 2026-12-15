@@ -396,6 +396,9 @@ export default function DoctorCorePage() {
             >
               <Download size={15} /> Export CSV
             </Button>
+            <Link href="/retailer-visits/new">
+              <Button variant="secondary">+ Retailer Visit</Button>
+            </Link>
             <Link href="/master-requests">
               <Button variant="secondary">+ Request New Doctor</Button>
             </Link>
@@ -701,7 +704,7 @@ export default function DoctorCorePage() {
                     <th className="py-2 pr-3">Phone</th>
                     <th className="py-2 pr-3">City</th>
                     <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Actions (Call / Campaign / BRF / Chambers / Geotag / Edit)</th>
+                    <th className="py-2">Actions (Call / Campaign / BRF / Chambers / Geotag / Visit / Edit)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -718,6 +721,9 @@ export default function DoctorCorePage() {
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("brf"); }}>BRF</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setSelectedChamberId(null); setEditingChamberId(null); setActionMode("chambers"); }}>Chambers</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("geotag"); }}>+ Geotag</Button>
+                          <Link href={`/retailer-visits/new?doctor_id=${d.id}`}>
+                            <Button variant="secondary">Retailer Visit</Button>
+                          </Link>
                           <Button
                             variant="secondary"
                             onClick={() => {

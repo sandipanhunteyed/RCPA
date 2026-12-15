@@ -12,7 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import utcnow
 from app.models.beat import Beat
-from app.models.doctor_practice import DoctorPracticeLocation
+from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule
 from app.models.master import Competitor, Doctor, Hospital, Product, Retailer, Territory
 from app.models.master_request import MasterRequest, MasterRequestComment, MasterRequestLink, MasterRequestStatus, MasterRequestType, MasterRequestValue
 from app.models.survey import SurveyEntry, SurveyEntryValue
@@ -1184,6 +1184,34 @@ async def reject_request(db: AsyncSession, *, actor: User, request_id: uuid.UUID
     return MasterRequestActionResult(request=_detail(row), message="Master request rejected")
 
 
+def _parse_hhmm(val: str | None):
+    if not val:
+        return None
+    try:
+        parts = str(val).strip().split(":")
+        from datetime import time as time_type
+        return time_type(int(parts[0]), int(parts[1]))
+    except Exception:
+        return None
+
+
+def _days_from_label(label: str | None) -> list[int]:
+    if not label:
+        return [0, 1, 2, 3, 4, 5]
+    s = label.lower()
+    if "daily" in s:
+        return [0, 1, 2, 3, 4, 5, 6]
+    if "mon - fri" in s:
+        return [0, 1, 2, 3, 4]
+    if "mon, wed, fri" in s:
+        return [0, 2, 4]
+    if "tue, thu, sat" in s:
+        return [1, 3, 5]
+    if "sat - sun" in s:
+        return [5, 6]
+    return [0, 1, 2, 3, 4, 5]
+
+
 async def _create_official_master(
     db: AsyncSession,
     *,
@@ -1192,13 +1220,37 @@ async def _create_official_master(
     values: dict[str, Any],
     requester_user_id: uuid.UUID | None = None,
 ) -> tuple[str, uuid.UUID, str]:
+    extra_clinic = {k: values.get(k) for k in ("clinic_name", "clinic_address", "clinic_days", "clinic_start_time", "clinic_end_time")}
     if master_type == MasterRequestType.DOCTOR:
-        validated = DoctorCreate(**values)
+        doc_values = {k: v for k, v in values.items() if k not in {"clinic_name", "clinic_address", "clinic_days", "clinic_start_time", "clinic_end_time"}}
+        validated = DoctorCreate(**doc_values)
         payload = validated.model_dump(exclude_none=True)
         if not payload.get("doctor_code"):
             payload["doctor_code"] = await next_doctor_code(db, company_id)
         payload["normalized_name"] = normalize_name(payload["name"])
         row = Doctor(company_id=company_id, **payload)
+        db.add(row)
+        await db.flush()
+        if any(extra_clinic.values()):
+            loc = DoctorPracticeLocation(
+                company_id=company_id,
+                doctor_id=row.id,
+                location_type="clinic",
+                hospital_id=payload.get("hospital_id"),
+                clinic_name=extra_clinic.get("clinic_name") or f"{row.name} Clinic",
+                address=extra_clinic.get("clinic_address"),
+                territory_id=payload.get("territory_id"),
+                location_verification_status="manually_verified",
+            )
+            db.add(loc)
+            await db.flush()
+            st = _parse_hhmm(extra_clinic.get("clinic_start_time"))
+            et = _parse_hhmm(extra_clinic.get("clinic_end_time"))
+            if st and et:
+                for dow in _days_from_label(extra_clinic.get("clinic_days")):
+                    db.add(DoctorPracticeSchedule(company_id=company_id, practice_location_id=loc.id, day_of_week=dow, start_time=st, end_time=et))
+                await db.flush()
+        return master_type.value, row.id, row.name
     elif master_type == MasterRequestType.RETAILER:
         validated = RetailerCreate(**values)
         payload = validated.model_dump(exclude_none=True)
@@ -1236,9 +1288,19 @@ async def _create_official_master(
         payload = validated.model_dump(exclude_none=True)
         row = Beat(company_id=company_id, **payload)
     elif master_type == MasterRequestType.PRACTICE_LOCATION:
-        validated = DoctorPracticeLocationCreate(**values)
+        loc_values = {k: v for k, v in values.items() if k not in {"clinic_days", "clinic_start_time", "clinic_end_time"}}
+        validated = DoctorPracticeLocationCreate(**loc_values)
         payload = validated.model_dump(exclude_none=True)
         row = DoctorPracticeLocation(company_id=company_id, **payload)
+        db.add(row)
+        await db.flush()
+        st = _parse_hhmm(extra_clinic.get("clinic_start_time"))
+        et = _parse_hhmm(extra_clinic.get("clinic_end_time"))
+        if st and et:
+            for dow in _days_from_label(extra_clinic.get("clinic_days")):
+                db.add(DoctorPracticeSchedule(company_id=company_id, practice_location_id=row.id, day_of_week=dow, start_time=st, end_time=et))
+            await db.flush()
+        return master_type.value, row.id, getattr(row, "clinic_name", None) or f"Practice location ({row.location_type})"
     else:
         raise HTTPException(422, "Unsupported master type")
     db.add(row)

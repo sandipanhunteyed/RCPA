@@ -13,12 +13,13 @@ type FieldConfig = {
   key: string;
   label: string;
   required?: boolean;
-  type?: "text" | "email" | "number" | "select" | "textarea";
-  options?: "territory" | "hospital" | "location_type";
+  type?: "text" | "email" | "number" | "time" | "select" | "textarea";
+  options?: "territory" | "hospital" | "location_type" | "clinic_days";
   visibleWhen?: (values: Record<string, string>) => boolean;
 };
 
 const LOCATION_TYPES = ["clinic", "hospital", "nursing_home", "diagnostic_centre", "personal_chamber", "retailer_chamber", "other"];
+const CLINIC_DAYS_OPTIONS = ["Mon - Sat", "Mon - Fri", "Daily (Mon - Sun)", "Mon, Wed, Fri", "Tue, Thu, Sat", "Sat - Sun"];
 
 const FIELD_CONFIGS: Partial<Record<MasterRequestType, FieldConfig[]>> = {
   doctor: [
@@ -27,6 +28,11 @@ const FIELD_CONFIGS: Partial<Record<MasterRequestType, FieldConfig[]>> = {
     { key: "registration_number", label: "Registration Number" },
     { key: "territory_id", label: "Territory", type: "select", options: "territory" },
     { key: "hospital_id", label: "Hospital / Clinic", type: "select", options: "hospital" },
+    { key: "clinic_name", label: "Clinic / Chamber Name" },
+    { key: "clinic_days", label: "Clinic Days", type: "select", options: "clinic_days" },
+    { key: "clinic_start_time", label: "Clinic Start Time", type: "time" },
+    { key: "clinic_end_time", label: "Clinic End Time", type: "time" },
+    { key: "clinic_address", label: "Clinic / Chamber Address", type: "textarea" },
   ],
   retailer: [
     { key: "name", label: "Retailer Name", required: true },
@@ -61,8 +67,11 @@ const FIELD_CONFIGS: Partial<Record<MasterRequestType, FieldConfig[]>> = {
     { key: "location_type", label: "Location Type", type: "select", options: "location_type", required: true },
     { key: "clinic_name", label: "Clinic / Location Name", required: true },
     { key: "hospital_id", label: "Hospital", type: "select", options: "hospital", visibleWhen: (values) => values.location_type === "hospital" },
-    { key: "address", label: "Address", type: "textarea" },
     { key: "city", label: "City" },
+    { key: "clinic_days", label: "Clinic Days", type: "select", options: "clinic_days" },
+    { key: "clinic_start_time", label: "Clinic Start Time", type: "time" },
+    { key: "clinic_end_time", label: "Clinic End Time", type: "time" },
+    { key: "address", label: "Address", type: "textarea" },
   ],
 };
 
@@ -191,7 +200,13 @@ export function MasterRequestCreateDialog({
                   {type.replaceAll("_", " ")}
                 </option>
               ))
-            : options?.map((option) => (
+            : field.options === "clinic_days"
+              ? CLINIC_DAYS_OPTIONS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))
+              : options?.map((option) => (
                 <option key={option.id} value={option.id}>
                   {option.name}
                 </option>

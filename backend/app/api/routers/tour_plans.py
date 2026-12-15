@@ -6,13 +6,20 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import assert_role, current_user, db_session
+from app.api.deps import assert_role, current_user, db_session, has_module_access
 from app.core.security import utcnow
 from app.models.tour_plan import MonthlyTourPlan, TourPlanDay
 from app.models.user import RoleCode, User
 from app.services.audit_service import audit
 
-router = APIRouter(prefix="/tour-plans", tags=["tour-plans"])
+
+async def _require_tour_plan_module(user: User = Depends(current_user)) -> User:
+    if not (has_module_access(user, "mtp") or has_module_access(user, "stp")):
+        raise HTTPException(403, "Tour Plans (MTP/STP) module is not enabled in your company subscription")
+    return user
+
+
+router = APIRouter(prefix="/tour-plans", tags=["tour-plans"], dependencies=[Depends(_require_tour_plan_module)])
 
 
 class TourPlanCreate(BaseModel):

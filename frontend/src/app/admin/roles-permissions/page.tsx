@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { api, pageUrl } from "@/lib/api";
+import { me } from "@/lib/auth";
 import type { Page } from "@/types/master";
 
 type RoleItem = {
@@ -71,6 +72,14 @@ const ALL_CODES = MODULES.flatMap((m) => ACTIONS.map((a) => `${m.key}.${a.key}`)
 
 export default function RolesPermissionsPage() {
   const qc = useQueryClient();
+  const authQ = useQuery({ queryKey: ["me"], queryFn: me });
+  const isSuperAdmin = authQ.data?.role === "super_admin";
+  const enabledModules = authQ.data?.enabled_modules;
+  const visibleModules =
+    isSuperAdmin || !enabledModules || enabledModules.length === 0
+      ? MODULES
+      : MODULES.filter((m) => enabledModules.includes(m.key));
+  const visibleCodes = visibleModules.flatMap((m) => ACTIONS.map((a) => `${m.key}.${a.key}`));
   const [selectedRoleId, setSelectedRoleId] = useState<string | null>(null);
   const [draftCodes, setDraftCodes] = useState<Set<string>>(new Set());
   const [showCreate, setShowCreate] = useState(false);
@@ -220,8 +229,8 @@ export default function RolesPermissionsPage() {
   }
 
   function toggleAll() {
-    const allChecked = ALL_CODES.every((c) => draftCodes.has(c));
-    setDraftCodes(allChecked ? new Set() : new Set(ALL_CODES));
+    const allChecked = visibleCodes.every((c) => draftCodes.has(c));
+    setDraftCodes(allChecked ? new Set() : new Set(visibleCodes));
   }
 
   return (
@@ -358,7 +367,7 @@ export default function RolesPermissionsPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {MODULES.map((m) => {
+                      {visibleModules.map((m) => {
                         const rowAll = ACTIONS.every((a) => draftCodes.has(`${m.key}.${a.key}`));
                         return (
                           <tr key={m.key} className="border-b border-slate-100 hover:bg-slate-50/70">

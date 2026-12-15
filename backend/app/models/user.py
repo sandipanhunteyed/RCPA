@@ -50,7 +50,11 @@ class Company(UUIDMixin, TimestampMixin, Base):
     owner_company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)
     subscription_plan: Mapped[str] = mapped_column(String(40), default="standard")
     subscription_status: Mapped[str] = mapped_column(String(20), default="active")
+    subscription_start_date: Mapped[date | None] = mapped_column(Date)
+    subscription_expiry_date: Mapped[date | None] = mapped_column(Date)
     user_limit: Mapped[int] = mapped_column(Integer, default=50)
+    storage_limit_mb: Mapped[int] = mapped_column(Integer, default=1024)
+    enabled_modules: Mapped[list[str]] = mapped_column(JSONB, default=list, server_default=text("'[]'::jsonb"))
     feature_flags: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -95,6 +99,7 @@ class User(UUIDMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     role: Mapped[Role] = relationship(lazy="selectin")
+    company: Mapped[Company] = relationship(viewonly=True, lazy="selectin")
 
     @property
     def effective_permission_codes(self) -> set[str]:

@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 
 from pydantic import BaseModel, EmailStr
 
@@ -31,6 +32,12 @@ class MeResponse(ORMModel):
     email: str
     role: str
     permissions: list[str] = []
+    enabled_modules: list[str] = []
+    subscription_plan: str = "standard"
+    subscription_status: str = "active"
+    subscription_expiry_date: date | None = None
+    user_limit: int = 50
+    storage_limit_mb: int = 1024
 
 
 class RefreshSessionRead(ORMModel):

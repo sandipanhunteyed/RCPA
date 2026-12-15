@@ -5,7 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import assert_role, current_user, db_session
+from app.api.deps import assert_role, current_user, db_session, has_module_access
 from app.models.user import Permission, Role, RoleCode, User
 from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
@@ -53,6 +53,13 @@ async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdat
         raise HTTPException(403, "Tenant Admin cannot modify Super Admin permissions")
 
     cleaned_codes = sorted({code.strip() for code in data.permission_codes if code and code.strip()})
+    if user.role.code != RoleCode.SUPER_ADMIN.value:
+        disallowed = [code for code in cleaned_codes if not has_module_access(user, code.split(".", 1)[0])]
+        if disallowed:
+            raise HTTPException(
+                403,
+                f"Cannot grant permissions for modules not enabled in your subscription: {', '.join(disallowed[:5])}",
+            )
     before_codes = sorted(permission.code for permission in role.permissions)
     permissions: list[Permission] = []
     for code in cleaned_codes:

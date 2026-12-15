@@ -65,8 +65,20 @@ function saveExpandedGroups(groups: Set<string>) {
   window.localStorage.setItem(EXPANDED_GROUPS_KEY, JSON.stringify(Array.from(groups)));
 }
 
+function isModuleAllowed(user: UserMe | undefined, moduleKey?: string) {
+  if (!moduleKey) return true;
+  if (!user || user.role === "super_admin") return true;
+  if (!user.enabled_modules || user.enabled_modules.length === 0) return true;
+  return user.enabled_modules.includes(moduleKey);
+}
+
 function visibleNavFor(user: UserMe | undefined) {
-  return NAV_ITEMS.filter((item) => isRoleAllowed(user?.role, item.roles) && (!item.permission || hasPermission(user, item.permission)));
+  return NAV_ITEMS.filter(
+    (item) =>
+      isRoleAllowed(user?.role, item.roles) &&
+      isModuleAllowed(user, item.module) &&
+      (!item.permission || hasPermission(user, item.permission)),
+  );
 }
 
 function ProfileMenu({ user, onNavigate }: { user?: UserMe; onNavigate: () => void }) {
@@ -301,6 +313,15 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     return tabs;
   }, [canOrders, canMasterRequests]);
 
+  const matchedRoute = useMemo(() => NAV_ITEMS.find((item) => isNavItemActive(item.href, path, searchParams)), [path, searchParams]);
+  const routeAllowed = useMemo(() => {
+    if (!user || !matchedRoute) return true;
+    if (!isRoleAllowed(user.role, matchedRoute.roles)) return false;
+    if (!isModuleAllowed(user, matchedRoute.module)) return false;
+    if (matchedRoute.permission && !hasPermission(user, matchedRoute.permission)) return false;
+    return true;
+  }, [matchedRoute, user]);
+
   if (auth.isLoading) return <ShellSkeleton />;
 
   return (
@@ -445,7 +466,14 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               </div>
             )}
             <CampaignOverlay enabled={Boolean(user)} />
-            {children}
+            {routeAllowed ? (
+              children
+            ) : (
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-800">
+                <div className="font-bold">Access Restricted</div>
+                <p className="mt-1">This module is either not enabled in your company subscription or not permitted for your role.</p>
+              </div>
+            )}
           </div>
         </main>
       </div>

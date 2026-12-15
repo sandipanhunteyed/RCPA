@@ -28,7 +28,11 @@ type CompanyRecord = {
   primary_color: string | null;
   subscription_plan?: string;
   subscription_status?: string;
+  subscription_start_date?: string | null;
+  subscription_expiry_date?: string | null;
   user_limit?: number;
+  storage_limit_mb?: number;
+  enabled_modules?: string[];
   is_active: boolean;
 };
 
@@ -260,12 +264,28 @@ export default function CompanyPage() {
               </div>
               <div className="flex flex-wrap gap-2">
                 <Badge tone="blue">Plan: {company.data.subscription_plan ?? "standard"}</Badge>
-                <Badge tone={company.data.subscription_status === "suspended" ? "red" : "green"}>
+                <Badge tone={company.data.subscription_status === "suspended" || company.data.subscription_status === "expired" ? "red" : "green"}>
                   {company.data.subscription_status ?? "active"}
                 </Badge>
                 <Badge tone="slate">User Limit: {company.data.user_limit ?? 50}</Badge>
+                <Badge tone="slate">Storage: {company.data.storage_limit_mb ?? 1024} MB</Badge>
+                {company.data.subscription_expiry_date && (
+                  <Badge tone="amber">Expires: {company.data.subscription_expiry_date}</Badge>
+                )}
               </div>
             </div>
+            {company.data.enabled_modules && company.data.enabled_modules.length > 0 && (
+              <div>
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  Subscription-Enabled Modules ({company.data.enabled_modules.length})
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {company.data.enabled_modules.map((mod) => (
+                    <Badge key={mod} tone="slate">{mod.replaceAll("_", " ")}</Badge>
+                  ))}
+                </div>
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
               <Link href="/admin/users?tab=users">
                 <Button type="button" variant="secondary"><Users size={15} /> Manage Employees</Button>

@@ -44,15 +44,60 @@ def require_roles(*roles: RoleCode) -> Callable:
     return dependency
 
 
+from app.core.entitlements import ALL_SAAS_MODULES
+
+MODULE_ALIASES: dict[str, str] = {
+    "survey": "rcpa",
+    "hospitals": "doctors",
+    "specialities": "doctors",
+    "degrees": "doctors",
+    "product_prices": "products",
+    "workforce": "users",
+    "roles": "users",
+    "audit_logs": "settings",
+    "templates": "settings",
+    "master_requests": "doctors",
+    "nearby": "gps_tracking",
+    "location_intelligence": "gps_tracking",
+    "location_quality": "gps_tracking",
+    "reminders": "notifications",
+    "imports": "settings",
+    "exports": "reports",
+    "profile": "dashboard",
+}
+
+
+def has_module_access(user: User, module_key: str) -> bool:
+    if user.role and user.role.code == RoleCode.SUPER_ADMIN.value:
+        return True
+    company = getattr(user, "company", None)
+    if not company:
+        return True
+    normalized = MODULE_ALIASES.get(module_key, module_key)
+    enabled = set(company.enabled_modules or [])
+    if normalized not in ALL_SAAS_MODULES:
+        return True
+    return normalized in enabled
+
+
+def require_module(module_key: str) -> Callable:
+    async def dependency(user: User = Depends(current_user)) -> User:
+        if not has_module_access(user, module_key):
+            raise HTTPException(403, f"Module '{module_key}' is not enabled in your company subscription")
+        return user
+
+    return dependency
+
+
 def has_permission(user: User, *permissions: str) -> bool:
     if user.role and user.role.code == RoleCode.SUPER_ADMIN.value:
         return True
     effective = user.effective_permission_codes
     for perm in permissions:
-        if perm in effective:
-            return True
         module = perm.split(".", 1)[0]
-        if f"{module}.manage" in effective:
+        if not has_module_access(user, module):
+            continue
+        if perm in effective or f"{module}.manage" in effective:
             return True
     return False
 

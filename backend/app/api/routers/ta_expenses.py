@@ -7,12 +7,12 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import current_user, db_session
+from app.api.deps import current_user, db_session, require_module
 from app.core.security import utcnow
 from app.models.ta_expense import TaExpense
 from app.models.user import RoleCode, User
 
-router = APIRouter(tags=["ta-expenses"])
+router = APIRouter(tags=["ta-expenses"], dependencies=[Depends(require_module("ta_expenses"))])
 
 
 class TaExpenseCreate(BaseModel):

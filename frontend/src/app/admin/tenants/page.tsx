@@ -22,7 +22,11 @@ type TenantOverview = {
   is_active: boolean;
   subscription_plan: string;
   subscription_status: string;
+  subscription_start_date: string | null;
+  subscription_expiry_date: string | null;
   user_limit: number;
+  storage_limit_mb: number;
+  enabled_modules: string[];
   feature_flags: Record<string, boolean>;
   created_at: string;
   users_count: number;
@@ -39,6 +43,35 @@ type TenantOverview = {
 };
 
 type PanelMode = "view" | "edit" | "admin" | "subscription" | null;
+
+const SAAS_MODULES: { key: string; label: string }[] = [
+  { key: "dashboard", label: "Dashboard" },
+  { key: "users", label: "Employee Management" },
+  { key: "doctors", label: "Doctor Management" },
+  { key: "retailers", label: "Chemist Management" },
+  { key: "stockists", label: "Stockist Management" },
+  { key: "products", label: "Product Management" },
+  { key: "competitors", label: "Competitor Management" },
+  { key: "territories", label: "Territory Management" },
+  { key: "beats", label: "Beats" },
+  { key: "attendance", label: "Attendance" },
+  { key: "gps_tracking", label: "GPS Tracking" },
+  { key: "mtp", label: "MTP" },
+  { key: "stp", label: "STP" },
+  { key: "doctor_visits", label: "Doctor Visits" },
+  { key: "chemist_visits", label: "Chemist Visits" },
+  { key: "rcpa", label: "RCPA" },
+  { key: "dcr", label: "DCR" },
+  { key: "orders", label: "Orders" },
+  { key: "stock_statement", label: "Stock Statement" },
+  { key: "mr_targets", label: "MR Targets" },
+  { key: "ta_expenses", label: "TA / Expenses" },
+  { key: "leave_requests", label: "Leave Management" },
+  { key: "reports", label: "Reports" },
+  { key: "analytics", label: "Analytics" },
+  { key: "notifications", label: "Notifications" },
+  { key: "settings", label: "Company Settings" },
+];
 
 const STATUS_TONE: Record<string, "green" | "blue" | "red" | "amber" | "slate"> = {
   active: "green",
@@ -65,7 +98,11 @@ export default function TenantManagementPage() {
   const [newCoEmail, setNewCoEmail] = useState("");
   const [newCoGst, setNewCoGst] = useState("");
   const [newPlan, setNewPlan] = useState("standard");
+  const [newStartDate, setNewStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [newExpiryDate, setNewExpiryDate] = useState("");
   const [newUserLimit, setNewUserLimit] = useState("50");
+  const [newStorageLimit, setNewStorageLimit] = useState("1024");
+  const [newModules, setNewModules] = useState<Set<string>>(() => new Set(SAAS_MODULES.map((m) => m.key)));
   const [newAdminName, setNewAdminName] = useState("");
   const [newAdminEmail, setNewAdminEmail] = useState("");
   const [newAdminPhone, setNewAdminPhone] = useState("");
@@ -91,7 +128,11 @@ export default function TenantManagementPage() {
   // Subscription fields
   const [subPlan, setSubPlan] = useState("standard");
   const [subStatus, setSubStatus] = useState("active");
+  const [subStartDate, setSubStartDate] = useState("");
+  const [subExpiryDate, setSubExpiryDate] = useState("");
   const [subLimit, setSubLimit] = useState("50");
+  const [subStorageLimit, setSubStorageLimit] = useState("1024");
+  const [subModules, setSubModules] = useState<Set<string>>(new Set());
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["tenants-overview"] });
 
@@ -106,7 +147,11 @@ export default function TenantManagementPage() {
           email: newCoEmail.trim() || null,
           gst: newCoGst.trim() || null,
           subscription_plan: newPlan,
+          subscription_start_date: newStartDate || null,
+          subscription_expiry_date: newExpiryDate || null,
           user_limit: Number(newUserLimit || 50),
+          storage_limit_mb: Number(newStorageLimit || 1024),
+          enabled_modules: Array.from(newModules),
           admin_name: newAdminName.trim(),
           admin_email: newAdminEmail.trim(),
           admin_phone: newAdminPhone.trim() || null,
@@ -178,7 +223,11 @@ export default function TenantManagementPage() {
         body: JSON.stringify({
           subscription_plan: subPlan,
           subscription_status: subStatus,
+          subscription_start_date: subStartDate || null,
+          subscription_expiry_date: subExpiryDate || null,
           user_limit: Number(subLimit || 50),
+          storage_limit_mb: Number(subStorageLimit || 1024),
+          enabled_modules: Array.from(subModules),
           feature_flags: selected?.feature_flags ?? {},
         }),
       }),
@@ -224,7 +273,11 @@ export default function TenantManagementPage() {
     } else if (nextMode === "subscription") {
       setSubPlan(t.subscription_plan || "standard");
       setSubStatus(t.subscription_status || "active");
+      setSubStartDate(t.subscription_start_date ?? "");
+      setSubExpiryDate(t.subscription_expiry_date ?? "");
       setSubLimit(String(t.user_limit || 50));
+      setSubStorageLimit(String(t.storage_limit_mb || 1024));
+      setSubModules(new Set(t.enabled_modules?.length ? t.enabled_modules : SAAS_MODULES.map((m) => m.key)));
     }
   }
 
@@ -279,6 +332,37 @@ export default function TenantManagementPage() {
               <label className="text-sm"><span className="text-xs text-slate-500">Tenant Admin Name *</span><input value={newAdminName} onChange={(e) => setNewAdminName(e.target.value)} className="mt-1" /></label>
               <label className="text-sm"><span className="text-xs text-slate-500">Tenant Admin Email *</span><input type="email" value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="admin@company.com" className="mt-1" /></label>
               <label className="text-sm"><span className="text-xs text-slate-500">Initial Password * (min 6 chars)</span><input type="password" value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} className="mt-1" /></label>
+              <label className="text-sm"><span className="text-xs text-slate-500">Start Date</span><input type="date" value={newStartDate} onChange={(e) => setNewStartDate(e.target.value)} className="mt-1" /></label>
+              <label className="text-sm"><span className="text-xs text-slate-500">Expiry Date</span><input type="date" value={newExpiryDate} onChange={(e) => setNewExpiryDate(e.target.value)} className="mt-1" /></label>
+              <label className="text-sm"><span className="text-xs text-slate-500">Storage Limit (MB)</span><input type="number" min="100" value={newStorageLimit} onChange={(e) => setNewStorageLimit(e.target.value)} className="mt-1" /></label>
+            </div>
+            <div className="space-y-2 border-t border-slate-100 pt-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Module Access Entitlements ({newModules.size} selected)</span>
+                <div className="flex gap-2">
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setNewModules(new Set(SAAS_MODULES.map((m) => m.key)))}>Select All</Button>
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setNewModules(new Set())}>Clear</Button>
+                </div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-4 md:grid-cols-6">
+                {SAAS_MODULES.map((m) => (
+                  <label key={m.key} className="flex items-center gap-1.5 text-xs text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={newModules.has(m.key)}
+                      onChange={() =>
+                        setNewModules((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(m.key)) next.delete(m.key);
+                          else next.add(m.key);
+                          return next;
+                        })
+                      }
+                    />
+                    {m.label}
+                  </label>
+                ))}
+              </div>
             </div>
             <div className="flex justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setShowOnboard(false)}>Cancel</Button>
@@ -337,25 +421,60 @@ export default function TenantManagementPage() {
             )}
 
             {mode === "subscription" && (
-              <div className="grid gap-3 sm:grid-cols-4">
-                <label className="text-sm"><span className="text-xs text-slate-500">Subscription Plan</span>
-                  <select value={subPlan} onChange={(e) => setSubPlan(e.target.value)} className="mt-1">
-                    <option value="trial">Trial</option>
-                    <option value="starter">Starter</option>
-                    <option value="standard">Standard</option>
-                    <option value="enterprise">Enterprise</option>
-                  </select>
-                </label>
-                <label className="text-sm"><span className="text-xs text-slate-500">Subscription Status</span>
-                  <select value={subStatus} onChange={(e) => setSubStatus(e.target.value)} className="mt-1">
-                    <option value="active">Active</option>
-                    <option value="trial">Trial</option>
-                    <option value="suspended">Suspended</option>
-                    <option value="expired">Expired</option>
-                  </select>
-                </label>
-                <label className="text-sm"><span className="text-xs text-slate-500">User Limit</span><input type="number" min="1" value={subLimit} onChange={(e) => setSubLimit(e.target.value)} className="mt-1" /></label>
-                <div className="flex items-end"><Button onClick={() => saveSubscription.mutate()} disabled={saveSubscription.isPending}>Save Subscription</Button></div>
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-sm"><span className="text-xs text-slate-500">Subscription Plan</span>
+                    <select value={subPlan} onChange={(e) => setSubPlan(e.target.value)} className="mt-1">
+                      <option value="trial">Trial</option>
+                      <option value="starter">Starter</option>
+                      <option value="standard">Standard</option>
+                      <option value="enterprise">Enterprise</option>
+                    </select>
+                  </label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Subscription Status</span>
+                    <select value={subStatus} onChange={(e) => setSubStatus(e.target.value)} className="mt-1">
+                      <option value="active">Active</option>
+                      <option value="trial">Trial</option>
+                      <option value="suspended">Suspended</option>
+                      <option value="expired">Expired</option>
+                    </select>
+                  </label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">User Limit</span><input type="number" min="1" value={subLimit} onChange={(e) => setSubLimit(e.target.value)} className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Start Date</span><input type="date" value={subStartDate} onChange={(e) => setSubStartDate(e.target.value)} className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Expiry Date</span><input type="date" value={subExpiryDate} onChange={(e) => setSubExpiryDate(e.target.value)} className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Storage Limit (MB)</span><input type="number" min="100" value={subStorageLimit} onChange={(e) => setSubStorageLimit(e.target.value)} className="mt-1" /></label>
+                </div>
+                <div className="space-y-2 border-t border-slate-100 pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wide text-slate-500">Enabled Modules ({subModules.size} selected)</span>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="secondary" onClick={() => setSubModules(new Set(SAAS_MODULES.map((m) => m.key)))}>Select All</Button>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => setSubModules(new Set())}>Clear</Button>
+                    </div>
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-4 md:grid-cols-6">
+                    {SAAS_MODULES.map((m) => (
+                      <label key={m.key} className="flex items-center gap-1.5 text-xs text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={subModules.has(m.key)}
+                          onChange={() =>
+                            setSubModules((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(m.key)) next.delete(m.key);
+                              else next.add(m.key);
+                              return next;
+                            })
+                          }
+                        />
+                        {m.label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <Button onClick={() => saveSubscription.mutate()} disabled={saveSubscription.isPending}>Save Subscription &amp; Entitlements</Button>
+                </div>
               </div>
             )}
           </Card>

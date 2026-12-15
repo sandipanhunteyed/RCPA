@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -81,9 +81,11 @@ async def login(data: LoginRequest, request: Request, db: AsyncSession = Depends
         await db.commit()
         raise HTTPException(401, "Invalid email or password")
     company = await db.get(Company, user.company_id)
-    if company and (company.is_deleted or not company.is_active or company.subscription_status == "suspended"):
-        if not (user.role and user.role.code == "super_admin"):
-            raise HTTPException(403, "Your company account is suspended or inactive. Contact platform support.")
+    if company and not (user.role and user.role.code == "super_admin"):
+        if company.is_deleted or not company.is_active or company.subscription_status in {"suspended", "expired"}:
+            raise HTTPException(403, "Your company subscription is suspended, expired, or inactive. Contact platform support.")
+        if company.subscription_expiry_date and company.subscription_expiry_date < date.today():
+            raise HTTPException(403, "Your company subscription has expired. Contact platform support.")
     if user.role and user.role.code == "field_staff":
         await verify_and_bind_device_imei(db, user, request)
     tokens = await _issue_tokens(db, user, request)
@@ -200,7 +202,31 @@ async def revoke_session(
 
 @router.get("/me", response_model=MeResponse)
 async def me(user: User = Depends(current_user)) -> MeResponse:
-    return MeResponse(id=user.id, company_id=user.company_id, name=user.name, email=user.email, role=user.role.code, permissions=sorted(user.effective_permission_codes))
+    company = user.company
+    enabled_modules = list(company.enabled_modules or []) if company else []
+    if user.role.code == "super_admin":
+        from app.core.entitlements import ALL_SAAS_MODULES
+        enabled_modules = list(ALL_SAAS_MODULES)
+        effective_perms = sorted(user.effective_permission_codes)
+    else:
+        from app.api.deps import has_module_access
+        effective_perms = sorted(
+            p for p in user.effective_permission_codes if has_module_access(user, p.split(".", 1)[0])
+        )
+    return MeResponse(
+        id=user.id,
+        company_id=user.company_id,
+        name=user.name,
+        email=user.email,
+        role=user.role.code,
+        permissions=effective_perms,
+        enabled_modules=enabled_modules,
+        subscription_plan=company.subscription_plan if company else "standard",
+        subscription_status=company.subscription_status if company else "active",
+        subscription_expiry_date=company.subscription_expiry_date if company else None,
+        user_limit=company.user_limit if company else 50,
+        storage_limit_mb=company.storage_limit_mb if company else 1024,
+    )
 
 
 class ChangePasswordRequest(BaseModel):

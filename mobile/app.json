@@ -1,0 +1,30 @@
+{
+  "expo": {
+    "name": "RCPA MR Field App",
+    "slug": "rcpa-mr-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.hunteyed.rcpamr",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ]
+    },
+    "ios": {
+      "bundleIdentifier": "com.hunteyed.rcpamr",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Location is required for MR attendance punch-in, nearby doctors/chemists, and retailer visit check-in."
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow RCPA MR App to use your GPS location for attendance and field visits."
+        }
+      ]
+    ]
+  }
+}

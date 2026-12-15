@@ -3,14 +3,15 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Download, PackagePlus, Printer } from "lucide-react";
+import { ArrowRight, Download, PackagePlus, Printer, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { api, pageUrl } from "@/lib/api";
 import { me } from "@/lib/auth";
-import type { Page } from "@/types/master";
+import type { MasterImportResult, Page } from "@/types/master";
 
 type StatementItem = {
   id?: string;
@@ -129,6 +130,7 @@ export default function StockStatementPage() {
   const [periodTo, setPeriodTo] = useState(new Date().toLocaleDateString("en-CA"));
   const [multiplier, setMultiplier] = useState("1.50");
   const [stockSearch, setStockSearch] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const [items, setItems] = useState<StatementItem[]>([EMPTY_ITEM()]);
   const [selected, setSelected] = useState<Statement | null>(null);
 
@@ -303,8 +305,11 @@ export default function StockStatementPage() {
             <Link href="/party-billing">
               <Button size="sm" variant="primary">3. Go to Party Billing <ArrowRight size={13} /></Button>
             </Link>
+            <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Upload size={15} /> Import CSV
+            </Button>
             <Button variant="secondary" onClick={() => downloadCsv(activeView)}>
-              <Download size={15} /> Download CSV (with Company Name)
+              <Download size={15} /> Export CSV
             </Button>
             <Button variant="secondary" onClick={() => window.print()}>
               <Printer size={15} /> Print / Save PDF
@@ -566,240 +571,19 @@ export default function StockStatementPage() {
             )}
           </div>
         </Card>
-
-        <Card className="p-4 print:hidden">
-          <div className="grid gap-3 sm:grid-cols-4">
-            <label className="text-sm">Company Name (for Download)
-              <input
-                value={companyNameOverride}
-                onChange={(e) => setCompanyNameOverride(e.target.value)}
-                placeholder={company.data?.name || "RCPA Company"}
-                className="mt-1 w-full rounded border px-2 py-1"
-              />
-            </label>
-            <label className="text-sm">Select Party (Optional)
-              <select
-                value={retailerId}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setRetailerId(id);
-                  const r = (retailers.data?.items ?? []).find((x) => x.id === id);
-                  if (r) {
-                    setPartyName(r.name);
-                    setPartyAddress(r.address || "");
-                    setPartyPhone(r.phone || "");
-                  }
-                }}
-                className="mt-1 w-full rounded border px-2 py-1"
-              >
-                <option value="">-- Custom / Select --</option>
-                {(retailers.data?.items ?? []).map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm">Party / Agency Name<input value={partyName} onChange={(e) => setPartyName(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <label className="text-sm">Division (e.g. ASSENTUS)<input value={divisionName} onChange={(e) => setDivisionName(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <label className="text-sm">GSTIN<input value={partyGstin} onChange={(e) => setPartyGstin(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <label className="text-sm">Address<input value={partyAddress} onChange={(e) => setPartyAddress(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <label className="text-sm">Phone<input value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-sm">From<input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-              <label className="text-sm">To<input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
-            </div>
-          </div>
-
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                <tr className="border-b">
-                  <th className="py-1 pr-2 text-left">Item Description</th>
-                  <th className="py-1 pr-2">Pack</th>
-                  <th className="py-1 pr-2">Rate</th>
-                  <th className="py-1 pr-2">Opening</th>
-                  <th className="py-1 pr-2">Purchases</th>
-                  <th className="py-1 pr-2">Sale Ret</th>
-                  <th className="py-1 pr-2">Repl In</th>
-                  <th className="py-1 pr-2">Sales</th>
-                  <th className="py-1 pr-2">Pur Ret</th>
-                  <th className="py-1 pr-2">Repl Out</th>
-                  <th className="py-1">Scrap</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((row, idx) => (
-                  <tr key={idx} className="border-b">
-                    <td className="py-1 pr-2"><input value={row.item_description} onChange={(e) => updateItem(idx, "item_description", e.target.value)} className="w-36 rounded border px-1.5 py-1" placeholder="Item name" /></td>
-                    <td className="py-1 pr-2"><input value={row.pack_size} onChange={(e) => updateItem(idx, "pack_size", e.target.value)} className="w-16 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.unit_rate} onChange={(e) => updateItem(idx, "unit_rate", e.target.value)} className="w-16 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.opening_stock} onChange={(e) => updateItem(idx, "opening_stock", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.purchases} onChange={(e) => updateItem(idx, "purchases", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.sale_return} onChange={(e) => updateItem(idx, "sale_return", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.repl_in} onChange={(e) => updateItem(idx, "repl_in", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.sales} onChange={(e) => updateItem(idx, "sales", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.purchase_return} onChange={(e) => updateItem(idx, "purchase_return", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1 pr-2"><input type="number" value={row.repl_out} onChange={(e) => updateItem(idx, "repl_out", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                    <td className="py-1"><input type="number" value={row.scrap_qty} onChange={(e) => updateItem(idx, "scrap_qty", e.target.value)} className="w-14 rounded border px-1.5 py-1" /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button variant="secondary" onClick={() => setItems((p) => [...p, EMPTY_ITEM()])}>+ Add Item Row</Button>
-            <Button onClick={() => createStatement.mutate()} disabled={!partyName || createStatement.isPending}>
-              Save Stock Statement (leave items blank to auto-load Products)
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="p-4 print:border-0 print:p-0 print:shadow-none">
-          <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
-            <div className="flex items-start gap-3">
-              {company.data?.logo_url && (
-                <img src={company.data.logo_url} alt={resolvedCompanyName} className="h-12 w-12 rounded border border-slate-200 bg-white object-contain p-0.5" />
-              )}
-              <div>
-                <div className="text-xs font-semibold uppercase text-muted-foreground">{resolvedCompanyName}</div>
-                <div className="text-base font-bold">{activeView.party_name}</div>
-                {(activeView.party_address || activeView.party_phone || activeView.party_gstin) && (
-                  <div className="text-xs text-muted-foreground">
-                    {[activeView.party_address, activeView.party_phone ? `Phone: ${activeView.party_phone}` : "", activeView.party_gstin ? `GSTIN: ${activeView.party_gstin}` : ""]
-                      .filter(Boolean)
-                      .join(" | ")}
-                  </div>
-                )}
-                <div className="text-xs text-muted-foreground">
-                  STOCK &amp; SALES ANALYSIS {activeView.division_name ? `(${activeView.division_name})` : ""} | {activeView.period_from} to {activeView.period_to} | Reorder: Sale x {activeView.reorder_multiplier}
-                </div>
-              </div>
-            </div>
-            {(statements.data ?? []).length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 print:hidden">
-                {activeView.id !== "preview" && (
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={async () => {
-                      try {
-                        const updated = await api<Statement>(`/stock-statements/${activeView.id}/sync-orders`, {
-                          method: "POST",
-                        });
-                        setSelected(updated);
-                        qc.invalidateQueries({ queryKey: ["stock-statements"] });
-                        toast({ title: "Sales synced from orders", tone: "success" });
-                      } catch (e) {
-                        toast({
-                          title: "Sync failed",
-                          description: e instanceof Error ? e.message : "Could not sync order sales",
-                          tone: "error",
-                        });
-                      }
-                    }}
-                  >
-                    Sync Sales from Orders
-                  </Button>
-                )}
-                <select
-                  value={activeView.id}
-                  onChange={(e) => {
-                    const found = (statements.data ?? []).find((s) => s.id === e.target.value);
-                    setSelected(found ?? null);
-                  }}
-                  className="rounded border px-2 py-1 text-xs"
-                >
-                  {(statements.data ?? []).map((s) => (
-                    <option key={s.id} value={s.id}>{s.party_name} ({s.period_from} - {s.period_to})</option>
-                  ))}
-                </select>
-                {activeView.id !== "preview" && (
-                  <Button
-                    size="sm"
-                    variant="danger"
-                    onClick={async () => {
-                      if (!window.confirm(`Delete saved statement for ${activeView.party_name}?`)) return;
-                      await api(`/stock-statements/${activeView.id}`, { method: "DELETE" });
-                      setSelected(null);
-                      qc.invalidateQueries({ queryKey: ["stock-statements"] });
-                      toast({ title: "Saved statement deleted", tone: "success" });
-                    }}
-                  >
-                    Delete
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-right text-xs">
-              <thead>
-                <tr className="border-b">
-                  <th className="py-1.5 pr-2 text-left">ITEM DESCRIPTION</th>
-                  <th className="py-1.5 pr-2 text-left">PACK</th>
-                  <th className="py-1.5 pr-2">OPENING</th>
-                  <th className="py-1.5 pr-2">PURCHASES</th>
-                  <th className="py-1.5 pr-2">SALE RET</th>
-                  <th className="py-1.5 pr-2">REPL IN</th>
-                  <th className="py-1.5 pr-2">TOTAL STOCK</th>
-                  <th className="py-1.5 pr-2">SALES</th>
-                  <th className="py-1.5 pr-2">PUR RET</th>
-                  <th className="py-1.5 pr-2">REPL OUT</th>
-                  <th className="py-1.5 pr-2">CLOSING</th>
-                  <th className="py-1.5 pr-2">RE-ORDER</th>
-                  <th className="py-1.5">SCRAP</th>
-                </tr>
-              </thead>
-              <tbody>
-                {activeView.items.map((it, i) => {
-                  const calc = computeRow(it, mult);
-                  return (
-                    <tr key={it.id ?? i} className="border-b">
-                      <td className="py-1 pr-2 text-left font-medium">{it.item_description}</td>
-                      <td className="py-1 pr-2 text-left">{it.pack_size || "-"}</td>
-                      <td className="py-1 pr-2">{it.opening_stock}</td>
-                      <td className="py-1 pr-2">{it.purchases}</td>
-                      <td className="py-1 pr-2">{it.sale_return}</td>
-                      <td className="py-1 pr-2">{it.repl_in}</td>
-                      <td className="py-1 pr-2 font-medium">{calc.total_stock}</td>
-                      <td className="py-1 pr-2">{it.sales}</td>
-                      <td className="py-1 pr-2">{it.purchase_return}</td>
-                      <td className="py-1 pr-2">{it.repl_out}</td>
-                      <td className="py-1 pr-2 font-medium">{calc.closing_stock}</td>
-                      <td className="py-1 pr-2">{calc.reorder_qty}</td>
-                      <td className="py-1">{it.scrap_qty}</td>
-                    </tr>
-                  );
-                })}
-                <tr className="border-t-2 font-semibold">
-                  <td colSpan={2} className="py-1.5 pr-2 text-left">Quantity</td>
-                  <td className="py-1.5 pr-2">{totals.open}</td>
-                  <td className="py-1.5 pr-2">{totals.purch}</td>
-                  <td colSpan={2}></td>
-                  <td className="py-1.5 pr-2">{totals.total}</td>
-                  <td className="py-1.5 pr-2">{totals.sales}</td>
-                  <td colSpan={2}></td>
-                  <td className="py-1.5 pr-2">{totals.closing}</td>
-                  <td className="py-1.5 pr-2">{totals.reorder}</td>
-                  <td className="py-1.5">{totals.scrap}</td>
-                </tr>
-                <tr className="font-semibold">
-                  <td colSpan={2} className="py-1 pr-2 text-left">Value in Rs.</td>
-                  <td className="py-1 pr-2">{totals.openVal.toFixed(2)}</td>
-                  <td className="py-1 pr-2">{totals.purchVal.toFixed(2)}</td>
-                  <td colSpan={2}></td>
-                  <td className="py-1 pr-2">{totals.totalVal.toFixed(2)}</td>
-                  <td className="py-1 pr-2">{totals.salesVal.toFixed(2)}</td>
-                  <td colSpan={2}></td>
-                  <td className="py-1 pr-2">{totals.closingVal.toFixed(2)}</td>
-                  <td colSpan={2}></td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </Card>
           </div>
         )}
       </div>
+      <MasterImportDialog
+        master="products"
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportSuccess={(result: MasterImportResult) => {
+          qc.invalidateQueries({ queryKey: ["company-inventory"] });
+          qc.invalidateQueries({ queryKey: ["retailers-live-stock"] });
+          toast({ title: "Stock / Products import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
+        }}
+      />
     </AppShell>
   );
 }

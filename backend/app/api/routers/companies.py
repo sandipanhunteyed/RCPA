@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
 from app.models.audit import AuditLog
+from app.models.master import Doctor, Retailer
+from app.models.retailer_visit import RetailerVisit
 from app.models.user import Company, Permission, Role, RoleCode, User
 from app.models.visit_template import VisitTemplate
 from app.repositories.base import Repository
@@ -55,6 +57,10 @@ class CompanyUpdate(BaseModel):
     brand_tagline: str | None = None
     primary_color: str | None = None
     is_tenant: bool | None = None
+    subscription_plan: str | None = None
+    subscription_status: str | None = None
+    user_limit: int | None = None
+    feature_flags: dict[str, Any] | None = None
     is_active: bool | None = None
 
 
@@ -72,6 +78,10 @@ class CompanyRead(BaseRead):
     primary_color: str | None = None
     is_tenant: bool = False
     owner_company_id: uuid.UUID | None = None
+    subscription_plan: str = "standard"
+    subscription_status: str = "active"
+    user_limit: int = 50
+    feature_flags: dict[str, Any] = {}
 
 
 class TenantOnboardRequest(BaseModel):
@@ -85,6 +95,8 @@ class TenantOnboardRequest(BaseModel):
     website: str | None = Field(default=None, max_length=255)
     brand_tagline: str | None = Field(default=None, max_length=120)
     primary_color: str | None = Field(default="#2563EB", max_length=20)
+    subscription_plan: str = Field(default="standard", max_length=40)
+    user_limit: int = Field(default=50, ge=1, le=10000)
     admin_name: str = Field(min_length=2, max_length=120)
     admin_email: str = Field(min_length=4, max_length=180)
     admin_phone: str | None = Field(default=None, max_length=32)
@@ -99,6 +111,26 @@ class TenantOnboardResponse(BaseModel):
 
 class TenantAdminPasswordReset(BaseModel):
     password: str = Field(min_length=6, max_length=128)
+
+
+class TenantSubscriptionUpdate(BaseModel):
+    subscription_plan: str = Field(min_length=2, max_length=40)
+    subscription_status: str = Field(pattern=r"^(active|trial|suspended|expired)$")
+    user_limit: int = Field(ge=1, le=10000)
+    feature_flags: dict[str, Any] = {}
+
+
+class TenantStatusUpdate(BaseModel):
+    is_active: bool
+    subscription_status: str | None = Field(default=None, pattern=r"^(active|trial|suspended|expired)$")
+
+
+class TenantAdminUpsertRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    email: str = Field(min_length=4, max_length=180)
+    phone: str | None = Field(default=None, max_length=32)
+    password: str | None = Field(default=None, min_length=6, max_length=128)
+    is_active: bool = True
 
 
 def _read_company(item: Company) -> dict:
@@ -328,6 +360,9 @@ async def onboard_tenant_company(data: TenantOnboardRequest, db: AsyncSession = 
         website=data.website,
         brand_tagline=data.brand_tagline or "Pharmaceutical Field Force & RCPA",
         primary_color=data.primary_color or "#2563EB",
+        subscription_plan=data.subscription_plan,
+        subscription_status="trial" if data.subscription_plan == "trial" else "active",
+        user_limit=data.user_limit,
         is_tenant=True,
         is_active=True,
     )
@@ -337,8 +372,10 @@ async def onboard_tenant_company(data: TenantOnboardRequest, db: AsyncSession = 
     perms_by_code = {p.code: p for p in (await db.scalars(select(Permission))).all()}
     role_specs = [
         (RoleCode.ADMIN.value, "Company Admin", "Full administrative access for this company"),
-        (RoleCode.MANAGER.value, "Manager", "Team supervision, approvals, and reporting"),
-        (RoleCode.FIELD_STAFF.value, "Field Staff / MR", "Field visits, attendance, orders, and requests"),
+        (RoleCode.MANAGER.value, "Zonal Manager", "Zonal supervision, approvals, and reporting"),
+        (RoleCode.MANAGER.value, "Regional Manager", "Regional supervision, approvals, and reporting"),
+        (RoleCode.MANAGER.value, "Area Business Manager", "Area team supervision and approvals"),
+        (RoleCode.FIELD_STAFF.value, "Medical Representative", "Field visits, attendance, orders, and requests"),
     ]
     admin_role: Role | None = None
     for code, name, desc in role_specs:
@@ -410,6 +447,144 @@ async def create_company(data: CompanyCreate, db: AsyncSession = Depends(db_sess
     return item
 
 
+@router.get("/tenants/overview")
+async def tenants_overview(
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[dict[str, Any]]:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    tenants = list(
+        (await db.scalars(select(Company).where(Company.is_tenant.is_(True), Company.is_deleted.is_(False)).order_by(Company.created_at.desc()))).all()
+    )
+    result: list[dict[str, Any]] = []
+    for t in tenants:
+        users_count = int((await db.scalar(select(func.count()).select_from(User).where(User.company_id == t.id, User.is_deleted.is_(False)))) or 0)
+        doctors_count = int((await db.scalar(select(func.count()).select_from(Doctor).where(Doctor.company_id == t.id, Doctor.is_deleted.is_(False)))) or 0)
+        retailers_count = int((await db.scalar(select(func.count()).select_from(Retailer).where(Retailer.company_id == t.id, Retailer.is_deleted.is_(False)))) or 0)
+        visits_count = int((await db.scalar(select(func.count()).select_from(RetailerVisit).where(RetailerVisit.company_id == t.id))) or 0)
+        admin_user = await db.scalar(
+            select(User)
+            .join(Role, Role.id == User.role_id)
+            .where(User.company_id == t.id, User.is_deleted.is_(False), Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value]))
+            .order_by(User.created_at.asc())
+            .limit(1)
+        )
+        result.append(
+            {
+                **_read_company(t),
+                "users_count": users_count,
+                "doctors_count": doctors_count,
+                "retailers_count": retailers_count,
+                "visits_count": visits_count,
+                "admin_user": (
+                    {
+                        "id": str(admin_user.id),
+                        "name": admin_user.name,
+                        "email": admin_user.email,
+                        "phone": admin_user.phone,
+                        "is_active": admin_user.is_active,
+                    }
+                    if admin_user
+                    else None
+                ),
+            }
+        )
+    return result
+
+
+@router.post("/{item_id}/subscription", response_model=CompanyRead)
+async def update_tenant_subscription(
+    item_id: uuid.UUID,
+    data: TenantSubscriptionUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> Company:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    company = await repo.get(db, item_id)
+    if not company or not company.is_tenant:
+        raise HTTPException(404, "Tenant company not found")
+    company.subscription_plan = data.subscription_plan
+    company.subscription_status = data.subscription_status
+    company.user_limit = data.user_limit
+    company.feature_flags = data.feature_flags
+    company.is_active = data.subscription_status != "suspended"
+    await audit(db, company.id, user.id, "companies", company.id, "subscription.updated", after=data.model_dump())
+    await db.commit()
+    await db.refresh(company)
+    return company
+
+
+@router.post("/{item_id}/status", response_model=CompanyRead)
+async def update_tenant_status(
+    item_id: uuid.UUID,
+    data: TenantStatusUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> Company:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    company = await repo.get(db, item_id)
+    if not company or not company.is_tenant:
+        raise HTTPException(404, "Tenant company not found")
+    if company.id == user.company_id and not data.is_active:
+        raise HTTPException(422, "Cannot suspend your own platform admin company")
+    company.is_active = data.is_active
+    company.subscription_status = data.subscription_status or ("active" if data.is_active else "suspended")
+    await audit(db, company.id, user.id, "companies", company.id, "status.updated", after={"is_active": company.is_active, "subscription_status": company.subscription_status})
+    await db.commit()
+    await db.refresh(company)
+    return company
+
+
+@router.post("/{item_id}/admin")
+async def upsert_tenant_admin(
+    item_id: uuid.UUID,
+    data: TenantAdminUpsertRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, Any]:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    company = await repo.get(db, item_id)
+    if not company or not company.is_tenant:
+        raise HTTPException(404, "Tenant company not found")
+    admin_user = await db.scalar(
+        select(User)
+        .join(Role, Role.id == User.role_id)
+        .where(User.company_id == item_id, User.is_deleted.is_(False), Role.code == RoleCode.ADMIN.value)
+        .order_by(User.created_at.asc())
+        .limit(1)
+    )
+    if admin_user:
+        admin_user.name = data.name.strip()
+        admin_user.email = data.email.strip().lower()
+        admin_user.phone = data.phone
+        admin_user.is_active = data.is_active
+        if data.password:
+            admin_user.hashed_password = hash_password(data.password)
+        action = "tenant_admin.updated"
+    else:
+        if not data.password:
+            raise HTTPException(422, "Password is required when creating a new Tenant Admin")
+        admin_role = await db.scalar(select(Role).where(Role.company_id == item_id, Role.code == RoleCode.ADMIN.value, Role.is_deleted.is_(False)))
+        if not admin_role:
+            raise HTTPException(422, "Company Admin role not found for this tenant")
+        admin_user = User(
+            company_id=item_id,
+            role_id=admin_role.id,
+            name=data.name.strip(),
+            email=data.email.strip().lower(),
+            phone=data.phone,
+            hashed_password=hash_password(data.password),
+            device_lock_enabled=False,
+            is_active=data.is_active,
+        )
+        db.add(admin_user)
+        await db.flush()
+        action = "tenant_admin.created"
+    await audit(db, item_id, user.id, "users", admin_user.id, action, after={"email": admin_user.email, "is_active": admin_user.is_active})
+    await db.commit()
+    return {"id": str(admin_user.id), "name": admin_user.name, "email": admin_user.email, "phone": admin_user.phone, "is_active": admin_user.is_active}
+
+
 @router.post("/{item_id}/reset-admin-password")
 async def reset_tenant_admin_password(
     item_id: uuid.UUID,
@@ -456,6 +631,10 @@ async def update_company(item_id: uuid.UUID, data: CompanyUpdate, db: AsyncSessi
     values = data.model_dump(exclude_unset=True)
     if not _is_super_admin(user):
         values.pop("is_tenant", None)
+        values.pop("subscription_plan", None)
+        values.pop("subscription_status", None)
+        values.pop("user_limit", None)
+        values.pop("feature_flags", None)
     for key, value in values.items():
         setattr(item, key, value)
     await audit(db, item.id if item.is_tenant else user.company_id, user.id, "companies", item.id, "update", before=before, after=values)

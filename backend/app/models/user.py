@@ -2,8 +2,8 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, String, Table, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, Column, Date, DateTime, ForeignKey, Integer, String, Table, Text, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -48,6 +48,10 @@ class Company(UUIDMixin, TimestampMixin, Base):
     imei_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     is_tenant: Mapped[bool] = mapped_column(Boolean, default=False)
     owner_company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)
+    subscription_plan: Mapped[str] = mapped_column(String(40), default="standard")
+    subscription_status: Mapped[str] = mapped_column(String(20), default="active")
+    user_limit: Mapped[int] = mapped_column(Integer, default=50)
+    feature_flags: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 

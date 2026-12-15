@@ -81,6 +81,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/users?tab=matrix", label: "Roles & Permissions", icon: Users, group: "Masters & Setup", roles: ADMIN_ROLES },
   { href: "/admin/users?tab=audit", label: "Audit Logs", icon: FileText, group: "Masters & Setup", roles: ADMIN_ROLES },
   { href: "/admin/company", label: "Company Settings", icon: Building2, group: "Masters & Setup", roles: ADMIN_ROLES },
+  { href: "/admin/tenants", label: "Tenant Management", icon: Building2, group: "Masters & Setup", roles: ["super_admin"] },
 ];
 
 export function parseNavHref(href: string): { pathname: string; params: URLSearchParams } {

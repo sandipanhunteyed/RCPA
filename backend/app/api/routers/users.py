@@ -2,12 +2,12 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ListParams, assert_role, current_user, db_session
 from app.core.security import hash_password
-from app.models.user import RoleCode, User
+from app.models.user import Company, RoleCode, User
 from app.repositories.masters import user_repo
 from app.schemas.common import Page
 from app.schemas.master import UserCreate, UserRead, UserUpdate
@@ -52,6 +52,13 @@ async def list_users(params: ListParams = Depends(), db: AsyncSession = Depends(
 @router.post("", response_model=UserRead)
 async def create_user(data: UserCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> User:
     assert_role(user, RoleCode.ADMIN)
+    company = await db.get(Company, user.company_id)
+    if company and company.user_limit and company.user_limit > 0:
+        active_users = int(
+            (await db.scalar(select(func.count()).select_from(User).where(User.company_id == user.company_id, User.is_deleted.is_(False)))) or 0
+        )
+        if active_users >= company.user_limit:
+            raise HTTPException(403, f"User limit ({company.user_limit}) reached for your {company.subscription_plan} plan")
     values = data.model_dump(exclude={"password", "manager_id", "territory_id"})
     values["company_id"] = user.company_id
     values["hashed_password"] = hash_password(data.password)

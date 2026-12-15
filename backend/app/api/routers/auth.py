@@ -9,7 +9,7 @@ from app.api.deps import current_user, db_session, require_permissions
 from app.core.config import settings
 from pydantic import BaseModel, Field
 from app.core.security import create_token, decode_token_payload, hash_password, hash_token, utcnow, verify_password
-from app.models.user import RefreshSession, User
+from app.models.user import Company, RefreshSession, User
 from app.schemas.auth import LoginRequest, LogoutRequest, MeResponse, RefreshRequest, RefreshSessionRead, TokenResponse
 from app.services.audit_service import audit
 from app.services.device_lock_service import verify_and_bind_device_imei
@@ -80,6 +80,10 @@ async def login(data: LoginRequest, request: Request, db: AsyncSession = Depends
         )
         await db.commit()
         raise HTTPException(401, "Invalid email or password")
+    company = await db.get(Company, user.company_id)
+    if company and (company.is_deleted or not company.is_active or company.subscription_status == "suspended"):
+        if not (user.role and user.role.code == "super_admin"):
+            raise HTTPException(403, "Your company account is suspended or inactive. Contact platform support.")
     if user.role and user.role.code == "field_staff":
         await verify_and_bind_device_imei(db, user, request)
     tokens = await _issue_tokens(db, user, request)

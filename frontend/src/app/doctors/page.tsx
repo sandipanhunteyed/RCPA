@@ -3,13 +3,15 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Download, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
-import { api, pageUrl } from "@/lib/api";
+import { api, downloadMasterFile, pageUrl } from "@/lib/api";
 import { captureLocation } from "@/lib/geo";
-import type { Page } from "@/types/master";
+import type { MasterImportResult, Page } from "@/types/master";
 
 type DoctorRow = {
   id: string;
@@ -60,6 +62,7 @@ const today = () => new Date().toLocaleDateString("en-CA");
 export default function DoctorCorePage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
   const [tab, setTab] = useState<"doctors" | "geotags" | "calls">("doctors");
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorRow | null>(null);
   const [actionMode, setActionMode] = useState<"call" | "camp" | "brf" | "geotag" | "chambers" | "edit" | null>(null);
@@ -380,6 +383,19 @@ export default function DoctorCorePage() {
             <p className="text-sm text-muted-foreground">All doctors, Call &amp; Campaign actions, BRF, and Multiple Geotagging Approval.</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" onClick={() => setImportOpen(true)}>
+              <Upload size={15} /> Import CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                downloadMasterFile("doctors", "export")
+                  .then(() => toast({ title: "Doctors export started", tone: "success" }))
+                  .catch((error) => toast({ title: "Export failed", description: error instanceof Error ? error.message : "Error", tone: "error" }))
+              }
+            >
+              <Download size={15} /> Export CSV
+            </Button>
             <Link href="/master-requests">
               <Button variant="secondary">+ Request New Doctor</Button>
             </Link>
@@ -796,6 +812,15 @@ export default function DoctorCorePage() {
           </Card>
         )}
       </div>
+      <MasterImportDialog
+        master="doctors"
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImportSuccess={(result: MasterImportResult) => {
+          qc.invalidateQueries({ queryKey: ["doctors-all"] });
+          toast({ title: "Import complete", description: `${result.created ?? 0} created, ${result.updated ?? 0} updated`, tone: "success" });
+        }}
+      />
     </AppShell>
   );
 }

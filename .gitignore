@@ -1,4 +1,5 @@
 # Local environment
+backups/
 backend/.env
 .env
 .env.*

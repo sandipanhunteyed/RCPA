@@ -2,15 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Upload, X } from "lucide-react";
+import { Building2, Plus, Upload, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { PageHelp } from "@/components/shared/PageHelp";
-import { api } from "@/lib/api";
+import { api, pageUrl } from "@/lib/api";
 import { me } from "@/lib/auth";
+import type { Page } from "@/types/master";
 
 type CompanyRecord = {
   id: string;
@@ -31,12 +32,30 @@ type CompanyRecord = {
 export default function CompanyPage() {
   const qc = useQueryClient();
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
+  const isSuperAdmin = authUser.data?.role === "super_admin";
 
   const company = useQuery({
     queryKey: ["company", authUser.data?.company_id],
     queryFn: () => api<CompanyRecord>(`/companies/${authUser.data!.company_id}`),
     enabled: Boolean(authUser.data?.company_id),
   });
+
+  const tenants = useQuery({
+    queryKey: ["tenant-companies"],
+    queryFn: () => api<Page<CompanyRecord>>(pageUrl("/companies", { is_tenant: true, size: 100 })),
+    enabled: isSuperAdmin,
+  });
+
+  const [showOnboard, setShowOnboard] = useState(false);
+  const [newCoName, setNewCoName] = useState("");
+  const [newCoCode, setNewCoCode] = useState("");
+  const [newCoPhone, setNewCoPhone] = useState("");
+  const [newCoEmail, setNewCoEmail] = useState("");
+  const [newCoGst, setNewCoGst] = useState("");
+  const [newAdminName, setNewAdminName] = useState("");
+  const [newAdminEmail, setNewAdminEmail] = useState("");
+  const [newAdminPhone, setNewAdminPhone] = useState("");
+  const [newAdminPassword, setNewAdminPassword] = useState("");
 
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -123,6 +142,39 @@ export default function CompanyPage() {
     };
     reader.readAsDataURL(file);
   }
+
+  const onboard = useMutation({
+    mutationFn: () =>
+      api("/companies/onboard", {
+        method: "POST",
+        body: JSON.stringify({
+          name: newCoName.trim(),
+          code: newCoCode.trim() || null,
+          phone: newCoPhone.trim() || null,
+          email: newCoEmail.trim() || null,
+          gst: newCoGst.trim() || null,
+          admin_name: newAdminName.trim(),
+          admin_email: newAdminEmail.trim(),
+          admin_phone: newAdminPhone.trim() || null,
+          admin_password: newAdminPassword,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tenant-companies"] });
+      setShowOnboard(false);
+      setNewCoName("");
+      setNewCoCode("");
+      setNewCoPhone("");
+      setNewCoEmail("");
+      setNewCoGst("");
+      setNewAdminName("");
+      setNewAdminEmail("");
+      setNewAdminPhone("");
+      setNewAdminPassword("");
+      toast({ title: "Company onboarded", description: "Tenant company, default roles, visit template, and Company Admin created.", tone: "success" });
+    },
+    onError: (error) => toast({ title: "Could not onboard company", description: error instanceof Error ? error.message : "Error", tone: "error" }),
+  });
 
   return (
     <AppShell>
@@ -242,6 +294,72 @@ export default function CompanyPage() {
             </div>
           )}
         </Card>
+
+        {isSuperAdmin && (
+          <Card className="p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-lg font-black text-brand-900">SaaS Tenant Companies</h3>
+                <p className="text-sm text-slate-500">Onboard and manage isolated pharmaceutical companies on this platform.</p>
+              </div>
+              <Button type="button" onClick={() => setShowOnboard((v) => !v)}>
+                <Plus size={15} /> {showOnboard ? "Close Onboarding" : "Onboard New Company"}
+              </Button>
+            </div>
+
+            {showOnboard && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+                <div className="text-xs font-bold uppercase tracking-wide text-slate-500">New Pharmaceutical Tenant &amp; Initial Admin</div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <label className="text-sm"><span className="text-xs text-slate-500">Company Name *</span><input value={newCoName} onChange={(e) => setNewCoName(e.target.value)} placeholder="e.g. Apex Pharma Pvt Ltd" className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Company Code</span><input value={newCoCode} onChange={(e) => setNewCoCode(e.target.value)} placeholder="e.g. APEX" className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Company GSTIN</span><input value={newCoGst} onChange={(e) => setNewCoGst(e.target.value)} placeholder="Optional GSTIN" className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Company Phone</span><input value={newCoPhone} onChange={(e) => setNewCoPhone(e.target.value)} className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Company Email</span><input value={newCoEmail} onChange={(e) => setNewCoEmail(e.target.value)} className="mt-1" /></label>
+                  <div className="hidden sm:block" />
+                  <label className="text-sm"><span className="text-xs text-slate-500">Admin Full Name *</span><input value={newAdminName} onChange={(e) => setNewAdminName(e.target.value)} placeholder="Company Admin Name" className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Admin Login Email *</span><input type="email" value={newAdminEmail} onChange={(e) => setNewAdminEmail(e.target.value)} placeholder="admin@company.com" className="mt-1" /></label>
+                  <label className="text-sm"><span className="text-xs text-slate-500">Admin Password *</span><input type="password" value={newAdminPassword} onChange={(e) => setNewAdminPassword(e.target.value)} placeholder="Min 6 characters" className="mt-1" /></label>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="secondary" onClick={() => setShowOnboard(false)}>Cancel</Button>
+                  <Button
+                    type="button"
+                    disabled={!newCoName.trim() || !newAdminName.trim() || !newAdminEmail.trim() || newAdminPassword.length < 6 || onboard.isPending}
+                    onClick={() => onboard.mutate()}
+                  >
+                    {onboard.isPending ? "Onboarding..." : "Create Tenant & Admin"}
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase text-slate-400">
+                    <th className="py-2 pr-3">Company</th>
+                    <th className="py-2 pr-3">Code</th>
+                    <th className="py-2 pr-3">Email</th>
+                    <th className="py-2 pr-3">Phone</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(tenants.data?.items ?? []).map((t) => (
+                    <tr key={t.id} className="border-b border-slate-100">
+                      <td className="py-2.5 pr-3 font-semibold text-slate-900">{t.name}</td>
+                      <td className="py-2.5 pr-3">{t.code ?? "-"}</td>
+                      <td className="py-2.5 pr-3">{t.email ?? "-"}</td>
+                      <td className="py-2.5 pr-3">{t.phone ?? "-"}</td>
+                      <td className="py-2.5"><Badge tone={t.is_active ? "green" : "slate"}>{t.is_active ? "Active" : "Inactive"}</Badge></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </Card>
+        )}
       </div>
     </AppShell>
   );

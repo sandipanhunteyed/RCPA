@@ -46,6 +46,8 @@ class Company(UUIDMixin, TimestampMixin, Base):
     grace_early_minutes: Mapped[int] = mapped_column(default=10)
     weekly_off_day: Mapped[str] = mapped_column(String(12), default="sun")
     imei_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    is_tenant: Mapped[bool] = mapped_column(Boolean, default=False)
+    owner_company_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("companies.id", ondelete="SET NULL"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 

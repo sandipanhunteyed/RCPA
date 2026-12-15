@@ -3,20 +3,24 @@ import uuid
 from io import StringIO
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import Response
-from pydantic import BaseModel, ValidationError
-from sqlalchemy import select
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import ListParams, assert_role, current_user, db_session
+from app.core.security import hash_password
 from app.models.audit import AuditLog
-from app.models.user import Company, RoleCode, User
+from app.models.user import Company, Permission, Role, RoleCode, User
+from app.models.visit_template import VisitTemplate
 from app.repositories.base import Repository
 from app.schemas.common import BaseRead, Page
+from app.seed import DEFAULT_PERMISSION_MAP
 from app.services.audit_service import audit
 from app.services.master_csv_service import import_metadata_payload, sample_csv_response
 from app.services.master_import_service import load_csv_rows, make_summary, normalize_headers, validate_headers
+from app.services.visit_template_service import _seed_sections
 
 router = APIRouter(prefix="/companies", tags=["companies"])
 repo = Repository(Company)
@@ -34,6 +38,7 @@ class CompanyCreate(BaseModel):
     logo_url: str | None = None
     brand_tagline: str | None = None
     primary_color: str | None = None
+    is_tenant: bool = False
     is_active: bool = True
 
 
@@ -49,6 +54,7 @@ class CompanyUpdate(BaseModel):
     logo_url: str | None = None
     brand_tagline: str | None = None
     primary_color: str | None = None
+    is_tenant: bool | None = None
     is_active: bool | None = None
 
 
@@ -64,6 +70,31 @@ class CompanyRead(BaseRead):
     logo_url: str | None = None
     brand_tagline: str | None = None
     primary_color: str | None = None
+    is_tenant: bool = False
+    owner_company_id: uuid.UUID | None = None
+
+
+class TenantOnboardRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    code: str | None = Field(default=None, max_length=40)
+    phone: str | None = Field(default=None, max_length=32)
+    email: str | None = Field(default=None, max_length=180)
+    address: str | None = Field(default=None, max_length=500)
+    gst: str | None = Field(default=None, max_length=60)
+    pan: str | None = Field(default=None, max_length=20)
+    website: str | None = Field(default=None, max_length=255)
+    brand_tagline: str | None = Field(default=None, max_length=120)
+    primary_color: str | None = Field(default="#2563EB", max_length=20)
+    admin_name: str = Field(min_length=2, max_length=120)
+    admin_email: str = Field(min_length=4, max_length=180)
+    admin_phone: str | None = Field(default=None, max_length=32)
+    admin_password: str = Field(min_length=6, max_length=128)
+
+
+class TenantOnboardResponse(BaseModel):
+    company: CompanyRead
+    admin_user_id: uuid.UUID
+    admin_email: str
 
 
 def _read_company(item: Company) -> dict:
@@ -158,17 +189,79 @@ async def _run_company_import(content: str, db: AsyncSession, user: User, persis
     return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors)
 
 
-@router.get("", response_model=Page)
-async def list_companies(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
+def _is_super_admin(user: User) -> bool:
+    return bool(user.role and user.role.code == RoleCode.SUPER_ADMIN.value)
+
+
+def _assert_can_manage_company_record(user: User, item: Company) -> None:
+    if _is_super_admin(user):
+        return
     assert_role(user, RoleCode.ADMIN)
-    items, total = await repo.list(db, None, params.search, params.page, params.size, params.sort, {"is_active": params.is_active, "is_deleted": params.is_deleted})
+    if item.is_tenant:
+        if item.id != user.company_id:
+            raise HTTPException(403, "Cannot access or modify another tenant company")
+        return
+    if item.owner_company_id is not None and item.owner_company_id != user.company_id:
+        raise HTTPException(403, "Cannot access or modify another company's manufacturer record")
+
+
+async def _list_scoped_companies(
+    db: AsyncSession,
+    user: User,
+    params: ListParams,
+    is_tenant: bool | None = None,
+    limit: int | None = None,
+) -> tuple[list[Company], int]:
+    stmt = select(Company)
+    if not _is_super_admin(user):
+        # Company admins/users see ONLY their own tenant company + shared/private non-tenant
+        # manufacturer records, never other SaaS tenants.
+        stmt = stmt.where(
+            or_(
+                Company.id == user.company_id,
+                (Company.is_tenant.is_(False)) & (or_(Company.owner_company_id.is_(None), Company.owner_company_id == user.company_id)),
+            )
+        )
+    if is_tenant is not None:
+        stmt = stmt.where(Company.is_tenant.is_(is_tenant))
+    if params.is_deleted is not None:
+        stmt = stmt.where(Company.is_deleted.is_(params.is_deleted))
+    else:
+        stmt = stmt.where(Company.is_deleted.is_(False))
+    if params.is_active is not None:
+        stmt = stmt.where(Company.is_active.is_(params.is_active))
+    if params.search:
+        term = f"%{params.search.strip()}%"
+        stmt = stmt.where(or_(Company.name.ilike(term), Company.code.ilike(term), Company.email.ilike(term)))
+
+    total = int((await db.scalar(select(func.count()).select_from(stmt.subquery()))) or 0)
+    page_size = limit or params.size
+    offset = 0 if limit else (params.page - 1) * params.size
+    rows = list((await db.scalars(stmt.order_by(Company.name.asc()).offset(offset).limit(page_size))).all())
+    return rows, total
+
+
+@router.get("", response_model=Page)
+async def list_companies(
+    is_tenant: bool | None = Query(default=None),
+    params: ListParams = Depends(),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> Page:
+    assert_role(user, RoleCode.ADMIN)
+    items, total = await _list_scoped_companies(db, user, params, is_tenant=is_tenant)
     return Page(items=[_read_company(item) for item in items], total=total, page=params.page, size=params.size)
 
 
 @router.get("/export.csv")
-async def export_companies(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
+async def export_companies(
+    is_tenant: bool | None = Query(default=None),
+    params: ListParams = Depends(),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> Response:
     assert_role(user, RoleCode.ADMIN)
-    items, _ = await repo.list(db, None, params.search, 1, 5000, params.sort, {"is_active": params.is_active, "is_deleted": params.is_deleted})
+    items, _ = await _list_scoped_companies(db, user, params, is_tenant=is_tenant, limit=5000)
     return _csv_response("companies.csv", [_read_company(item) for item in items])
 
 
@@ -206,13 +299,108 @@ async def bulk_import_companies(file: UploadFile = File(...), db: AsyncSession =
     return await commit_company_import(file=file, db=db, user=user)
 
 
+@router.post("/onboard", response_model=TenantOnboardResponse)
+async def onboard_tenant_company(data: TenantOnboardRequest, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> TenantOnboardResponse:
+    assert_role(user, RoleCode.SUPER_ADMIN)
+    existing_company = await db.scalar(select(Company).where(Company.name.ilike(data.name.strip()), Company.is_deleted.is_(False)))
+    if existing_company:
+        raise HTTPException(409, "A company with this name already exists")
+    if data.code:
+        existing_code = await db.scalar(select(Company).where(Company.code.ilike(data.code.strip()), Company.is_deleted.is_(False)))
+        if existing_code:
+            raise HTTPException(409, "A company with this code already exists")
+    existing_email = await db.scalar(select(User).where(User.email == data.admin_email.strip().lower(), User.is_deleted.is_(False)))
+    if existing_email:
+        raise HTTPException(409, "A user with this admin email already exists")
+
+    company = Company(
+        name=data.name.strip(),
+        code=data.code.strip().upper() if data.code else None,
+        phone=data.phone,
+        email=data.email,
+        address=data.address,
+        gst=data.gst,
+        pan=data.pan,
+        website=data.website,
+        brand_tagline=data.brand_tagline or "Pharmaceutical Field Force & RCPA",
+        primary_color=data.primary_color or "#2563EB",
+        is_tenant=True,
+        is_active=True,
+    )
+    db.add(company)
+    await db.flush()
+
+    perms_by_code = {p.code: p for p in (await db.scalars(select(Permission))).all()}
+    role_specs = [
+        (RoleCode.ADMIN.value, "Company Admin", "Full administrative access for this company"),
+        (RoleCode.MANAGER.value, "Manager", "Team supervision, approvals, and reporting"),
+        (RoleCode.FIELD_STAFF.value, "Field Staff / MR", "Field visits, attendance, orders, and requests"),
+    ]
+    admin_role: Role | None = None
+    for code, name, desc in role_specs:
+        role = Role(company_id=company.id, name=name, code=code, description=desc, is_active=True)
+        role.permissions = [perms_by_code[p] for p in DEFAULT_PERMISSION_MAP.get(code, []) if p in perms_by_code]
+        db.add(role)
+        if code == RoleCode.ADMIN.value:
+            admin_role = role
+    await db.flush()
+
+    admin_user = User(
+        company_id=company.id,
+        role_id=admin_role.id,
+        name=data.admin_name.strip(),
+        email=data.admin_email.strip().lower(),
+        phone=data.admin_phone,
+        hashed_password=hash_password(data.admin_password),
+        device_lock_enabled=False,
+        is_active=True,
+    )
+    db.add(admin_user)
+    await db.flush()
+
+    template = VisitTemplate(
+        company_id=company.id,
+        name="Standard Retailer Visit",
+        description="Default RCPA & Retailer Visit workflow",
+        is_default=True,
+        is_active=True,
+    )
+    db.add(template)
+    await db.flush()
+    _seed_sections(template)
+
+    await audit(
+        db,
+        company.id,
+        user.id,
+        "companies",
+        company.id,
+        "company.onboarded",
+        after={"name": company.name, "code": company.code, "admin_email": admin_user.email},
+    )
+    await db.commit()
+    await db.refresh(company)
+    return TenantOnboardResponse(
+        company=CompanyRead.model_validate(company),
+        admin_user_id=admin_user.id,
+        admin_email=admin_user.email,
+    )
+
+
 @router.post("", response_model=CompanyRead)
 async def create_company(data: CompanyCreate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Company:
-    assert_role(user, RoleCode.ADMIN)
-    item = Company(**data.model_dump())
+    if data.is_tenant:
+        assert_role(user, RoleCode.SUPER_ADMIN)
+    else:
+        assert_role(user, RoleCode.ADMIN)
+    payload = data.model_dump()
+    if not _is_super_admin(user):
+        payload["is_tenant"] = False
+        payload["owner_company_id"] = user.company_id
+    item = Company(**payload)
     db.add(item)
     await db.flush()
-    await audit(db, item.id, user.id, "companies", item.id, "create", after=data.model_dump(mode="json"))
+    await audit(db, item.id if item.is_tenant else user.company_id, user.id, "companies", item.id, "create", after=data.model_dump(mode="json"))
     await db.commit()
     await db.refresh(item)
     return item
@@ -220,25 +408,27 @@ async def create_company(data: CompanyCreate, db: AsyncSession = Depends(db_sess
 
 @router.get("/{item_id}", response_model=CompanyRead)
 async def get_company(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Company:
-    if item_id != user.company_id:
-        assert_role(user, RoleCode.ADMIN)
     item = await repo.get(db, item_id)
     if not item:
         raise HTTPException(404, "Company not found")
+    if item.id != user.company_id:
+        _assert_can_manage_company_record(user, item)
     return item
 
 
 @router.patch("/{item_id}", response_model=CompanyRead)
 async def update_company(item_id: uuid.UUID, data: CompanyUpdate, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Company:
-    assert_role(user, RoleCode.ADMIN)
     item = await repo.get(db, item_id)
     if not item:
         raise HTTPException(404, "Company not found")
+    _assert_can_manage_company_record(user, item)
     before = _read_company(item)
     values = data.model_dump(exclude_unset=True)
+    if not _is_super_admin(user):
+        values.pop("is_tenant", None)
     for key, value in values.items():
         setattr(item, key, value)
-    await audit(db, item.id, user.id, "companies", item.id, "update", before=before, after=values)
+    await audit(db, item.id if item.is_tenant else user.company_id, user.id, "companies", item.id, "update", before=before, after=values)
     await db.commit()
     await db.refresh(item)
     return item
@@ -246,26 +436,34 @@ async def update_company(item_id: uuid.UUID, data: CompanyUpdate, db: AsyncSessi
 
 @router.delete("/{item_id}")
 async def delete_company(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
-    assert_role(user, RoleCode.ADMIN)
     item = await repo.get(db, item_id)
     if not item:
         raise HTTPException(404, "Company not found")
+    if item.is_tenant:
+        assert_role(user, RoleCode.SUPER_ADMIN)
+        if item.id == user.company_id:
+            raise HTTPException(422, "Cannot delete your own active tenant company")
+    else:
+        _assert_can_manage_company_record(user, item)
     item.is_deleted = True
     item.is_active = False
-    await audit(db, item.id, user.id, "companies", item.id, "delete")
+    await audit(db, item.id if item.is_tenant else user.company_id, user.id, "companies", item.id, "delete")
     await db.commit()
     return {"ok": True}
 
 
 @router.post("/{item_id}/restore", response_model=CompanyRead)
 async def restore_company(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Company:
-    assert_role(user, RoleCode.ADMIN)
     item = await db.get(Company, item_id)
     if not item:
         raise HTTPException(404, "Company not found")
+    if item.is_tenant:
+        assert_role(user, RoleCode.SUPER_ADMIN)
+    else:
+        _assert_can_manage_company_record(user, item)
     item.is_deleted = False
     item.is_active = True
-    await audit(db, item.id, user.id, "companies", item.id, "restore")
+    await audit(db, item.id if item.is_tenant else user.company_id, user.id, "companies", item.id, "restore")
     await db.commit()
     await db.refresh(item)
     return item
@@ -273,7 +471,10 @@ async def restore_company(item_id: uuid.UUID, db: AsyncSession = Depends(db_sess
 
 @router.get("/{item_id}/audit")
 async def audit_history(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
-    assert_role(user, RoleCode.ADMIN)
+    item = await db.get(Company, item_id)
+    if not item:
+        raise HTTPException(404, "Company not found")
+    _assert_can_manage_company_record(user, item)
     rows = list((await db.scalars(select(AuditLog).where(AuditLog.entity_type == "companies", AuditLog.entity_id == item_id).order_by(AuditLog.created_at.desc()).limit(100))).all())
     items = [{"id": str(row.id), "action": row.action, "actor_id": str(row.actor_id) if row.actor_id else None, "before": row.before, "after": row.after, "created_at": row.created_at.isoformat()} for row in rows]
     return Page(items=items, total=len(items), page=1, size=100)
@@ -281,15 +482,18 @@ async def audit_history(item_id: uuid.UUID, db: AsyncSession = Depends(db_sessio
 
 @router.post("/{source_id}/merge/{target_id}")
 async def merge_company(source_id: uuid.UUID, target_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
-    assert_role(user, RoleCode.ADMIN)
     if source_id == target_id:
         raise HTTPException(422, "Source and target must be different")
     source = await repo.get(db, source_id)
     target = await repo.get(db, target_id)
     if not source or not target:
         raise HTTPException(404, "Company not found")
+    if source.is_tenant or target.is_tenant:
+        assert_role(user, RoleCode.SUPER_ADMIN)
+    else:
+        _assert_can_manage_company_record(user, source)
     source.is_deleted = True
     source.is_active = False
-    await audit(db, source.id, user.id, "companies", source.id, "merge_duplicate", after={"target_id": str(target.id)})
+    await audit(db, source.id if source.is_tenant else user.company_id, user.id, "companies", source.id, "merge_duplicate", after={"target_id": str(target.id)})
     await db.commit()
     return {"ok": True}

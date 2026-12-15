@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.master import Competitor, Doctor, Product, Retailer
-from app.models.survey import SurveyEntry
+from app.models.retailer_visit import RetailerVisit, RetailerVisitProduct, VisitStatus
 from app.models.user import User
 from app.schemas.dashboard import ChartPoint, DashboardSummary
 
@@ -12,18 +12,25 @@ from app.schemas.dashboard import ChartPoint, DashboardSummary
 async def summary(db: AsyncSession, company_id: uuid.UUID) -> DashboardSummary:
     rows = (
         await db.execute(
-            select(SurveyEntry.status, func.count())
-            .where(SurveyEntry.company_id == company_id, SurveyEntry.is_deleted.is_(False))
-            .group_by(SurveyEntry.status)
+            select(RetailerVisit.status, func.count())
+            .where(RetailerVisit.company_id == company_id)
+            .group_by(RetailerVisit.status)
         )
     ).all()
-    counts = {status.value: count for status, count in rows}
-    total = sum(counts.values())
+    counts = {str(status): int(count) for status, count in rows}
+    draft_count = (
+        counts.get(VisitStatus.DRAFT.value, 0)
+        + counts.get(VisitStatus.CHECKED_IN.value, 0)
+        + counts.get(VisitStatus.IN_PROGRESS.value, 0)
+    )
+    submitted_count = counts.get(VisitStatus.SUBMITTED.value, 0)
+    cancelled_count = counts.get(VisitStatus.CANCELLED.value, 0)
+    total = draft_count + submitted_count + cancelled_count
     return DashboardSummary(
         total_entries=total,
-        draft=counts.get("draft", 0),
-        submitted=counts.get("submitted", 0),
-        archived=counts.get("archived", 0),
+        draft=draft_count,
+        submitted=submitted_count,
+        archived=cancelled_count,
     )
 
 
@@ -42,9 +49,14 @@ async def simple_count_by(db: AsyncSession, company_id: uuid.UUID, model, name_c
 async def product_progress(db: AsyncSession, company_id: uuid.UUID) -> list[ChartPoint]:
     rows = (
         await db.execute(
-            select(Product.name, func.count(SurveyEntry.id))
-            .join(SurveyEntry, SurveyEntry.product_id == Product.id)
-            .where(Product.company_id == company_id, Product.is_deleted.is_(False), SurveyEntry.is_deleted.is_(False))
+            select(Product.name, func.count(RetailerVisitProduct.id))
+            .join(RetailerVisitProduct, RetailerVisitProduct.product_id == Product.id)
+            .join(RetailerVisit, RetailerVisit.id == RetailerVisitProduct.retailer_visit_id)
+            .where(
+                Product.company_id == company_id,
+                Product.is_deleted.is_(False),
+                RetailerVisit.status != VisitStatus.CANCELLED.value,
+            )
             .group_by(Product.name)
             .order_by(Product.name.asc())
         )
@@ -53,15 +65,18 @@ async def product_progress(db: AsyncSession, company_id: uuid.UUID) -> list[Char
 
 
 async def team_performance(db: AsyncSession, company_id: uuid.UUID) -> list[ChartPoint]:
-    """Submission volume per field-staff user -- distinct from product_progress (which counts
-    entries per Product). Was previously wired to product_progress by mistake."""
+    """Visit volume per field-staff user from RetailerVisit."""
     rows = (
         await db.execute(
-            select(User.name, func.count(SurveyEntry.id))
-            .join(SurveyEntry, SurveyEntry.submitted_by == User.id)
-            .where(User.company_id == company_id, User.is_deleted.is_(False), SurveyEntry.is_deleted.is_(False))
+            select(User.name, func.count(RetailerVisit.id))
+            .join(RetailerVisit, RetailerVisit.mr_user_id == User.id)
+            .where(
+                User.company_id == company_id,
+                User.is_deleted.is_(False),
+                RetailerVisit.status != VisitStatus.CANCELLED.value,
+            )
             .group_by(User.name)
-            .order_by(func.count(SurveyEntry.id).desc())
+            .order_by(func.count(RetailerVisit.id).desc())
             .limit(20)
         )
     ).all()

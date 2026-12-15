@@ -45,6 +45,7 @@ const ADMIN_ROLES = ["admin", "super_admin"];
 export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Core" },
   { href: "/tour-plans", label: "Tour Plans (MTP / STP)", icon: CalendarDays, group: "Core" },
+  { href: "/dcr", label: "Daily Call Report (DCR)", icon: ClipboardList, group: "Core" },
   { href: "/doctors", label: "Doctor Core", icon: Stethoscope, group: "Core" },
   { href: "/camps", label: "Campaign Doctor", icon: ClipboardList, group: "Core" },
   { href: "/doctor-brf", label: "Doctor BRF", icon: FileText, group: "Core" },

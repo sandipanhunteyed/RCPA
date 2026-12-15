@@ -37,6 +37,7 @@ export const NAV_GROUP_ORDER = [
   "HRM",
   "Billing & Stock",
   "Masters & Setup",
+  "Settings & Administration",
 ] as const;
 
 const WORKFORCE_ROLES = ["admin", "super_admin", "manager"];
@@ -78,10 +79,13 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/visit-templates", label: "Visit Templates", icon: FileText, group: "Masters & Setup", roles: ADMIN_ROLES },
   { href: "/admin/setup-wizard", label: "Setup Wizard", icon: Layers, group: "Masters & Setup", roles: ADMIN_ROLES },
   { href: "/admin/system-readiness", label: "System Readiness", icon: BarChart3, group: "Masters & Setup", roles: ADMIN_ROLES },
-  { href: "/admin/users?tab=matrix", label: "Roles & Permissions", icon: Users, group: "Masters & Setup", roles: ADMIN_ROLES },
-  { href: "/admin/users?tab=audit", label: "Audit Logs", icon: FileText, group: "Masters & Setup", roles: ADMIN_ROLES },
-  { href: "/admin/company", label: "Company Settings", icon: Building2, group: "Masters & Setup", roles: ADMIN_ROLES },
-  { href: "/admin/tenants", label: "Tenant Management", icon: Building2, group: "Masters & Setup", roles: ["super_admin"] },
+
+  { href: "/admin/company", label: "Company Settings", icon: Building2, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/users?tab=users", label: "Employee Management", icon: Users, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/roles-permissions", label: "Roles & Permissions", icon: Users, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/users?tab=hierarchy", label: "Reporting Hierarchy", icon: Users, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/users?tab=audit", label: "Audit Logs", icon: FileText, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/tenants", label: "Tenant Management", icon: Building2, group: "Settings & Administration", roles: ["super_admin"] },
 ];
 
 export function parseNavHref(href: string): { pathname: string; params: URLSearchParams } {

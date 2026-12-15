@@ -200,7 +200,7 @@ async def revoke_session(
 
 @router.get("/me", response_model=MeResponse)
 async def me(user: User = Depends(current_user)) -> MeResponse:
-    return MeResponse(id=user.id, company_id=user.company_id, name=user.name, email=user.email, role=user.role.code, permissions=[p.code for p in user.role.permissions])
+    return MeResponse(id=user.id, company_id=user.company_id, name=user.name, email=user.email, role=user.role.code, permissions=sorted(user.effective_permission_codes))
 
 
 class ChangePasswordRequest(BaseModel):

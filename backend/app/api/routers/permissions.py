@@ -38,6 +38,8 @@ async def get_role_permissions(role_id: uuid.UUID, db: AsyncSession = Depends(db
     role = await db.get(Role, role_id)
     if not role or role.company_id != user.company_id or role.is_deleted:
         raise HTTPException(404, "Role not found")
+    if role.code == RoleCode.SUPER_ADMIN.value and user.role.code != RoleCode.SUPER_ADMIN.value:
+        raise HTTPException(403, "Tenant Admin cannot view Super Admin permissions")
     return [PermissionRead.model_validate(permission, from_attributes=True) for permission in sorted(role.permissions, key=lambda item: item.code)]
 
 
@@ -47,6 +49,8 @@ async def update_role_permissions(role_id: uuid.UUID, data: RolePermissionsUpdat
     role = await db.get(Role, role_id)
     if not role or role.company_id != user.company_id or role.is_deleted:
         raise HTTPException(404, "Role not found")
+    if role.code == RoleCode.SUPER_ADMIN.value and user.role.code != RoleCode.SUPER_ADMIN.value:
+        raise HTTPException(403, "Tenant Admin cannot modify Super Admin permissions")
 
     cleaned_codes = sorted({code.strip() for code in data.permission_codes if code and code.strip()})
     before_codes = sorted(permission.code for permission in role.permissions)

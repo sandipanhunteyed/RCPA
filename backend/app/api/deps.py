@@ -44,14 +44,26 @@ def require_roles(*roles: RoleCode) -> Callable:
     return dependency
 
 
+def has_permission(user: User, *permissions: str) -> bool:
+    if user.role and user.role.code == RoleCode.SUPER_ADMIN.value:
+        return True
+    effective = user.effective_permission_codes
+    for perm in permissions:
+        if perm in effective:
+            return True
+        module = perm.split(".", 1)[0]
+        if f"{module}.manage" in effective:
+            return True
+    return False
+
+
 def require_permissions(*permissions: str, roles: tuple[RoleCode, ...] = ()) -> Callable:
     async def dependency(user: User = Depends(current_user)) -> User:
         if user.role.code == RoleCode.SUPER_ADMIN.value:
             return user
         if roles and user.role.code in {role.value for role in roles}:
             return user
-        user_permissions = {permission.code for permission in user.role.permissions}
-        if permissions and set(permissions).issubset(user_permissions):
+        if permissions and all(has_permission(user, perm) for perm in permissions):
             return user
         raise HTTPException(403, "Insufficient permissions")
 

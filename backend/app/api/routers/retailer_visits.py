@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import current_user, db_session
+from app.api.deps import current_user, db_session, has_permission
 from app.models.audit import AuditLog
 from app.models.order import Order
 from app.models.retailer_visit import RetailerVisit, VisitStatus
@@ -43,6 +43,8 @@ router = APIRouter(tags=["retailer-visits"])
 async def create_retailer_visit(
     data: RetailerVisitCreate, request: Request, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)
 ) -> RetailerVisit:
+    if not has_permission(user, "rcpa.create", "chemist_visits.create", "survey.create"):
+        raise HTTPException(403, "Insufficient permissions for Chemist Visits / RCPA")
     await verify_and_bind_device_imei(db, user, request)
     return await create_visit(db, user, data, request=request)
 
@@ -62,6 +64,8 @@ async def list_retailer_visits(
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> Page:
+    if not has_permission(user, "rcpa.view", "chemist_visits.view", "survey.view"):
+        raise HTTPException(403, "Insufficient permissions for Chemist Visits / RCPA")
     items, total = await list_visits(
         db,
         user,

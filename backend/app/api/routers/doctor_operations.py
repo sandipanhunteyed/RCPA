@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import current_user, db_session, require_permissions
+from app.api.deps import current_user, db_session, has_permission, require_permissions
 from app.core.security import utcnow
 from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
 from app.models.master import Doctor
@@ -82,6 +82,8 @@ async def list_doctor_calls(
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> list[DoctorCall]:
+    if not has_permission(user, "doctor_visits.view", "doctors.view"):
+        raise HTTPException(403, "Insufficient permissions for Doctor Visits")
     stmt = select(DoctorCall).where(DoctorCall.company_id == user.company_id)
     if doctor_id:
         stmt = stmt.where(DoctorCall.doctor_id == doctor_id)
@@ -95,6 +97,8 @@ async def create_doctor_call(
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> DoctorCall:
+    if not has_permission(user, "doctor_visits.create", "doctors.create", "doctors.view"):
+        raise HTTPException(403, "Insufficient permissions for Doctor Visits")
     doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
     if not doc:
         raise HTTPException(404, "Doctor not found")

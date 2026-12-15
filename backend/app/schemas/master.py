@@ -532,8 +532,9 @@ class DoctorRead(BaseRead):
 
 class RoleCreate(BaseModel):
     name: str
-    code: str
+    code: str = "field_staff"
     description: str | None = None
+    permission_codes: list[str] = []
     is_active: bool = True
 
 
@@ -549,6 +550,8 @@ class RoleRead(BaseRead):
     name: str
     code: str
     description: str | None = None
+    users_count: int = 0
+    permission_codes: list[str] = []
 
 
 class UserCreate(BaseModel):
@@ -570,6 +573,7 @@ class UserUpdate(BaseModel):
     territory_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
     phone: str | None = None
+    permission_overrides: dict | None = None
     is_active: bool | None = None
 
 
@@ -582,4 +586,5 @@ class UserRead(ORMModel):
     role_id: uuid.UUID
     territory_id: uuid.UUID | None = None
     manager_id: uuid.UUID | None = None
+    permission_overrides: dict = {}
     is_active: bool

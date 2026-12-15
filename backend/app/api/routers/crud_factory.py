@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import ListParams, assert_role, current_user, db_session
+from app.api.deps import ListParams, assert_role, current_user, db_session, has_permission
 from app.core.security import hash_password
 from app.models.audit import AuditLog
 from app.models.beat import Beat
@@ -312,8 +312,12 @@ def crud_router(
 
         return make_summary(len(rows), valid_rows, created, updated, skipped, failed, errors, preview_token=None if persist else preview_token_for_content(actor=user, master_key=tag, content=content))
 
+    GATED_MASTERS = {"products", "retailers", "doctors", "hospitals", "competitors", "territories"}
+
     @router.get("", response_model=Page)
     async def list_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Page:
+        if tag in GATED_MASTERS and not has_permission(user, f"{tag}.view"):
+            raise HTTPException(403, f"Missing permission: {tag}.view")
         items, total = await repo.list(
             db, user.company_id if hasattr(model, "company_id") else None, params.search, params.page, params.size, params.sort,
             {"is_active": params.is_active, "is_deleted": params.is_deleted},
@@ -322,6 +326,8 @@ def crud_router(
 
     @router.get("/export.csv")
     async def export_items(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
+        if tag in GATED_MASTERS and not has_permission(user, f"{tag}.export", f"{tag}.view"):
+            raise HTTPException(403, f"Missing permission: {tag}.export")
         items, _ = await repo.list(
             db, user.company_id if hasattr(model, "company_id") else None, params.search, 1, 5000, params.sort,
             {"is_active": params.is_active, "is_deleted": params.is_deleted},
@@ -376,7 +382,8 @@ def crud_router(
 
     @router.post("", response_model=read_schema)
     async def create_item(data: create_schema, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Any:
-        assert_role(user, *ADMIN_ROLES)
+        if not (user.role and user.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}) and not has_permission(user, f"{tag}.create"):
+            raise HTTPException(403, f"Missing permission: {tag}.create")
         payload = data.model_dump(mode="json")
         if model is Doctor:
             payload = await _prepare_doctor_payload(db, user, payload)
@@ -398,6 +405,8 @@ def crud_router(
 
     @router.get("/{item_id}", response_model=read_schema)
     async def get_item(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Any:
+        if tag in GATED_MASTERS and not has_permission(user, f"{tag}.view"):
+            raise HTTPException(403, f"Missing permission: {tag}.view")
         item = await repo.get(db, item_id, user.company_id if hasattr(model, "company_id") else None)
         if not item:
             raise HTTPException(404, "Record not found")
@@ -405,7 +414,8 @@ def crud_router(
 
     @router.patch("/{item_id}", response_model=read_schema)
     async def update_item(item_id: uuid.UUID, data: update_schema, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Any:
-        assert_role(user, *ADMIN_ROLES)
+        if not (user.role and user.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}) and not has_permission(user, f"{tag}.edit"):
+            raise HTTPException(403, f"Missing permission: {tag}.edit")
         item = await repo.get(db, item_id, user.company_id if hasattr(model, "company_id") else None)
         if not item:
             raise HTTPException(404, "Record not found")
@@ -435,7 +445,8 @@ def crud_router(
 
     @router.delete("/{item_id}")
     async def delete_item(item_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, bool]:
-        assert_role(user, *ADMIN_ROLES)
+        if not (user.role and user.role.code in {RoleCode.SUPER_ADMIN.value, RoleCode.ADMIN.value}) and not has_permission(user, f"{tag}.delete"):
+            raise HTTPException(403, f"Missing permission: {tag}.delete")
         item = await repo.get(db, item_id, user.company_id if hasattr(model, "company_id") else None)
         if not item:
             raise HTTPException(404, "Record not found")

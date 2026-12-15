@@ -91,9 +91,18 @@ class User(UUIDMixin, TimestampMixin, Base):
     hashed_password: Mapped[str] = mapped_column(String(255))
     registered_device_imei: Mapped[str | None] = mapped_column(String(80), index=True)
     device_lock_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    permission_overrides: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     role: Mapped[Role] = relationship(lazy="selectin")
+
+    @property
+    def effective_permission_codes(self) -> set[str]:
+        base = {p.code for p in (self.role.permissions if self.role else [])}
+        overrides = self.permission_overrides or {}
+        grants = set(overrides.get("grant") or [])
+        revokes = set(overrides.get("revoke") or [])
+        return (base | grants) - revokes
 
 
 class RefreshSession(UUIDMixin, TimestampMixin, Base):

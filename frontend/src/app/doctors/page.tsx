@@ -70,6 +70,9 @@ export default function DoctorCorePage() {
   const [schedDay, setSchedDay] = useState(0);
   const [schedStart, setSchedStart] = useState("10:00");
   const [schedEnd, setSchedEnd] = useState("13:00");
+  const [geotagDays, setGeotagDays] = useState("Mon - Sat");
+  const [geotagStart, setGeotagStart] = useState("09:30");
+  const [geotagEnd, setGeotagEnd] = useState("13:00");
 
   // Call form
   const [callDate, setCallDate] = useState(today());
@@ -191,8 +194,8 @@ export default function DoctorCorePage() {
   });
 
   const addGeotag = useMutation({
-    mutationFn: () =>
-      api("/doctor-practice-locations", {
+    mutationFn: async () => {
+      const created = await api<{ id: string }>("/doctor-practice-locations", {
         method: "POST",
         body: JSON.stringify({
           doctor_id: selectedDoctor?.id,
@@ -206,7 +209,37 @@ export default function DoctorCorePage() {
           location_source: lat && lng ? "gps" : "manual",
           location_verification_status: lat && lng ? "pending" : "unverified",
         }),
-      }),
+      });
+      if (created?.id && geotagStart && geotagEnd) {
+        const dows =
+          geotagDays === "Daily (Mon - Sun)"
+            ? [0, 1, 2, 3, 4, 5, 6]
+            : geotagDays === "Mon - Fri"
+              ? [0, 1, 2, 3, 4]
+              : geotagDays === "Mon, Wed, Fri"
+                ? [0, 2, 4]
+                : geotagDays === "Tue, Thu, Sat"
+                  ? [1, 3, 5]
+                  : geotagDays === "Sat - Sun"
+                    ? [5, 6]
+                    : [0, 1, 2, 3, 4, 5];
+        await Promise.all(
+          dows.map((dow) =>
+            api("/doctor-practice-schedules", {
+              method: "POST",
+              body: JSON.stringify({
+                practice_location_id: created.id,
+                day_of_week: dow,
+                start_time: geotagStart,
+                end_time: geotagEnd,
+                frequency: "weekly",
+              }),
+            })
+          )
+        );
+      }
+      return created;
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["doctor-geotags-queue"] });
       qc.invalidateQueries({ queryKey: ["doctor-chambers", selectedDoctor?.id] });
@@ -380,6 +413,18 @@ export default function DoctorCorePage() {
                 <label className="text-sm">Address<input value={address} onChange={(e) => setAddress(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <label className="text-sm">Latitude<input value={lat} onChange={(e) => setLat(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <label className="text-sm">Longitude<input value={lng} onChange={(e) => setLng(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">Clinic Days
+                  <select value={geotagDays} onChange={(e) => setGeotagDays(e.target.value)} className="mt-1 w-full rounded border px-2 py-1">
+                    <option value="Mon - Sat">Mon - Sat</option>
+                    <option value="Mon - Fri">Mon - Fri</option>
+                    <option value="Daily (Mon - Sun)">Daily (Mon - Sun)</option>
+                    <option value="Mon, Wed, Fri">Mon, Wed, Fri</option>
+                    <option value="Tue, Thu, Sat">Tue, Thu, Sat</option>
+                    <option value="Sat - Sun">Sat - Sun</option>
+                  </select>
+                </label>
+                <label className="text-sm">Clinic Start Time<input type="time" value={geotagStart} onChange={(e) => setGeotagStart(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">Clinic End Time<input type="time" value={geotagEnd} onChange={(e) => setGeotagEnd(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <div className="flex gap-2 sm:col-span-4">
                   <Button variant="secondary" onClick={fillGps}>Use My GPS</Button>
                   <Button

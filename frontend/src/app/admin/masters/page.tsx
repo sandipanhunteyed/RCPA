@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Plus, RefreshCw, Upload } from "lucide-react";
@@ -234,6 +235,11 @@ function MastersPageContent() {
         description="Maintain products, retailers, competitors, doctors, hospitals, territories, workforce masters and company controls in one connected workspace."
         actions={
           <>
+            {master === "products" && (
+              <Link href="/admin/product-prices">
+                <Button variant="secondary">Manage Product Prices →</Button>
+              </Link>
+            )}
             <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
             <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
             <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>

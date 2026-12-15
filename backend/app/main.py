@@ -19,6 +19,7 @@ from app.api.routers import product_prices
 from app.api.routers import retailer_visit_children
 from app.api.routers import retailer_visits
 from app.api.routers import ta_expenses
+from app.api.routers import tour_plans
 from app.api.routers import visit_templates
 from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
@@ -98,6 +99,7 @@ for router in [
     commercial.router,
     campaigns.router,
     ta_expenses.router,
+    tour_plans.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

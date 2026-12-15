@@ -90,6 +90,7 @@ function MastersPageContent() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [partyFilter, setPartyFilter] = useState<"all" | "chemist" | "stockist">("all");
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const config = getMasterConfig(master);
 
@@ -248,13 +249,32 @@ function MastersPageContent() {
       />
       <MasterSwitcher active={master} onSelect={selectMaster} />
       <SummaryCards items={summaryItems} />
-      <div className="mb-5 flex justify-end">
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+        {master === "retailers" ? (
+          <div className="flex flex-wrap gap-2">
+            {(["all", "chemist", "stockist"] as const).map((kind) => (
+              <Button key={kind} variant={partyFilter === kind ? "primary" : "secondary"} onClick={() => setPartyFilter(kind)}>
+                {kind === "all" ? "All Parties" : kind === "chemist" ? "Chemists / Retailers" : "Stockists / Distributors"}
+              </Button>
+            ))}
+          </div>
+        ) : (
+          <div />
+        )}
         <Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["master"] })}><RefreshCw size={16} /> Refresh</Button>
       </div>
       <MasterDataTable
         masterKey={master}
         title={`${LABELS[master]} Master`}
-        rows={rows}
+        rows={
+          master === "retailers" && partyFilter !== "all"
+            ? rows.filter((r) => {
+                const t = String(r.retailer_type ?? "").toLowerCase();
+                const isStockist = t.includes("stockist") || t.includes("distributor");
+                return partyFilter === "stockist" ? isStockist : !isStockist;
+              })
+            : rows
+        }
         search={search}
         selectedIds={selectedIds}
         lookups={lookups}

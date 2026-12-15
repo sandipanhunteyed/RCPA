@@ -125,7 +125,7 @@ export const MASTER_REGISTRY: Record<MasterKey, MasterRegistryItem> = {
     formFields: [
       { name: "name", label: "Retailer Name", section: "Identity", required: true },
       { name: "retailer_code", label: "Retailer Code", section: "Identity" },
-      { name: "retailer_type", label: "Retailer Type", section: "Identity", placeholder: "Pharmacy, Hospital Pharmacy, Wholesaler..." },
+      { name: "retailer_type", label: "Party Type (Chemist / Stockist)", section: "Identity", placeholder: "Chemist, Stockist, Hospital Pharmacy, Distributor..." },
       { name: "contact_person", label: "Contact Person", section: "Contact" },
       { name: "phone", label: "Phone", section: "Contact", inputMode: "tel" },
       { name: "email", label: "Email", section: "Contact", type: "email", inputMode: "email" },

@@ -76,7 +76,7 @@ export const MASTER_TABLE_REGISTRY: Record<MasterKey, MasterColumn[]> = {
   ],
   retailers: [
     { key: "retailer", heading: "Retailer", type: "identity", required: true, getValue: (row) => text(row.name), getSecondary: (row) => text(row.retailer_code || row.code, shortId(row)) },
-    { key: "retailer_type", heading: "Retailer Type", type: "text", getValue: (row) => text(row.retailer_type), defaultVisible: false },
+    { key: "retailer_type", heading: "Party Type", type: "text", getValue: (row) => text(row.retailer_type, "Chemist") },
     { key: "phone", heading: "Contact Number", type: "phone", getValue: (row) => text(row.phone) },
     { key: "territory", heading: "Territory / Area", type: "text", getValue: (row, lookups) => territoryLabel(row, lookups), getSecondary: (row, lookups) => territoryArea(row, lookups) },
     { key: "beat", heading: "Beat", type: "text", getValue: (row, lookups) => lookupName(lookups, "beats", row.beat_id, "Not assigned") },

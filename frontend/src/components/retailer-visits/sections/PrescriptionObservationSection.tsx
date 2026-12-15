@@ -6,10 +6,14 @@ import { Button } from "@/components/ui/button";
 import { ConfiguredField } from "@/components/retailer-visits/ConfiguredField";
 import { DoctorPicker } from "@/components/retailer-visits/DoctorPicker";
 import { ObservationRowShell } from "@/components/retailer-visits/ObservationRowShell";
-import { PracticeLocationPicker } from "@/components/retailer-visits/PracticeLocationPicker";
+import { PracticeLocationPicker, formatPracticeLocationLabel } from "@/components/retailer-visits/PracticeLocationPicker";
 import { useChildRowMutations } from "@/components/retailer-visits/useChildRowMutations";
+import { api, pageUrl } from "@/lib/api";
+import { normalizeApiList } from "@/lib/apiListNormalizer";
 import { prescriptionRowApi } from "@/lib/retailerVisitApi";
 import { useCompetitors, useDoctors, useProducts } from "@/lib/visitMasterOptions";
+import { useQuery } from "@tanstack/react-query";
+import type { MasterRecord, Page } from "@/types/master";
 import { effectiveFields, splitFieldValues } from "@/lib/visitTemplateConfig";
 import type { ConfidenceLevel, PeriodType, RetailerVisitDetail, RetailerVisitPrescription } from "@/types/retailerVisit";
 import type { VisitTemplateSection } from "@/types/visitTemplate";
@@ -25,6 +29,7 @@ function rowValues(row: RetailerVisitPrescription): Record<string, unknown> {
 function PrescriptionRow({
   row,
   title,
+  locationLabel,
   fields,
   readOnly,
   update,
@@ -33,6 +38,7 @@ function PrescriptionRow({
 }: {
   row: RetailerVisitPrescription;
   title: string;
+  locationLabel: string | null;
   fields: ReturnType<typeof effectiveFields>;
   readOnly: boolean;
   update: ReturnType<typeof useChildRowMutations<RetailerVisitPrescription>>["update"];
@@ -53,7 +59,7 @@ function PrescriptionRow({
   return (
     <ObservationRowShell
       title={title}
-      subtitle={`${row.estimated_prescription_count} / ${row.period_type.replace("_", " ")}${row.confidence_level ? ` · ${row.confidence_level} confidence` : ""}`}
+      subtitle={`${locationLabel ? `${locationLabel} · ` : ""}${row.estimated_prescription_count} / ${row.period_type.replace("_", " ")}${row.confidence_level ? ` · ${row.confidence_level} confidence` : ""}`}
       dirty={dirty}
       saving={saving}
       deleting={deleting}
@@ -75,6 +81,15 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
   const doctors = useDoctors();
   const products = useProducts();
   const competitors = useCompetitors();
+  const allLocations = useQuery({
+    queryKey: ["doctor-practice-locations-lookup"],
+    queryFn: async () => normalizeApiList<MasterRecord>(await api<Page<MasterRecord>>(pageUrl("/doctor-practice-locations", { size: 200 }))),
+  });
+  const locationLabel = (locId: string | null) => {
+    if (!locId) return null;
+    const found = (allLocations.data ?? []).find((l) => l.id === locId);
+    return found ? formatPracticeLocationLabel(found) : null;
+  };
 
   const [doctorId, setDoctorId] = useState("");
   const [locationId, setLocationId] = useState("");
@@ -122,7 +137,7 @@ export function PrescriptionObservationSection({ visit, section, readOnly }: { v
   return (
     <div className="space-y-3">
       {visit.prescriptions.map((row) => (
-        <PrescriptionRow key={row.id} row={row} title={titleFor(row)} fields={fields} readOnly={readOnly} update={update} remove={remove} defaultExpanded={row.id === justAddedId} />
+        <PrescriptionRow key={row.id} row={row} title={titleFor(row)} locationLabel={locationLabel(row.practice_location_id)} fields={fields} readOnly={readOnly} update={update} remove={remove} defaultExpanded={row.id === justAddedId} />
       ))}
       {!visit.prescriptions.length && <p className="text-sm text-slate-500">No prescription observations added yet.</p>}
 

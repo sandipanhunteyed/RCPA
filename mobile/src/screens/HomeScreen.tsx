@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Alert, RefreshControl, ScrollView, Text, TouchableOpacity, View } from "react-native";
+import { Alert, Image, RefreshControl, ScrollView, Text, TouchableOpacity, View } from "react-native";
 import { api, getGpsCoords } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 import { COLORS, ui } from "../theme";
@@ -21,6 +21,7 @@ export function HomeScreen({ onNavigateTab }: { onNavigateTab: (tab: "doctors" |
   const [stp, setStp] = useState<StpDay[]>([]);
   const [attendance, setAttendance] = useState<any[]>([]);
   const [targets, setTargets] = useState<any[]>([]);
+  const [company, setCompany] = useState<{ name?: string; brand_tagline?: string; logo_url?: string } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const today = new Date().toISOString().slice(0, 10);
@@ -29,18 +30,20 @@ export function HomeScreen({ onNavigateTab }: { onNavigateTab: (tab: "doctors" |
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [stpRes, attRes, tgtRes] = await Promise.allSettled([
+      const [stpRes, attRes, tgtRes, coRes] = await Promise.allSettled([
         api<StpDay[]>("/tour-plans/stp/today"),
         api<{ items: any[] }>(`/attendance/my?start_date=${today}&end_date=${today}&size=10`),
         api<any[]>(`/mr-targets?month=${month}`),
+        user?.company_id ? api<any>(`/companies/${user.company_id}`) : Promise.resolve(null),
       ]);
       if (stpRes.status === "fulfilled") setStp(stpRes.value || []);
       if (attRes.status === "fulfilled") setAttendance(attRes.value?.items || []);
       if (tgtRes.status === "fulfilled") setTargets(Array.isArray(tgtRes.value) ? tgtRes.value : []);
+      if (coRes.status === "fulfilled" && coRes.value) setCompany(coRes.value);
     } finally {
       setRefreshing(false);
     }
-  }, [month, today]);
+  }, [month, today, user?.company_id]);
 
   useEffect(() => {
     void load();
@@ -85,7 +88,21 @@ export function HomeScreen({ onNavigateTab }: { onNavigateTab: (tab: "doctors" |
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}
     >
       <View style={ui.card}>
-        <Text style={ui.h1}>Welcome, {user?.name}</Text>
+        <View style={[ui.row, { justifyContent: "space-between", marginBottom: 6 }]}>
+          <View style={[ui.row, { flex: 1 }]}>
+            {company?.logo_url ? (
+              <Image
+                source={{ uri: company.logo_url }}
+                style={{ width: 42, height: 42, borderRadius: 8, backgroundColor: "#F1F5F9" }}
+                resizeMode="contain"
+              />
+            ) : null}
+            <View style={{ flex: 1 }}>
+              <Text style={ui.h1}>{company?.name || "RCPA Field App"}</Text>
+              <Text style={ui.sub}>{company?.brand_tagline || "Field Force"} · {user?.name}</Text>
+            </View>
+          </View>
+        </View>
         <Text style={ui.sub}>{user?.email} · {today}</Text>
         <View style={[ui.row, { marginTop: 12 }]}>
           <TouchableOpacity style={[ui.btn, { flex: 1 }]} onPress={() => punch("punch-in")}>

@@ -1,15 +1,21 @@
 {
   "expo": {
-    "name": "RCPA MR Field App",
+    "name": "Assentus RCPA MR",
     "slug": "rcpa-mr-mobile",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "android": {
       "package": "com.hunteyed.rcpamr",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "INTERNET"
       ]
     },
     "ios": {
@@ -24,7 +30,8 @@
         {
           "locationWhenInUsePermission": "Allow RCPA MR App to use your GPS location for attendance and field visits."
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }

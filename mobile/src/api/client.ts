@@ -26,7 +26,32 @@ export async function api<T = any>(
   };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
+  let res: Response | null = null;
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 55000);
+    try {
+      res = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      break;
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 2000));
+      }
+    }
+  }
+  if (!res) {
+    const msg = lastErr instanceof Error ? lastErr.message : "Network connection failed";
+    throw new Error(`Could not reach server (${API_BASE_URL}): ${msg}`);
+  }
+
   const text = await res.text();
   let data: any = null;
   try {

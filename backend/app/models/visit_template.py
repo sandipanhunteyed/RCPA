@@ -1,8 +1,9 @@
 import enum
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, Numeric, String, Text, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -80,6 +81,8 @@ class VisitTemplate(UUIDMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
+    visit_type: Mapped[str] = mapped_column(String(24), default="retailer")
+    version_number: Mapped[int] = mapped_column(Integer, default=1)
 
     # GPS policy -- stored only; Phase 5 frontend enforces it, Phase 4 does not.
     gps_required: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -187,3 +190,17 @@ class VisitTemplateActiveProduct(UUIDMixin, TimestampMixin, Base):
     product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), index=True)
 
     __table_args__ = (UniqueConstraint("visit_template_id", "product_id", name="uq_visit_template_active_products_template_product"),)
+
+
+class VisitTemplateVersion(UUIDMixin, Base):
+    __tablename__ = "visit_template_versions"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    template_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("visit_templates.id", ondelete="CASCADE"), index=True)
+    visit_type: Mapped[str] = mapped_column(String(24), default="retailer")
+    version_number: Mapped[int] = mapped_column(Integer)
+    snapshot_json: Mapped[dict] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (UniqueConstraint("template_id", "version_number", name="uq_visit_template_version"),)

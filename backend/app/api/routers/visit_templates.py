@@ -1,13 +1,15 @@
 import uuid
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user, db_session
 from app.models.master import Product
 from app.models.user import User
-from app.models.visit_template import VisitTemplate, VisitTemplateField, VisitTemplateSection
+from app.models.visit_template import VisitTemplate, VisitTemplateField, VisitTemplateSection, VisitTemplateVersion
 from app.schemas.common import Page
 from app.schemas.visit_template import (
     ReorderVisitFieldsRequest,
@@ -52,6 +54,8 @@ async def _detail_payload(db: AsyncSession, template: VisitTemplate) -> dict:
         {"id": str(row.id), "product_id": str(row.product_id), "product_name": products[row.product_id].name if row.product_id in products else "Unknown product"}
         for row in template.active_products
     ]
+    detail["visit_type"] = template.visit_type
+    detail["version_number"] = template.version_number
     return detail
 
 
@@ -150,3 +154,78 @@ async def set_visit_template_active_products(
     await set_active_products(db, user, template_id, data)
     template = await get_template_detail(db, user, template_id)
     return await _detail_payload(db, template)
+
+
+class VisitTypeUpdate(BaseModel):
+    visit_type: str
+
+
+@router.patch("/visit-templates/{template_id}/visit-type")
+async def set_visit_template_type(
+    template_id: uuid.UUID,
+    data: VisitTypeUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    if data.visit_type not in {"retailer", "doctor", "stockist"}:
+        raise HTTPException(400, "visit_type must be retailer, doctor, or stockist")
+    template = await get_template_detail(db, user, template_id)
+    template.visit_type = data.visit_type
+    await db.commit()
+    return {"id": str(template.id), "visit_type": template.visit_type, "version_number": template.version_number}
+
+
+@router.post("/visit-templates/{template_id}/publish-version")
+async def publish_visit_template_version(
+    template_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    template = await get_template_detail(db, user, template_id)
+    next_ver = (template.version_number or 0) + 1
+    template.version_number = next_ver
+    snapshot = await _detail_payload(db, template)
+    ver = VisitTemplateVersion(
+        company_id=user.company_id,
+        template_id=template.id,
+        visit_type=template.visit_type,
+        version_number=next_ver,
+        snapshot_json=snapshot,
+        created_by_user_id=user.id,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(ver)
+    await db.commit()
+    return {
+        "id": str(ver.id),
+        "template_id": str(template.id),
+        "visit_type": ver.visit_type,
+        "version_number": ver.version_number,
+        "created_at": ver.created_at.isoformat(),
+    }
+
+
+@router.get("/visit-templates/{template_id}/versions")
+async def list_visit_template_versions(
+    template_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[dict]:
+    rows = (
+        await db.scalars(
+            select(VisitTemplateVersion)
+            .where(VisitTemplateVersion.company_id == user.company_id, VisitTemplateVersion.template_id == template_id)
+            .order_by(desc(VisitTemplateVersion.version_number))
+        )
+    ).all()
+    return [
+        {
+            "id": str(r.id),
+            "template_id": str(r.template_id),
+            "visit_type": r.visit_type,
+            "version_number": r.version_number,
+            "snapshot_json": r.snapshot_json,
+            "created_at": r.created_at.isoformat(),
+        }
+        for r in rows
+    ]

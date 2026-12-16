@@ -407,11 +407,7 @@ export function VisitWorkspace({ visitId }: { visitId: string }) {
                 </SectionCard>
               );
             case "doctor_references":
-              return (
-                <SectionCard key={section.id} section={section}>
-                  <DoctorReferenceSection visit={visit} section={section} readOnly={readOnly} />
-                </SectionCard>
-              );
+              return null;
             case "prescription_observation":
               return (
                 <SectionCard key={section.id} section={section}>

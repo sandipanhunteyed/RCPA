@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,10 @@ class DoctorCampCreate(BaseModel):
     business_generated_pts: Decimal = Field(default=Decimal("0.00"), ge=0)
     pob_amount: Decimal = Field(default=Decimal("0.00"), ge=0)
     notes: str | None = None
+    client_uuid: str | None = None
+    prescription_items: list[dict[str, Any]] = Field(default_factory=list)
+    check_in_latitude: Decimal | None = None
+    check_in_longitude: Decimal | None = None
 
 
 class DoctorCampRead(ORMModel):
@@ -38,6 +42,11 @@ class DoctorCampRead(ORMModel):
     business_generated_pts: Decimal
     pob_amount: Decimal
     notes: str | None = None
+    client_uuid: str | None = None
+    prescription_items: list[dict[str, Any]] = Field(default_factory=list)
+    check_in_latitude: Decimal | None = None
+    check_in_longitude: Decimal | None = None
+    hierarchy_snapshot: dict[str, Any] | None = None
     created_at: datetime
 
 
@@ -68,6 +77,11 @@ class DoctorCallRead(ORMModel):
     pob_amount: Decimal
     next_follow_up_date: date | None = None
     notes: str | None = None
+    client_uuid: str | None = None
+    prescription_items: list[dict[str, Any]] = Field(default_factory=list)
+    check_in_latitude: Decimal | None = None
+    check_in_longitude: Decimal | None = None
+    hierarchy_snapshot: dict[str, Any] | None = None
     created_at: datetime
 
 

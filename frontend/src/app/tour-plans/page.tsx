@@ -12,6 +12,7 @@ import { toast } from "@/components/ui/toast";
 import { api, pageUrl } from "@/lib/api";
 import { me } from "@/lib/auth";
 import { useBeats, useDoctors, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
+import { TourDeviationsPanel } from "@/components/tour-plans/TourDeviationsPanel";
 
 type TourPlanDay = {
   id: string;
@@ -351,6 +352,7 @@ export default function TourPlansPage() {
           )}
         </Card>
       </div>
+      <TourDeviationsPanel planMonth={month} />
     </AppShell>
   );
 }

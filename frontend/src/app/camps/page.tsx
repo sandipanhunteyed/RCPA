@@ -37,6 +37,7 @@ export default function CampsPage() {
   const [prescriptions, setPrescriptions] = useState("0");
   const [pts, setPts] = useState("0");
   const [pob, setPob] = useState("0");
+  const [rxTrackedProducts, setRxTrackedProducts] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
 
   const doctors = useQuery({
@@ -63,6 +64,9 @@ export default function CampsPage() {
           prescriptions_generated: Number(prescriptions || 0),
           business_generated_pts: Number(pts || 0),
           pob_amount: Number(pob || 0),
+          prescription_items: rxTrackedProducts
+            ? rxTrackedProducts.split(",").map((s) => ({ product_name: s.trim() })).filter((x) => x.product_name)
+            : [],
         }),
       }),
     onSuccess: () => {
@@ -81,8 +85,8 @@ export default function CampsPage() {
     <AppShell>
       <div className="space-y-4">
         <div>
-          <h1 className="text-xl font-semibold">Campaign Doctor (CAMP Details)</h1>
-          <p className="text-sm text-muted-foreground">Record doctor camp details and business generated.</p>
+          <h1 className="text-xl font-semibold">OPD Camp (Prescription Tracking)</h1>
+          <p className="text-sm text-muted-foreground">MR stays with the doctor during OPD to track live prescriptions, patients attended, and POB (separate from Campaigns).</p>
         </div>
 
         <Card className="p-4">
@@ -113,6 +117,7 @@ export default function CampsPage() {
             <label className="text-sm">7. Total No. of Prescriptions Generated<input type="number" value={prescriptions} onChange={(e) => setPrescriptions(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
             <label className="text-sm">8. Business Generated (PTS) Rs.<input type="number" value={pts} onChange={(e) => setPts(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
             <label className="text-sm">9. POB Amount from Chemist Rs.<input type="number" value={pob} onChange={(e) => setPob(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+            <label className="text-sm sm:col-span-2">10. Prescriptions Tracked (Products, comma-separated)<input value={rxTrackedProducts} onChange={(e) => setRxTrackedProducts(e.target.value)} placeholder="e.g. Absoliv, Doremax, Xendef 12" className="mt-1 w-full rounded border px-2 py-1" /></label>
             <div className="flex items-end">
               <Button onClick={() => createCamp.mutate()} disabled={!doctorName || !venue || createCamp.isPending}>
                 Save Camp

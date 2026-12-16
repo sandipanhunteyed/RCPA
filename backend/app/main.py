@@ -6,10 +6,12 @@ from app.api.routers import auth, companies, competitors, dashboard, degrees, de
 from app.api.routers import attendance
 from app.api.routers import audit_logs
 from app.api.routers import beats
+from app.api.routers import brf
 from app.api.routers import campaigns
 from app.api.routers import commercial
 from app.api.routers import doctor_operations
 from app.api.routers import doctor_practice
+from app.api.routers import field_visits
 from app.api.routers import geofence
 from app.api.routers import leave
 from app.api.routers import location_intelligence
@@ -100,6 +102,8 @@ for router in [
     campaigns.router,
     ta_expenses.router,
     tour_plans.router,
+    field_visits.router,
+    brf.router,
 ]:
     app.include_router(router, prefix=api_prefix)
 

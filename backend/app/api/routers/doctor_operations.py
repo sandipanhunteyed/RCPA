@@ -10,6 +10,7 @@ from app.core.security import utcnow
 from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
 from app.models.master import Doctor
 from app.models.user import User
+from app.services.hierarchy_snapshot_service import build_hierarchy_snapshot
 from app.schemas.doctor_operations import (
     DoctorBrfCreate,
     DoctorBrfRead,
@@ -48,6 +49,12 @@ async def create_doctor_camp(
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> DoctorCamp:
+    if data.client_uuid:
+        existing = await db.scalar(
+            select(DoctorCamp).where(DoctorCamp.company_id == user.company_id, DoctorCamp.client_uuid == data.client_uuid)
+        )
+        if existing:
+            return existing
     doctor_name = data.doctor_name.strip()
     if data.doctor_id:
         doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
@@ -55,6 +62,7 @@ async def create_doctor_camp(
             raise HTTPException(404, "Doctor not found")
         if not doctor_name:
             doctor_name = doc.name
+    hierarchy_snap = await build_hierarchy_snapshot(db, user)
     camp = DoctorCamp(
         company_id=user.company_id,
         doctor_id=data.doctor_id,
@@ -69,6 +77,11 @@ async def create_doctor_camp(
         business_generated_pts=data.business_generated_pts,
         pob_amount=data.pob_amount,
         notes=data.notes,
+        client_uuid=data.client_uuid,
+        prescription_items=data.prescription_items,
+        check_in_latitude=data.check_in_latitude,
+        check_in_longitude=data.check_in_longitude,
+        hierarchy_snapshot=hierarchy_snap,
     )
     db.add(camp)
     await db.commit()

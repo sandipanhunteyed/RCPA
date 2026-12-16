@@ -560,6 +560,12 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=6)
     role_id: uuid.UUID
     territory_id: uuid.UUID | None = None
+    zone_id: uuid.UUID | None = None
+    region_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
+    designation_id: uuid.UUID | None = None
+    employee_code: str | None = None
+    assignment_effective_from: date | None = None
     manager_id: uuid.UUID | None = None
     phone: str | None = None
     is_active: bool = True
@@ -571,6 +577,12 @@ class UserUpdate(BaseModel):
     password: str | None = Field(default=None, min_length=6)
     role_id: uuid.UUID | None = None
     territory_id: uuid.UUID | None = None
+    zone_id: uuid.UUID | None = None
+    region_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
+    designation_id: uuid.UUID | None = None
+    employee_code: str | None = None
+    assignment_effective_from: date | None = None
     manager_id: uuid.UUID | None = None
     phone: str | None = None
     permission_overrides: dict | None = None
@@ -585,6 +597,12 @@ class UserRead(ORMModel):
     phone: str | None = None
     role_id: uuid.UUID
     territory_id: uuid.UUID | None = None
+    zone_id: uuid.UUID | None = None
+    region_id: uuid.UUID | None = None
+    beat_id: uuid.UUID | None = None
+    designation_id: uuid.UUID | None = None
+    employee_code: str | None = None
+    assignment_effective_from: date | None = None
     manager_id: uuid.UUID | None = None
     permission_overrides: dict = {}
     is_active: bool

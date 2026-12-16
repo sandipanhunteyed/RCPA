@@ -26,6 +26,7 @@ import { captureLocation } from "@/lib/geo";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { CampaignOverlay } from "@/components/campaigns/CampaignOverlay";
 import { CommandPalette } from "@/components/shared/CommandPalette";
+import { OfflineSyncBadge } from "@/components/shared/OfflineSyncBadge";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { logout, me } from "@/lib/auth";
 import { api } from "@/lib/api";
@@ -447,6 +448,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <span>{gpsStatus === "checking" ? "Locating..." : "Enable GPS"}</span>
               </button>
             )}
+            <OfflineSyncBadge />
             <div className="shrink-0"><NotificationBell /></div>
             <div className="hidden lg:block"><ThemeToggle compact /></div>
             <ProfileMenu user={user} onNavigate={() => setMobileMoreOpen(false)} />

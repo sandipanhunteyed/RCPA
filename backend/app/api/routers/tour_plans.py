@@ -8,9 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import assert_role, current_user, db_session, has_module_access
 from app.core.security import utcnow
+from app.models.field_visits import DoctorVisit, StockistVisit
+from app.models.retailer_visit import RetailerVisit
 from app.models.tour_plan import MonthlyTourPlan, TourPlanDay
 from app.models.user import RoleCode, User
 from app.services.audit_service import audit
+from app.services.hierarchy_snapshot_service import get_visible_user_ids
 
 
 async def _require_tour_plan_module(user: User = Depends(current_user)) -> User:
@@ -272,3 +275,146 @@ async def review_tour_plan(
     await db.commit()
     await db.refresh(plan)
     return plan
+
+
+# ---------------------------------------------------------------------------
+# Tour Plan Deviation & Approval
+# ---------------------------------------------------------------------------
+
+class DeviationSubmitRequest(BaseModel):
+    deviation_status: str = Field(pattern="^(missed|unplanned|approved_cancellation|rescheduled|partial_visit|completed)$")
+    deviation_reason: str = Field(min_length=2)
+    rescheduled_to_date: date | None = None
+
+
+class DeviationReviewRequest(BaseModel):
+    status: str = Field(pattern="^(approved|rejected)$")
+    review_notes: str | None = None
+
+
+@router.get("/deviations")
+async def list_tour_plan_deviations(
+    plan_month: str | None = None,
+    user_id: uuid.UUID | None = None,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    visible_ids = await get_visible_user_ids(db, user)
+    stmt = (
+        select(TourPlanDay, MonthlyTourPlan)
+        .join(MonthlyTourPlan, MonthlyTourPlan.id == TourPlanDay.tour_plan_id)
+        .where(TourPlanDay.company_id == user.company_id)
+    )
+    if visible_ids is not None:
+        stmt = stmt.where(MonthlyTourPlan.user_id.in_(visible_ids))
+    if plan_month:
+        stmt = stmt.where(MonthlyTourPlan.plan_month == plan_month)
+    if user_id:
+        stmt = stmt.where(MonthlyTourPlan.user_id == user_id)
+
+    planned_rows = (await db.execute(stmt.order_by(TourPlanDay.plan_date.desc()))).all()
+
+    dv_stmt = select(DoctorVisit).where(DoctorVisit.company_id == user.company_id)
+    rv_stmt = select(RetailerVisit).where(RetailerVisit.company_id == user.company_id)
+    sv_stmt = select(StockistVisit).where(StockistVisit.company_id == user.company_id)
+    if visible_ids is not None:
+        dv_stmt = dv_stmt.where(DoctorVisit.mr_user_id.in_(visible_ids))
+        rv_stmt = rv_stmt.where(RetailerVisit.mr_user_id.in_(visible_ids))
+        sv_stmt = sv_stmt.where(StockistVisit.mr_user_id.in_(visible_ids))
+
+    doctor_visits = (await db.scalars(dv_stmt)).all()
+    retailer_visits = (await db.scalars(rv_stmt)).all()
+    stockist_visits = (await db.scalars(sv_stmt)).all()
+
+    actual_by_key: dict[tuple[uuid.UUID, date], list[dict]] = {}
+    for v in doctor_visits:
+        actual_by_key.setdefault((v.mr_user_id, v.visit_date), []).append({"type": "doctor", "entity_id": str(v.doctor_id), "entity_name": v.doctor_name})
+    for v in retailer_visits:
+        actual_by_key.setdefault((v.mr_user_id, v.visit_date), []).append({"type": "chemist", "entity_id": str(v.retailer_id), "entity_name": v.retailer_name})
+    for v in stockist_visits:
+        actual_by_key.setdefault((v.mr_user_id, v.visit_date), []).append({"type": "stockist", "entity_id": str(v.stockist_id), "entity_name": v.stockist_name})
+
+    today = date.today()
+    items = []
+    matched_keys: set[tuple[uuid.UUID, date]] = set()
+    for day, plan in planned_rows:
+        key = (plan.user_id, day.plan_date)
+        matched_keys.add(key)
+        actuals = actual_by_key.get(key, [])
+        computed_status = day.deviation_status
+        if computed_status in {"planned", "pending", ""} or not computed_status:
+            if day.doctor_id:
+                hit_same = any(a["type"] == "doctor" and a["entity_id"] == str(day.doctor_id) for a in actuals)
+                computed_status = "completed" if hit_same else ("unplanned" if actuals else ("missed" if day.plan_date < today else "planned"))
+            elif day.retailer_id:
+                hit_same = any(a["entity_id"] == str(day.retailer_id) for a in actuals)
+                computed_status = "completed" if hit_same else ("unplanned" if actuals else ("missed" if day.plan_date < today else "planned"))
+            else:
+                computed_status = "completed" if actuals else ("missed" if day.plan_date < today else "planned")
+
+        items.append({
+            "day_id": str(day.id),
+            "plan_id": str(plan.id),
+            "plan_month": plan.plan_month,
+            "user_id": str(plan.user_id),
+            "user_name": plan.user_name,
+            "plan_date": day.plan_date.isoformat(),
+            "activity_type": day.activity_type or day.work_type,
+            "planned_doctor_name": day.doctor_name,
+            "planned_retailer_name": day.retailer_name,
+            "planned_territory_name": day.territory_name,
+            "actual_visits": actuals,
+            "computed_status": computed_status,
+            "deviation_reason": day.deviation_reason,
+            "rescheduled_to_date": day.rescheduled_to_date.isoformat() if day.rescheduled_to_date else None,
+            "deviation_approval_status": day.deviation_approval_status,
+            "deviation_review_notes": day.deviation_review_notes,
+        })
+
+    unplanned_days = []
+    for (uid, vdate), actuals in actual_by_key.items():
+        if (uid, vdate) not in matched_keys:
+            if plan_month and not vdate.isoformat().startswith(plan_month):
+                continue
+            unplanned_days.append({"user_id": str(uid), "visit_date": vdate.isoformat(), "actual_visits": actuals, "computed_status": "unplanned"})
+
+    return {"items": items, "unplanned_days": unplanned_days}
+
+
+@router.post("/days/{day_id}/deviation")
+async def submit_tour_plan_deviation(
+    day_id: uuid.UUID,
+    data: DeviationSubmitRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    day = await db.get(TourPlanDay, day_id)
+    if not day or day.company_id != user.company_id:
+        raise HTTPException(404, "Tour plan day not found")
+    day.deviation_status = data.deviation_status
+    day.deviation_reason = data.deviation_reason.strip()
+    day.rescheduled_to_date = data.rescheduled_to_date
+    day.deviation_approval_status = "pending" if data.deviation_status != "completed" else "approved"
+    await audit(db, user.company_id, user.id, "tour_plan_day", day.id, "deviation.submitted", after=data.model_dump(mode="json"))
+    await db.commit()
+    return {"id": str(day.id), "deviation_status": day.deviation_status, "deviation_approval_status": day.deviation_approval_status}
+
+
+@router.post("/days/{day_id}/deviation-review")
+async def review_tour_plan_deviation(
+    day_id: uuid.UUID,
+    data: DeviationReviewRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    assert_role(user, RoleCode.ADMIN, RoleCode.MANAGER)
+    day = await db.get(TourPlanDay, day_id)
+    if not day or day.company_id != user.company_id:
+        raise HTTPException(404, "Tour plan day not found")
+    day.deviation_approval_status = data.status
+    day.deviation_reviewed_by = user.id
+    day.deviation_reviewed_at = utcnow()
+    day.deviation_review_notes = data.review_notes
+    await audit(db, user.company_id, user.id, "tour_plan_day", day.id, f"deviation.{data.status}", after=data.model_dump(mode="json"))
+    await db.commit()
+    return {"id": str(day.id), "deviation_approval_status": day.deviation_approval_status}

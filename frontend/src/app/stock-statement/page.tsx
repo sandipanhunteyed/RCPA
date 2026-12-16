@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, Download, PackagePlus, Printer, Upload } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
+import { StockLedgerOcrPanel } from "@/components/stock/StockLedgerOcrPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
@@ -574,6 +575,7 @@ export default function StockStatementPage() {
           </div>
         )}
       </div>
+      <StockLedgerOcrPanel />
       <MasterImportDialog
         master="products"
         open={importOpen}

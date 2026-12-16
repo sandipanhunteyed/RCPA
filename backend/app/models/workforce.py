@@ -1,7 +1,7 @@
 ﻿import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDMixin
@@ -27,6 +27,7 @@ class Division(UUIDMixin, TimestampMixin, WorkforceMasterMixin, Base):
 
 class Designation(UUIDMixin, TimestampMixin, WorkforceMasterMixin, Base):
     __tablename__ = "designations"
+    hierarchy_level: Mapped[int | None] = mapped_column(Integer)
     __table_args__ = (
         UniqueConstraint("company_id", "name", "is_deleted", name="uq_designations_company_name_deleted"),
         UniqueConstraint("company_id", "code", "is_deleted", name="uq_designations_company_code_deleted"),
@@ -77,6 +78,7 @@ class EmployeeTerritoryAssignment(UUIDMixin, TimestampMixin, Base):
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     territory_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("territories.id", ondelete="SET NULL"), index=True)
+    beat_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("beats.id", ondelete="SET NULL"), index=True)
     effective_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     effective_to: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, default=True)

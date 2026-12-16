@@ -14,6 +14,7 @@ from app.schemas.master import UserCreate, UserRead, UserUpdate
 from app.schemas.notification import NotificationCreate
 from app.services.audit_service import audit
 from app.services.employee_assignment_service import set_primary_manager_assignment, set_primary_territory_assignment
+from app.services.hierarchy_snapshot_service import sync_user_geo_from_territory
 from app.services.notification_service import notification_service
 
 router = APIRouter(prefix="/users", tags=["users"])
@@ -69,6 +70,7 @@ async def create_user(data: UserCreate, request: Request, db: AsyncSession = Dep
         await set_primary_manager_assignment(db, actor=user, target_user=item, manager_id=data.manager_id, effective_from=None, request=request, audit_prefix="user")
     if data.territory_id is not None:
         await set_primary_territory_assignment(db, actor=user, target_user=item, territory_id=data.territory_id, effective_from=None, request=request, audit_prefix="user")
+    await sync_user_geo_from_territory(db, item)
     await audit(
         db,
         user.company_id,
@@ -151,6 +153,7 @@ async def update_user(item_id: uuid.UUID, data: UserUpdate, request: Request, db
         await set_primary_manager_assignment(db, actor=user, target_user=item, manager_id=data.manager_id, effective_from=None, request=request, audit_prefix="user")
     if "territory_id" in data.model_fields_set:
         await set_primary_territory_assignment(db, actor=user, target_user=item, territory_id=data.territory_id, effective_from=None, request=request, audit_prefix="user")
+    await sync_user_geo_from_territory(db, item)
     after = _user_snapshot(item)
     await audit(
         db,

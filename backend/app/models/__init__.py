@@ -2,8 +2,9 @@ from app.models.attendance import Attendance, AttendanceStatus
 from app.models.audit import AuditLog
 from app.models.beat import Beat
 from app.models.campaign import Campaign, CampaignEvent
-from app.models.commercial import MrTarget, PartyMonthlyBill, StockStatement, StockStatementItem
-from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
+from app.models.commercial import MrTarget, PartyMonthlyBill, StockLedgerTransaction, StockStatement, StockStatementItem
+from app.models.doctor_operations import DoctorBrf, DoctorBrfChemist, DoctorBrfHistory, DoctorBrfItem, DoctorCall, DoctorCamp
+from app.models.field_visits import DoctorVisit, FieldMeeting, StockistVisit
 from app.models.doctor_practice import DoctorPracticeLocation, DoctorPracticeSchedule, PracticeLocationType, ScheduleFrequency
 from app.models.leave import Holiday, LeaveRequest, LeaveRequestStatus, LeaveType
 from app.models.master import Competitor, Degree, Doctor, Hospital, Product, Retailer, Speciality, Territory

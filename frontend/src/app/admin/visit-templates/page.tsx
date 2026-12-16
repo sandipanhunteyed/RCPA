@@ -20,6 +20,7 @@ import { SectionFieldsManager } from "@/components/visit-templates/SectionFields
 import { RulesStep } from "@/components/visit-templates/RulesStep";
 import { LivePreviewTab } from "@/components/visit-templates/LivePreviewTab";
 import { activateVisitTemplate, cloneVisitTemplate, createVisitTemplate, deleteVisitTemplate, fetchVisitTemplateDetail, listVisitTemplates, type VisitTemplateListItem } from "@/lib/visitTemplateApi";
+import { api } from "@/lib/api";
 
 type StatusFilter = "all" | "default" | "active" | "inactive";
 
@@ -241,6 +242,36 @@ export default function VisitTemplatesAdminPage() {
               ) : (
                 <>
                   <Card className="sticky top-[76px] z-10 p-3">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2 text-xs">
+                      <div className="flex items-center gap-2">
+                        <span className="font-semibold text-slate-600">Visit Type:</span>
+                        <select
+                          value={(detail.data as unknown as { visit_type?: string }).visit_type ?? "retailer"}
+                          onChange={async (e) => {
+                            await api(`/visit-templates/${detail.data.id}/visit-type`, { method: "PATCH", body: JSON.stringify({ visit_type: e.target.value }) });
+                            toast({ title: "Visit type updated", tone: "success" });
+                            await qc.invalidateQueries({ queryKey: ["admin-visit-template-detail", detail.data.id] });
+                          }}
+                          className="rounded border border-slate-200 px-2 py-1 text-xs font-semibold"
+                        >
+                          <option value="retailer">Retailer / Chemist Visit</option>
+                          <option value="doctor">Doctor Visit</option>
+                          <option value="stockist">Stockist Visit</option>
+                        </select>
+                        <Badge tone="blue">v{(detail.data as unknown as { version_number?: number }).version_number ?? 1}</Badge>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={async () => {
+                          const res = await api<{ version_number: number }>(`/visit-templates/${detail.data.id}/publish-version`, { method: "POST" });
+                          toast({ title: `Published template v${res.version_number} (past visits keep old snapshot)`, tone: "success" });
+                          await qc.invalidateQueries({ queryKey: ["admin-visit-template-detail", detail.data.id] });
+                        }}
+                      >
+                        Publish Version
+                      </Button>
+                    </div>
                     <Stepper steps={STEPS} activeIndex={stepIndex} completedKeys={visited} onStepClick={goTo} allowJumpToAny />
                   </Card>
 

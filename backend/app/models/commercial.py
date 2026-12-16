@@ -112,3 +112,28 @@ class StockStatementItem(UUIDMixin, TimestampMixin, Base):
     closing_stock: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
     reorder_qty: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
     scrap_qty: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"))
+    batch_number: Mapped[str | None] = mapped_column(String(60))
+    expiry_qty: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    damaged_qty: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    transfer_in_qty: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    transfer_out_qty: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    adjustment_qty: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+
+
+class StockLedgerTransaction(UUIDMixin, Base):
+    __tablename__ = "stock_ledger_transactions"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    retailer_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("retailers.id", ondelete="SET NULL"), index=True)
+    statement_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("stock_statements.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    product_name: Mapped[str] = mapped_column(String(180))
+    batch_number: Mapped[str | None] = mapped_column(String(60))
+    transaction_type: Mapped[str] = mapped_column(String(30), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    unit_rate: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
+    source: Mapped[str] = mapped_column(String(20), default="manual")
+    remarks: Mapped[str | None] = mapped_column(Text)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    transaction_date: Mapped[date] = mapped_column(Date, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

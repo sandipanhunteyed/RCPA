@@ -35,6 +35,10 @@ class RetailerVisit(UUIDMixin, TimestampMixin, Base):
     visit_purpose: Mapped[str | None] = mapped_column(String(160))
     remarks: Mapped[str | None] = mapped_column(Text)
     custom_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    client_uuid: Mapped[str | None] = mapped_column(String(80), index=True)
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    template_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    hierarchy_snapshot: Mapped[dict | None] = mapped_column(JSONB)
 
     # Check-in GPS -- independent of Retailer master GPS (Phase 2) and of check-out GPS below.
     check_in_latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
@@ -165,6 +169,10 @@ class RetailerVisitCompetitor(UUIDMixin, TimestampMixin, Base):
     scheme: Mapped[str | None] = mapped_column(Text)
     remarks: Mapped[str | None] = mapped_column(Text)
     custom_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    client_uuid: Mapped[str | None] = mapped_column(String(80), index=True)
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    template_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    hierarchy_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     row_order: Mapped[int] = mapped_column(Integer, default=0)
 
     __table_args__ = (
@@ -183,6 +191,10 @@ class RetailerVisitDoctorReference(UUIDMixin, TimestampMixin, Base):
     retailer_feedback: Mapped[str | None] = mapped_column(Text)
     remarks: Mapped[str | None] = mapped_column(Text)
     custom_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    client_uuid: Mapped[str | None] = mapped_column(String(80), index=True)
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    template_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    hierarchy_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     row_order: Mapped[int] = mapped_column(Integer, default=0)
 
     __table_args__ = (Index("ix_retailer_visit_doctor_refs_visit_order", "retailer_visit_id", "row_order"),)
@@ -202,6 +214,10 @@ class RetailerVisitPrescription(UUIDMixin, TimestampMixin, Base):
     source: Mapped[str | None] = mapped_column(String(60))
     remarks: Mapped[str | None] = mapped_column(Text)
     custom_values: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default=text("'{}'::jsonb"))
+    client_uuid: Mapped[str | None] = mapped_column(String(80), index=True)
+    template_version_id: Mapped[uuid.UUID | None] = mapped_column()
+    template_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    hierarchy_snapshot: Mapped[dict | None] = mapped_column(JSONB)
     row_order: Mapped[int] = mapped_column(Integer, default=0)
 
     __table_args__ = (

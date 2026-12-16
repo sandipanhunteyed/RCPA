@@ -1,18 +1,20 @@
 import calendar
+import io
+import re
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, select
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from pydantic import BaseModel, Field
+from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import current_user, db_session, require_permissions
 from app.core.security import utcnow
 from app.models.audit import AuditLog
-from app.models.commercial import MrTarget, PartyMonthlyBill, StockStatement, StockStatementItem
+from app.models.commercial import MrTarget, PartyMonthlyBill, StockLedgerTransaction, StockStatement, StockStatementItem
 from app.models.master import Product, Retailer
 from app.models.order import Order, OrderItem, OrderStatus
 from app.models.user import User
@@ -1049,3 +1051,245 @@ async def adjust_inventory(
         stock_value=(curr * rate).quantize(Decimal("0.01")),
         stock_status=st,
     )
+
+
+# ---------------------------------------------------------------------------
+# Stockist Stock Ledger & Admin OCR Review
+# ---------------------------------------------------------------------------
+
+class StockLedgerTransactionCreate(BaseModel):
+    retailer_id: uuid.UUID | None = None
+    statement_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    product_name: str
+    batch_number: str | None = None
+    transaction_type: Literal["opening", "purchase", "sale", "return", "expiry", "damaged", "transfer_in", "transfer_out", "adjustment"]
+    quantity: Decimal
+    unit_rate: Decimal = Decimal("0.00")
+    source: Literal["manual", "ocr", "order"] = "manual"
+    remarks: str | None = None
+    transaction_date: date | None = None
+
+
+class StockLedgerConfirmBatch(BaseModel):
+    retailer_id: uuid.UUID | None = None
+    items: list[StockLedgerTransactionCreate] = Field(default_factory=list)
+
+
+def _compute_ledger_summary(rows: list[StockLedgerTransaction]) -> list[dict]:
+    buckets: dict[str, dict] = {}
+    for r in rows:
+        key = f"{r.retailer_id or 'company'}::{r.product_name.lower()}::{r.batch_number or ''}"
+        b = buckets.setdefault(
+            key,
+            {
+                "retailer_id": str(r.retailer_id) if r.retailer_id else None,
+                "product_id": str(r.product_id) if r.product_id else None,
+                "product_name": r.product_name,
+                "batch_number": r.batch_number,
+                "opening": 0.0,
+                "purchases": 0.0,
+                "sales": 0.0,
+                "returns": 0.0,
+                "expiry": 0.0,
+                "damaged": 0.0,
+                "transfers_net": 0.0,
+                "adjustments": 0.0,
+                "closing_stock": 0.0,
+            },
+        )
+        q = float(r.quantity or 0)
+        if r.transaction_type == "opening":
+            b["opening"] += q
+        elif r.transaction_type == "purchase":
+            b["purchases"] += q
+        elif r.transaction_type == "sale":
+            b["sales"] += q
+        elif r.transaction_type == "return":
+            b["returns"] += q
+            b["adjustments"] += q
+        elif r.transaction_type == "expiry":
+            b["expiry"] += q
+            b["adjustments"] -= q
+        elif r.transaction_type == "damaged":
+            b["damaged"] += q
+            b["adjustments"] -= q
+        elif r.transaction_type == "transfer_in":
+            b["transfers_net"] += q
+            b["adjustments"] += q
+        elif r.transaction_type == "transfer_out":
+            b["transfers_net"] -= q
+            b["adjustments"] -= q
+        elif r.transaction_type == "adjustment":
+            b["adjustments"] += q
+        b["closing_stock"] = round(b["opening"] + b["purchases"] - b["sales"] + b["adjustments"], 2)
+    return list(buckets.values())
+
+
+@router.get("/stock-ledger")
+async def list_stock_ledger(
+    retailer_id: uuid.UUID | None = None,
+    transaction_type: str | None = None,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    stmt = select(StockLedgerTransaction).where(StockLedgerTransaction.company_id == user.company_id)
+    if retailer_id:
+        stmt = stmt.where(StockLedgerTransaction.retailer_id == retailer_id)
+    if transaction_type:
+        stmt = stmt.where(StockLedgerTransaction.transaction_type == transaction_type)
+    rows = list((await db.scalars(stmt.order_by(desc(StockLedgerTransaction.transaction_date), desc(StockLedgerTransaction.created_at)).limit(400))).all())
+    return {
+        "summary": _compute_ledger_summary(rows),
+        "transactions": [
+            {
+                "id": str(r.id),
+                "retailer_id": str(r.retailer_id) if r.retailer_id else None,
+                "product_id": str(r.product_id) if r.product_id else None,
+                "product_name": r.product_name,
+                "batch_number": r.batch_number,
+                "transaction_type": r.transaction_type,
+                "quantity": float(r.quantity or 0),
+                "unit_rate": float(r.unit_rate or 0),
+                "source": r.source,
+                "remarks": r.remarks,
+                "transaction_date": r.transaction_date.isoformat(),
+            }
+            for r in rows
+        ],
+    }
+
+
+@router.post("/stock-ledger")
+async def create_stock_ledger_entry(
+    data: StockLedgerTransactionCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    tx = StockLedgerTransaction(
+        company_id=user.company_id,
+        retailer_id=data.retailer_id,
+        statement_id=data.statement_id,
+        product_id=data.product_id,
+        product_name=data.product_name.strip(),
+        batch_number=data.batch_number,
+        transaction_type=data.transaction_type,
+        quantity=data.quantity,
+        unit_rate=data.unit_rate,
+        source=data.source,
+        remarks=data.remarks,
+        created_by_user_id=user.id,
+        transaction_date=data.transaction_date or date.today(),
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(tx)
+    await db.commit()
+    await db.refresh(tx)
+    return {"id": str(tx.id), "product_name": tx.product_name, "transaction_type": tx.transaction_type, "quantity": float(tx.quantity)}
+
+
+@router.post("/stock-ledger/confirm-ocr")
+async def confirm_ocr_stock_ledger(
+    data: StockLedgerConfirmBatch,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    saved = 0
+    for it in data.items:
+        if it.quantity == 0:
+            continue
+        tx = StockLedgerTransaction(
+            company_id=user.company_id,
+            retailer_id=it.retailer_id or data.retailer_id,
+            product_id=it.product_id,
+            product_name=it.product_name.strip(),
+            batch_number=it.batch_number,
+            transaction_type=it.transaction_type,
+            quantity=it.quantity,
+            unit_rate=it.unit_rate,
+            source="ocr",
+            remarks=it.remarks or "Verified from OCR upload",
+            created_by_user_id=user.id,
+            transaction_date=it.transaction_date or date.today(),
+            created_at=datetime.now(timezone.utc),
+        )
+        db.add(tx)
+        saved += 1
+    await db.commit()
+    return {"saved_count": saved}
+
+
+@router.post("/stock-statements/ocr-extract")
+async def extract_stockist_stock_ocr(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    """Extract stock rows from uploaded image/invoice for Admin review (never auto-posted)."""
+    content = await file.read()
+    extracted_text = ""
+    ocr_engine = "fallback"
+
+    try:
+        from PIL import Image  # type: ignore
+        import pytesseract  # type: ignore
+
+        img = Image.open(io.BytesIO(content))
+        extracted_text = pytesseract.image_to_string(img)
+        ocr_engine = "tesseract"
+    except Exception:
+        # If Tesseract binary is unavailable, decode plain text if CSV/TXT or expose empty template for review
+        try:
+            decoded = content.decode("utf-8", errors="ignore")
+            if sum(c.isprintable() for c in decoded[:200]) > 150:
+                extracted_text = decoded
+                ocr_engine = "text"
+        except Exception:
+            extracted_text = ""
+
+    products = list(
+        (await db.scalars(select(Product).where(Product.company_id == user.company_id, Product.is_deleted.is_(False)))).all()
+    )
+    preview_rows: list[dict] = []
+    for line in extracted_text.splitlines():
+        clean = line.strip()
+        if not clean:
+            continue
+        lower = clean.lower()
+        matched_prod = next((p for p in products if p.name.lower() in lower), None)
+        if not matched_prod:
+            continue
+        nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", clean)]
+        batch_match = re.search(r"\b[A-Z]{1,4}\d{2,6}[A-Z0-9]*\b", clean)
+        preview_rows.append({
+            "raw_line": clean,
+            "product_id": str(matched_prod.id),
+            "product_name": matched_prod.name,
+            "batch_number": batch_match.group(0) if batch_match else "",
+            "transaction_type": "opening",
+            "quantity": nums[-1] if nums else 0,
+            "unit_rate": float(matched_prod.current_pts or matched_prod.current_ptr or 0),
+            "confidence": "high" if nums else "review",
+        })
+
+    if not preview_rows:
+        # Provide top company products as editable draft rows when image OCR yields no text lines
+        for p in products[:5]:
+            preview_rows.append({
+                "raw_line": file.filename or "Uploaded stock sheet",
+                "product_id": str(p.id),
+                "product_name": p.name,
+                "batch_number": "",
+                "transaction_type": "opening",
+                "quantity": 0,
+                "unit_rate": float(p.current_pts or p.current_ptr or 0),
+                "confidence": "manual_review",
+            })
+
+    return {
+        "filename": file.filename,
+        "ocr_engine": ocr_engine,
+        "raw_text": extracted_text[:2000],
+        "requires_review": True,
+        "items": preview_rows,
+    }

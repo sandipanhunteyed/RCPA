@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, Users } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -49,6 +49,12 @@ export default function MeetingsPage() {
 
   const doctors = useQuery({ queryKey: ["doctors", "meetings"], queryFn: () => api<PageType<Doctor>>("/doctors?page=1&size=200") });
   const meetings = useQuery({ queryKey: ["meetings"], queryFn: () => api<MeetingRow[]>("/meetings") });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const dId = new URLSearchParams(window.location.search).get("doctor_id");
+    if (dId) setDoctorId(dId);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

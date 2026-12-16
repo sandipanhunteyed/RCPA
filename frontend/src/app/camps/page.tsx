@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
@@ -48,6 +48,15 @@ export default function CampsPage() {
     queryKey: ["doctor-camps"],
     queryFn: () => api<CampRow[]>("/doctor-camps"),
   });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const sp = new URLSearchParams(window.location.search);
+    const dId = sp.get("doctor_id");
+    const dName = sp.get("doctor_name");
+    if (dId) setDoctorId(dId);
+    if (dName) setDoctorName(dName);
+  }, []);
 
   const createCamp = useMutation({
     mutationFn: () =>

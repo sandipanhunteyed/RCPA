@@ -60,6 +60,16 @@ export default function DoctorVisitsPage() {
   const visits = useQuery({ queryKey: ["doctor-visits"], queryFn: () => api<DoctorVisitRow[]>("/doctor-visits") });
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    const dId = new URLSearchParams(window.location.search).get("doctor_id");
+    if (!dId) return;
+    setDoctorId(dId);
+    const found = (doctors.data?.items ?? []).find((d) => d.id === dId);
+    if (found?.territory_id) setTerritoryId(found.territory_id);
+    if (found?.beat_id) setBeatId(found.beat_id);
+  }, [doctors.data?.items]);
+
+  useEffect(() => {
     const userTid = (auth.data as { territory_id?: string | null } | undefined)?.territory_id;
     if (userTid && !territoryId) setTerritoryId(userTid);
   }, [auth.data, territoryId]);

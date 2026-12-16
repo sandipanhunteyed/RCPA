@@ -422,7 +422,7 @@ export default function DoctorCorePage() {
             <div className="mb-3 flex items-center justify-between">
               <div className="font-medium">
                 {actionMode === "call" && `Log Call — ${selectedDoctor.name}`}
-                {actionMode === "camp" && `Create Campaign — ${selectedDoctor.name}`}
+                {actionMode === "camp" && `Create OPD Camp — ${selectedDoctor.name}`}
                 {actionMode === "brf" && `Submit BRF — ${selectedDoctor.name}`}
                 {actionMode === "geotag" && `Add Geotag Location — ${selectedDoctor.name}`}
                 {actionMode === "chambers" && `Multiple Chambers & Schedules — ${selectedDoctor.name}`}
@@ -482,7 +482,7 @@ export default function DoctorCorePage() {
                 <label className="text-sm">8. Business Generated (PTS) Rs.<input type="number" value={campPts} onChange={(e) => setCampPts(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <label className="text-sm">9. POB Amount (if any) Rs.<input type="number" value={campPob} onChange={(e) => setCampPob(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <div className="sm:col-span-3">
-                  <Button onClick={() => submitCamp.mutate()} disabled={!campVenue || submitCamp.isPending}>Save Campaign</Button>
+                  <Button onClick={() => submitCamp.mutate()} disabled={!campVenue || submitCamp.isPending}>Save OPD Camp</Button>
                 </div>
               </div>
             )}
@@ -704,7 +704,7 @@ export default function DoctorCorePage() {
                     <th className="py-2 pr-3">Phone</th>
                     <th className="py-2 pr-3">City</th>
                     <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Actions (Call / Campaign / BRF / Chambers / Geotag / Visit / Edit)</th>
+                    <th className="py-2">Actions (Call / Visit / OPD Camp / Meeting / BRF / Chambers / Geotag / Retailer / Edit)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -717,7 +717,13 @@ export default function DoctorCorePage() {
                       <td className="py-2">
                         <div className="flex flex-wrap gap-1.5">
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("call"); }}>Call</Button>
-                          <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("camp"); }}>Campaign</Button>
+                          <Link href={`/doctor-visits?doctor_id=${d.id}`}>
+                            <Button variant="secondary">Doctor Visit</Button>
+                          </Link>
+                          <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("camp"); }}>OPD Camp</Button>
+                          <Link href={`/meetings?doctor_id=${d.id}`}>
+                            <Button variant="secondary">Meeting</Button>
+                          </Link>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("brf"); }}>BRF</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setSelectedChamberId(null); setEditingChamberId(null); setActionMode("chambers"); }}>Chambers</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("geotag"); }}>+ Geotag</Button>

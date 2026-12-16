@@ -151,15 +151,20 @@ function UsersPageContent() {
 
   const availableTabs = useMemo(() => {
     const items: Array<{ key: TabKey; label: string; hidden?: boolean }> = [
-      { key: "users", label: workforceEnabled ? "Users & Employees" : "Users" },
-      { key: "roles", label: "Roles" },
-      { key: "matrix", label: "Permissions Matrix" },
+      { key: "users", label: workforceEnabled ? "Employee Management" : "Users" },
       { key: "hierarchy", label: "Hierarchy", hidden: !canViewHierarchy },
       { key: "sessions", label: "Sessions / Security" },
       { key: "audit-logs", label: "Audit Logs", hidden: !canViewAudit },
     ];
     return items.filter((item) => !item.hidden);
   }, [canViewAudit, canViewHierarchy, workforceEnabled]);
+
+  useEffect(() => {
+    const raw = searchParams.get("tab");
+    if (raw === "roles" || raw === "matrix") {
+      router.replace("/admin/roles-permissions");
+    }
+  }, [router, searchParams]);
 
   const requestedTab = (searchParams.get("tab") as TabKey | null) ?? "users";
   const fallbackTab = availableTabs[0]?.key ?? "users";
@@ -325,27 +330,23 @@ function UsersPageContent() {
   });
 
   const summaryItems: SummaryCardItem[] = [
-    { key: "users", label: "Users", value: usersForAudit.data?.total ?? 0 },
-    { key: "roles", label: "Roles", value: roles.data?.total ?? 0 },
-    { key: "permissions", label: "Permissions", value: permissions.data?.length ?? 0 },
+    { key: "users", label: "Employees", value: usersForAudit.data?.total ?? 0 },
   ];
 
   return (
     <AppShell>
       <PageHeader
-        title="Users & Employees"
-        description="Manage users, roles, permissions, session visibility, and workforce hierarchy from one admin workspace."
+        title="Employee Management"
+        description="Manage employees, reporting managers, territories, and active login sessions."
         meta={
-          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700 dark:bg-brand-950/50 dark:text-brand-200">
+          <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-semibold text-brand-700 dark:bg-brand-950/50 dark:text-brand-200">
             <Shield size={14} /> Access control
           </div>
         }
         actions={
-          tab === "roles" ? (
-            <Button onClick={() => { setEditingRole(undefined); setRoleDrawerOpen(true); }}>
-              <Plus size={16} /> Add Role
-            </Button>
-          ) : undefined
+          <Button variant="secondary" onClick={() => router.push("/admin/roles-permissions")}>
+            <Shield size={16} /> Roles &amp; Permissions
+          </Button>
         }
       />
 

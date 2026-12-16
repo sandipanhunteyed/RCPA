@@ -248,7 +248,7 @@ function EmployeeImportDialog({
       <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-soft">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-5">
           <div>
-            <h2 className="text-xl font-black text-brand-900">Import Employees from CSV</h2>
+            <h2 className="text-xl font-semibold text-brand-900">Import Employees from CSV</h2>
             <p className="mt-1 text-sm text-slate-500">
               Preview employee creates and updates before committing any workforce changes.
             </p>
@@ -263,12 +263,12 @@ function EmployeeImportDialog({
             <Card className="rounded-2xl border-brand-100 bg-brand-50/50 p-5 shadow-sm">
               <div className="flex items-center gap-2 text-brand-900">
                 <FileSpreadsheet size={18} />
-                <h3 className="text-base font-black">Instructions</h3>
+                <h3 className="text-base font-semibold">Instructions</h3>
               </div>
               <div className="mt-4 grid gap-4 md:grid-cols-2">
                 {instructions.map((section) => (
                   <div key={section.title} className="rounded-xl border border-white/70 bg-white/90 p-4">
-                    <h4 className="text-sm font-black text-brand-900">{section.title}</h4>
+                    <h4 className="text-sm font-semibold text-brand-900">{section.title}</h4>
                     <ul className="mt-2 space-y-1 text-sm text-slate-600">
                       {section.items.map((item) => (
                         <li key={item} className="flex gap-2">
@@ -285,7 +285,7 @@ function EmployeeImportDialog({
             <Card className="rounded-2xl p-5 shadow-sm">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-base font-black text-brand-900">Download Sample CSV</h3>
+                  <h3 className="text-base font-semibold text-brand-900">Download Sample CSV</h3>
                   <p className="mt-1 text-sm text-slate-500">
                     {metadata.data?.sample_filename ?? "employee_master_sample.csv"}
                   </p>
@@ -313,7 +313,7 @@ function EmployeeImportDialog({
 
           <div className="space-y-4">
             <Card className="rounded-2xl p-5 shadow-sm ring-2 ring-brand-200">
-              <h3 className="text-base font-black text-brand-900">Choose CSV</h3>
+              <h3 className="text-base font-semibold text-brand-900">Choose CSV</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Employee code must be unique. Manager resolves by employee code. Preview does not save anything.
               </p>
@@ -356,7 +356,7 @@ function EmployeeImportDialog({
             </Card>
 
             <Card className="rounded-2xl p-5 shadow-sm">
-              <h3 className="text-base font-black text-brand-900">Preview Import</h3>
+              <h3 className="text-base font-semibold text-brand-900">Preview Import</h3>
               {preview ? (
                 <div className="mt-4 space-y-4">
                   <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -369,13 +369,13 @@ function EmployeeImportDialog({
                       ["Failed", preview.failed],
                     ].map(([label, value]) => (
                       <div key={String(label)} className="rounded-xl border border-slate-100 bg-slate-50 p-3">
-                        <p className="text-[11px] font-black uppercase tracking-wide text-slate-400">{label}</p>
-                        <p className="mt-1 text-lg font-black text-brand-900">{value}</p>
+                        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">{label}</p>
+                        <p className="mt-1 text-lg font-semibold text-brand-900">{value}</p>
                       </div>
                     ))}
                   </div>
                   <div className="rounded-xl border border-slate-100 bg-slate-50 p-4">
-                    <p className="text-sm font-black text-brand-900">Row-level issues</p>
+                    <p className="text-sm font-semibold text-brand-900">Row-level issues</p>
                     {preview.rows.some((row) => row.errors.length || row.warnings.length) ? (
                       <div className="mt-3 space-y-2">
                         {preview.rows
@@ -456,7 +456,7 @@ function PasswordDialog({
           onSave(String(formData.get("password")));
         }}
       >
-        <h2 className="text-lg font-black text-brand-900">Reset Password</h2>
+        <h2 className="text-lg font-semibold text-brand-900">Reset Password</h2>
         <p className="mt-1 text-sm text-slate-500">Set a new temporary password for {user.name}.</p>
         <div className="mt-4">
           <label>Temporary Password</label>
@@ -589,7 +589,7 @@ function EmployeeFormDrawer({
       <aside className="ml-auto flex h-full w-full max-w-3xl flex-col overflow-y-auto bg-white shadow-soft">
         <div className="sticky top-0 z-10 space-y-3 border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
           <div>
-            <h2 className="text-xl font-black text-brand-900">{employee ? "Edit Employee" : "Add User / Employee"}</h2>
+            <h2 className="text-xl font-semibold text-brand-900">{employee ? "Edit Employee" : "Add User / Employee"}</h2>
             <p className="mt-1 text-sm text-slate-500">Personal details, organization, field assignment, and access -- in the order you'll fill them.</p>
           </div>
           <Stepper steps={STEPS} activeIndex={step} completedKeys={new Set(STEPS.slice(0, step).map((item) => item.key))} onStepClick={setStep} allowJumpToAny />
@@ -608,7 +608,7 @@ function EmployeeFormDrawer({
         >
           {step === 0 && (
             <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-              <h3 className="mb-3 font-black text-brand-900">Personal Information</h3>
+              <h3 className="mb-3 font-semibold text-brand-900">Personal Information</h3>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label>Full Name</label>
@@ -659,7 +659,7 @@ function EmployeeFormDrawer({
 
           {step === 1 && (
             <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-              <h3 className="mb-3 font-black text-brand-900">Organization</h3>
+              <h3 className="mb-3 font-semibold text-brand-900">Organization</h3>
               <div className="grid gap-3 md:grid-cols-2">
                 <div>
                   <label>Role</label>
@@ -713,7 +713,7 @@ function EmployeeFormDrawer({
 
           {step === 2 && (
             <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-              <h3 className="mb-3 font-black text-brand-900">Field Assignment (Zone &amp; Territory)</h3>
+              <h3 className="mb-3 font-semibold text-brand-900">Field Assignment (Zone &amp; Territory)</h3>
               <p className="mb-3 text-xs text-slate-500">
                 Select a Zone to filter territories, then assign the employee&apos;s Primary Territory (with effective-dated history).
               </p>
@@ -762,13 +762,13 @@ function EmployeeFormDrawer({
 
           {step === 3 && (
             <section className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-              <h3 className="mb-3 font-black text-brand-900">Access</h3>
+              <h3 className="mb-3 font-semibold text-brand-900">Access</h3>
               <p className="mb-3 text-xs text-slate-500">
                 Permissions in this system are granted per Role (see Permission Matrix), not per employee. The role selected in Organization
                 determines exactly what this account can do -- shown here for confirmation before you finish.
               </p>
               <div className="rounded-xl border border-slate-100 bg-white p-3">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Permissions granted by &quot;{selectedRole?.label ?? "-"}&quot;</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Permissions granted by &quot;{selectedRole?.label ?? "-"}&quot;</p>
                 {rolePermissions.isLoading ? (
                   <p className="mt-2 text-sm text-slate-500">Loading...</p>
                 ) : !rolePermissions.data?.length ? (
@@ -795,10 +795,10 @@ function EmployeeFormDrawer({
 
           {step === 4 && (
             <section className="space-y-3">
-              <h3 className="font-black text-brand-900">Review and Create</h3>
+              <h3 className="font-semibold text-brand-900">Review and Create</h3>
               <div className="grid gap-3 md:grid-cols-2">
                 <Card className="p-4">
-                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Personal</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Personal</p>
                   <dl className="mt-2 space-y-1 text-sm text-slate-700">
                     <div><dt className="inline text-slate-400">Name: </dt><dd className="inline font-bold">{values.name || "-"}</dd></div>
                     <div><dt className="inline text-slate-400">Email: </dt><dd className="inline font-bold">{values.email || "-"}</dd></div>
@@ -808,7 +808,7 @@ function EmployeeFormDrawer({
                   </dl>
                 </Card>
                 <Card className="p-4">
-                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Organization</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Organization</p>
                   <dl className="mt-2 space-y-1 text-sm text-slate-700">
                     <div><dt className="inline text-slate-400">Role: </dt><dd className="inline font-bold">{selectedRole?.label ?? "-"}</dd></div>
                     <div><dt className="inline text-slate-400">Designation: </dt><dd className="inline font-bold">{selectedDesignation?.label ?? "-"}</dd></div>
@@ -817,13 +817,13 @@ function EmployeeFormDrawer({
                   </dl>
                 </Card>
                 <Card className="p-4">
-                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Field Assignment</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Field Assignment</p>
                   <dl className="mt-2 space-y-1 text-sm text-slate-700">
                     <div><dt className="inline text-slate-400">Territory: </dt><dd className="inline font-bold">{selectedTerritory?.label ?? "None"}</dd></div>
                   </dl>
                 </Card>
                 <Card className="p-4">
-                  <p className="text-xs font-black uppercase tracking-wide text-slate-400">Access</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Access</p>
                   <dl className="mt-2 space-y-1 text-sm text-slate-700">
                     <div><dt className="inline text-slate-400">Status: </dt><dd className="inline font-bold">{values.is_active ? "Active" : "Inactive"}</dd></div>
                     <div><dt className="inline text-slate-400">Permissions: </dt><dd className="inline font-bold">{rolePermissions.data?.length ?? 0} via role</dd></div>
@@ -887,7 +887,7 @@ function AssignmentDialog({
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-slate-950/35 px-4 backdrop-blur-sm">
       <div className="w-full max-w-2xl rounded-2xl border border-white/70 bg-white p-5 shadow-soft">
-        <h2 className="text-lg font-black text-brand-900">{title}</h2>
+        <h2 className="text-lg font-semibold text-brand-900">{title}</h2>
         <p className="mt-1 text-sm text-slate-500">{description}</p>
         <div className="mt-4 rounded-xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           Changing the assignment will close the current primary assignment and create a new assignment-history record.
@@ -954,7 +954,7 @@ function AssignmentHistoryDrawer({
         <div className="sticky top-0 z-10 border-b border-slate-100 bg-white/95 p-5 backdrop-blur">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
-              <h2 className="text-xl font-black text-brand-900">Assignment History</h2>
+              <h2 className="text-xl font-semibold text-brand-900">Assignment History</h2>
               <p className="mt-1 text-sm text-slate-500">
                 Review manager and territory assignment changes for {employee.name}.
               </p>
@@ -967,14 +967,14 @@ function AssignmentHistoryDrawer({
             <button
               type="button"
               onClick={() => setTab("manager")}
-              className={`rounded-xl px-4 py-3 text-sm font-black ${tab === "manager" ? "bg-brand-600 text-white" : "bg-slate-50 text-slate-600"}`}
+              className={`rounded-xl px-4 py-3 text-sm font-semibold ${tab === "manager" ? "bg-brand-600 text-white" : "bg-slate-50 text-slate-600"}`}
             >
               Manager History
             </button>
             <button
               type="button"
               onClick={() => setTab("territory")}
-              className={`rounded-xl px-4 py-3 text-sm font-black ${tab === "territory" ? "bg-brand-600 text-white" : "bg-slate-50 text-slate-600"}`}
+              className={`rounded-xl px-4 py-3 text-sm font-semibold ${tab === "territory" ? "bg-brand-600 text-white" : "bg-slate-50 text-slate-600"}`}
             >
               Territory History
             </button>
@@ -1316,28 +1316,28 @@ export function WorkforceUsersWorkspace({
     <>
       <div className="mb-4 grid gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Total Employees</p>
-          <p className="mt-2 text-2xl font-black text-brand-900">{summaryData?.total_employees ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Total Employees</p>
+          <p className="mt-2 text-2xl font-semibold text-brand-900">{summaryData?.total_employees ?? 0}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Active Accounts</p>
-          <p className="mt-2 text-2xl font-black text-brand-900">{summaryData?.active_accounts ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Active Accounts</p>
+          <p className="mt-2 text-2xl font-semibold text-brand-900">{summaryData?.active_accounts ?? 0}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Managers</p>
-          <p className="mt-2 text-2xl font-black text-brand-900">{summaryData?.managers_count ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Managers</p>
+          <p className="mt-2 text-2xl font-semibold text-brand-900">{summaryData?.managers_count ?? 0}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Field Staff</p>
-          <p className="mt-2 text-2xl font-black text-brand-900">{summaryData?.field_staff_count ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Field Staff</p>
+          <p className="mt-2 text-2xl font-semibold text-brand-900">{summaryData?.field_staff_count ?? 0}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Without Manager</p>
-          <p className="mt-2 text-2xl font-black text-amber-700">{summaryData?.employees_without_manager ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Without Manager</p>
+          <p className="mt-2 text-2xl font-semibold text-amber-700">{summaryData?.employees_without_manager ?? 0}</p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-black uppercase text-slate-400">Without Territory</p>
-          <p className="mt-2 text-2xl font-black text-amber-700">{summaryData?.employees_without_territory ?? 0}</p>
+          <p className="text-xs font-semibold uppercase text-slate-400">Without Territory</p>
+          <p className="mt-2 text-2xl font-semibold text-amber-700">{summaryData?.employees_without_territory ?? 0}</p>
         </Card>
       </div>
 
@@ -1389,7 +1389,7 @@ export function WorkforceUsersWorkspace({
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
             <label className="normal-case tracking-normal xl:col-span-2">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Search</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Search</span>
               <div className="relative">
                 <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
                 <input
@@ -1401,7 +1401,7 @@ export function WorkforceUsersWorkspace({
               </div>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Role</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Role</span>
               <select value={filters.role_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, role_id: event.target.value || undefined }))}>
                 <option value="">All roles</option>
                 {roleOptions.map((role) => (
@@ -1412,7 +1412,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Designation</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Designation</span>
               <select value={filters.designation_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, designation_id: event.target.value || undefined }))}>
                 <option value="">All designations</option>
                 {designationOptions.map((row) => (
@@ -1423,7 +1423,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Division</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Division</span>
               <select value={filters.division_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, division_id: event.target.value || undefined }))}>
                 <option value="">All divisions</option>
                 {divisionOptions.map((row) => (
@@ -1434,7 +1434,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Manager</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Manager</span>
               <select value={filters.manager_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, manager_id: event.target.value || undefined }))}>
                 <option value="">All managers</option>
                 {managerOptions.map((row) => (
@@ -1445,7 +1445,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Territory</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Territory</span>
               <select value={filters.territory_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, territory_id: event.target.value || undefined }))}>
                 <option value="">All territories</option>
                 {territoryOptions.map((row) => (
@@ -1456,7 +1456,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Zone</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Zone</span>
               <select value={filters.zone_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, zone_id: event.target.value || undefined }))}>
                 <option value="">All zones</option>
                 {zoneOptions.map((row) => (
@@ -1467,7 +1467,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Region</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Region</span>
               <select value={filters.region_id ?? ""} onChange={(event) => setFilters((current) => ({ ...current, region_id: event.target.value || undefined }))}>
                 <option value="">All regions</option>
                 {regionOptions.map((row) => (
@@ -1478,7 +1478,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Work Type</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Work Type</span>
               <select value={filters.work_type ?? ""} onChange={(event) => setFilters((current) => ({ ...current, work_type: event.target.value || undefined }))}>
                 {workTypeOptions.map((row) => (
                   <option key={row.value} value={row.value}>
@@ -1488,7 +1488,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Employment Status</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Employment Status</span>
               <select value={filters.employment_status ?? ""} onChange={(event) => setFilters((current) => ({ ...current, employment_status: event.target.value || undefined }))}>
                 <option value="">All employment statuses</option>
                 <option value="active">Active</option>
@@ -1498,7 +1498,7 @@ export function WorkforceUsersWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Account Status</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Account Status</span>
               <select
                 value={filters.is_active === undefined ? "" : filters.is_active ? "true" : "false"}
                 onChange={(event) =>
@@ -1623,7 +1623,7 @@ export function WorkforceUsersWorkspace({
                         <div className="mx-auto grid size-14 place-items-center rounded-2xl bg-brand-50 text-brand-700">
                           <UsersRound size={22} />
                         </div>
-                        <h3 className="mt-4 font-black text-brand-900">No employees found</h3>
+                        <h3 className="mt-4 font-semibold text-brand-900">No employees found</h3>
                         <p className="mt-1 text-sm text-slate-500">
                           Adjust the workforce filters, import a CSV, or add an employee manually.
                         </p>

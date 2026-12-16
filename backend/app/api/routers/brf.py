@@ -231,7 +231,7 @@ async def create_brf_form(
         be_user_id=data.be_user_id or user.id,
         jr_abm_user_id=data.jr_abm_user_id or user.manager_id,
         sr_abm_user_id=data.sr_abm_user_id,
-        speciality=data.speciality or doc.speciality,
+        speciality=data.speciality or getattr(doc, "speciality_name", None) or getattr(doc, "speciality", None),
         doctor_phone=data.doctor_phone or doc.phone,
         brf_date=date.today(),
         brf_month=data.brf_month,

@@ -12,7 +12,6 @@ class WorkforceMasterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=160)
     code: str | None = Field(default=None, max_length=60)
     description: str | None = None
-    hierarchy_level: int | None = None
     is_active: bool = True
 
     @field_validator("code")
@@ -28,7 +27,6 @@ class WorkforceMasterUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     code: str | None = Field(default=None, max_length=60)
     description: str | None = None
-    hierarchy_level: int | None = None
     is_active: bool | None = None
 
     @field_validator("code")
@@ -46,10 +44,21 @@ class WorkforceMasterRead(ORMModel):
     name: str
     code: str | None = None
     description: str | None = None
-    hierarchy_level: int | None = None
     is_active: bool
     created_at: datetime
     updated_at: datetime
+
+
+class DesignationCreate(WorkforceMasterCreate):
+    hierarchy_level: int | None = None
+
+
+class DesignationUpdate(WorkforceMasterUpdate):
+    hierarchy_level: int | None = None
+
+
+class DesignationRead(WorkforceMasterRead):
+    hierarchy_level: int | None = None
 
 
 class RegionCreate(WorkforceMasterCreate):

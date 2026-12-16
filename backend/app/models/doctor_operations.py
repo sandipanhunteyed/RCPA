@@ -90,7 +90,7 @@ class DoctorBrf(UUIDMixin, TimestampMixin, Base):
     requested_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
     expected_business: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
     actual_business: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0.00"))
-    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(40), default="pending", index=True)
     remarks: Mapped[str | None] = mapped_column(Text)
     reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

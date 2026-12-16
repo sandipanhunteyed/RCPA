@@ -1,3 +1,5 @@
+import base64
+import mimetypes
 import uuid
 from pathlib import Path
 
@@ -84,10 +86,9 @@ async def _save_uploaded_image(file: UploadFile) -> str:
         raise HTTPException(422, "Empty file")
     if len(content) > MAX_IMAGE_BYTES:
         raise HTTPException(422, "Image exceeds 5 MB limit")
-    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
-    safe_name = f"{uuid.uuid4().hex}{ext}"
-    (UPLOAD_DIR / safe_name).write_bytes(content)
-    return f"/api/campaigns/assets/{safe_name}"
+    mime = file.content_type or mimetypes.guess_type(file.filename or "")[0] or "image/png"
+    b64 = base64.b64encode(content).decode("ascii")
+    return f"data:{mime};base64,{b64}"
 
 
 def _matches_audience(campaign: Campaign, user: User) -> bool:

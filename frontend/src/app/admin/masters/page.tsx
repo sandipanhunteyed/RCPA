@@ -90,7 +90,14 @@ function MastersPageContent() {
   const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
-  const [partyFilter, setPartyFilter] = useState<"all" | "chemist" | "stockist">("all");
+  const [partyFilter, setPartyFilter] = useState<"all" | "chemist" | "stockist">(() => {
+    const p = searchParams.get("party");
+    return p === "stockist" ? "stockist" : p === "chemist" ? "chemist" : "all";
+  });
+  useEffect(() => {
+    const p = searchParams.get("party");
+    if (p === "stockist" || p === "chemist" || p === "all") setPartyFilter(p);
+  }, [searchParams]);
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const config = getMasterConfig(master);
 
@@ -243,11 +250,11 @@ function MastersPageContent() {
             )}
             <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
             <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
-            <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {LABELS[master]}</Button>
+            <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {master === "retailers" && partyFilter === "stockist" ? "Stockist" : LABELS[master]}</Button>
           </>
         }
       />
-      <MasterSwitcher active={master} onSelect={selectMaster} />
+      <MasterSwitcher active={master} onSelect={selectMaster} partyFilter={partyFilter} onSelectPartyFilter={setPartyFilter} />
       <SummaryCards items={summaryItems} />
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         {master === "retailers" ? (

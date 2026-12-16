@@ -35,7 +35,17 @@ function MasterPill({ label, active, onClick }: { label: string; active: boolean
   );
 }
 
-export function MasterSwitcher({ active, onSelect }: { active: MasterKey; onSelect: (key: MasterKey) => void }) {
+export function MasterSwitcher({
+  active,
+  onSelect,
+  partyFilter = "all",
+  onSelectPartyFilter,
+}: {
+  active: MasterKey;
+  onSelect: (key: MasterKey) => void;
+  partyFilter?: "all" | "chemist" | "stockist";
+  onSelectPartyFilter?: (kind: "all" | "chemist" | "stockist") => void;
+}) {
   const [query, setQuery] = useState("");
   const [categoryKey, setCategoryKey] = useState(() => MASTER_CATEGORIES.find((category) => category.masters.includes(active))?.key ?? MASTER_CATEGORIES[0].key);
 
@@ -90,8 +100,26 @@ export function MasterSwitcher({ active, onSelect }: { active: MasterKey; onSele
             <Tabs items={MASTER_CATEGORIES.map((category) => ({ key: category.key, label: category.label }))} activeKey={categoryKey} onChange={setCategoryKey} />
             <div className="mt-3 flex flex-wrap gap-2">
               {activeCategory.masters.map((key) => (
-                <MasterPill key={key} label={LABELS[key]} active={key === active} onClick={() => onSelect(key)} />
+                <MasterPill
+                  key={key}
+                  label={LABELS[key]}
+                  active={key === active && !(key === "retailers" && partyFilter === "stockist")}
+                  onClick={() => {
+                    onSelect(key);
+                    if (key === "retailers") onSelectPartyFilter?.("all");
+                  }}
+                />
               ))}
+              {activeCategory.key === "field-network" && (
+                <MasterPill
+                  label="Stockists"
+                  active={active === "retailers" && partyFilter === "stockist"}
+                  onClick={() => {
+                    onSelect("retailers");
+                    onSelectPartyFilter?.("stockist");
+                  }}
+                />
+              )}
             </div>
           </>
         )}

@@ -49,11 +49,11 @@ function hasNode(nodes: HierarchyNode[], userId: string) {
 }
 
 function nodeTerritory(node: HierarchyNode) {
-  return [node.territory_name, node.zone_name].filter(Boolean).join(" â€¢ ") || "Unassigned";
+  return [node.territory_name, node.zone_name].filter(Boolean).join(" • ") || "Unassigned";
 }
 
 function employeeTerritory(employee?: EmployeeRecord | null) {
-  return [employee?.territory_name, employee?.zone_name, employee?.region_name].filter(Boolean).join(" â€¢ ") || "Unassigned";
+  return [employee?.territory_name, employee?.zone_name, employee?.region_name].filter(Boolean).join(" • ") || "Unassigned";
 }
 
 function HierarchyTreeNode({
@@ -81,7 +81,6 @@ function HierarchyTreeNode({
         className={`flex items-center gap-3 rounded-xl border px-3 py-3 transition ${
           isSelected ? "border-brand-200 bg-brand-50" : "border-slate-100 bg-white hover:bg-slate-50"
         }`}
-        style={{ marginLeft: `${level * 18}px` }}
       >
         <button
           type="button"
@@ -89,17 +88,17 @@ function HierarchyTreeNode({
           className="grid size-7 place-items-center rounded-lg border border-slate-200 bg-white text-slate-500"
           disabled={!hasChildren}
         >
-          {hasChildren ? (isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />) : <span className="text-xs">â€¢</span>}
+          {hasChildren ? (isExpanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />) : <span className="text-xs">•</span>}
         </button>
         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onSelect(node.user_id)}>
           <div className="flex flex-wrap items-center gap-2">
-            <p className="font-black text-slate-900">{node.full_name}</p>
+            <p className="font-semibold text-slate-900">{node.full_name}</p>
             {node.employee_code ? <span className="text-xs font-semibold text-slate-500">{node.employee_code}</span> : null}
             <Badge tone={node.account_active ? "green" : "slate"}>{node.account_active ? "Active" : "Inactive"}</Badge>
             {node.warning ? <Badge tone="amber">Warning</Badge> : null}
           </div>
           <p className="mt-1 text-xs text-slate-500">
-            {[node.role_name, node.designation_name, nodeTerritory(node)].filter(Boolean).join(" â€¢ ")}
+            {[node.role_name, node.designation_name, nodeTerritory(node)].filter(Boolean).join(" • ")}
           </p>
         </button>
         <div className="text-right text-xs text-slate-500">
@@ -108,7 +107,7 @@ function HierarchyTreeNode({
         </div>
       </div>
       {isExpanded && hasChildren ? (
-        <div className="mt-2 space-y-2">
+        <div className="mt-2 ml-5 space-y-2 border-l-2 border-brand-200 pl-3">
           {node.children.map((child) => (
             <HierarchyTreeNode
               key={child.user_id}
@@ -187,6 +186,7 @@ export function HierarchyWorkspace({
   useEffect(() => {
     const roots = hierarchy.data?.items ?? [];
     if (!roots.length) return;
+    setExpanded((current) => (current.size === 0 ? new Set(flattenIds(roots)) : current));
     if (!selectedUserId || !hasNode(roots, selectedUserId)) {
       setSelectedUserId(roots[0].user_id);
     }
@@ -229,7 +229,7 @@ export function HierarchyWorkspace({
     options: WorkforceMasterRecord[] | MasterRecord[],
   ) => (
     <label className="normal-case tracking-normal">
-      <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">{label}</span>
+      <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">{label}</span>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">All {label.toLowerCase()}</option>
         {options.map((option) => (
@@ -266,7 +266,7 @@ export function HierarchyWorkspace({
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <label className="normal-case tracking-normal xl:col-span-2">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Search</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Search</span>
               <input
                 value={String(filters.search ?? "")}
                 onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value || undefined }))}
@@ -280,7 +280,7 @@ export function HierarchyWorkspace({
             {filterSelect("Region", String(filters.region_id ?? ""), (value) => setFilters((current) => ({ ...current, region_id: value || undefined })), regions.data?.items ?? [])}
             {filterSelect("Role", String(filters.role_id ?? ""), (value) => setFilters((current) => ({ ...current, role_id: value || undefined })), roles.data?.items ?? [])}
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Employment Status</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Employment Status</span>
               <select value={String(filters.employment_status ?? "")} onChange={(event) => setFilters((current) => ({ ...current, employment_status: event.target.value || undefined }))}>
                 <option value="">All employment statuses</option>
                 <option value="active">Active</option>
@@ -290,7 +290,7 @@ export function HierarchyWorkspace({
               </select>
             </label>
             <label className="normal-case tracking-normal">
-              <span className="mb-1 block text-xs font-black uppercase tracking-wide text-slate-400">Account Status</span>
+              <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-400">Account Status</span>
               <select
                 value={filters.is_active === undefined ? "" : filters.is_active ? "true" : "false"}
                 onChange={(event) =>
@@ -311,7 +311,7 @@ export function HierarchyWorkspace({
         <div className="space-y-4 p-4">
           {hierarchy.data?.warnings?.length ? (
             <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-              {hierarchy.data.warnings.join(" â€¢ ")}
+              {hierarchy.data.warnings.join(" • ")}
             </div>
           ) : null}
           {hierarchy.isLoading ? <div className="text-sm text-slate-500">Loading hierarchy...</div> : null}
@@ -356,7 +356,7 @@ export function HierarchyWorkspace({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xl font-black text-brand-900">{detail.data.employee.name}</p>
+                    <p className="text-xl font-semibold text-brand-900">{detail.data.employee.name}</p>
                     <Badge tone={detail.data.employee.is_active ? "green" : "slate"}>
                       {detail.data.employee.is_active ? "Active" : "Inactive"}
                     </Badge>
@@ -364,33 +364,33 @@ export function HierarchyWorkspace({
                   <p className="mt-1 text-sm text-slate-500">
                     {[detail.data.employee.employee_code, detail.data.employee.role_name, detail.data.employee.designation_name]
                       .filter(Boolean)
-                      .join(" â€¢ ")}
+                      .join(" • ")}
                   </p>
                 </div>
                 <PhoneActions phone={detail.data.employee.phone} entityType="User" entityName={detail.data.employee.name} />
               </div>
               <div className="mt-4 grid gap-3 md:grid-cols-2">
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Email</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.email}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Phone</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.phone || "-"}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Division</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.division_name || "-"}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Manager</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.manager_name || "Unassigned"}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Territory</p><p className="mt-1 text-sm text-slate-700">{employeeTerritory(detail.data.employee)}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Work Type</p><p className="mt-1 text-sm text-slate-700">{titleCase(detail.data.employee.work_type)}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Employment Status</p><p className="mt-1 text-sm text-slate-700">{titleCase(detail.data.employee.employment_status)}</p></div>
-                <div><p className="text-xs font-black uppercase tracking-wide text-slate-400">Joining Date</p><p className="mt-1 text-sm text-slate-700">{formatDateTime(detail.data.employee.joining_date)}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Email</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.email}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Phone</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.phone || "-"}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Division</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.division_name || "-"}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Manager</p><p className="mt-1 text-sm text-slate-700">{detail.data.employee.manager_name || "Unassigned"}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Territory</p><p className="mt-1 text-sm text-slate-700">{employeeTerritory(detail.data.employee)}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Work Type</p><p className="mt-1 text-sm text-slate-700">{titleCase(detail.data.employee.work_type)}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Employment Status</p><p className="mt-1 text-sm text-slate-700">{titleCase(detail.data.employee.employment_status)}</p></div>
+                <div><p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Joining Date</p><p className="mt-1 text-sm text-slate-700">{formatDateTime(detail.data.employee.joining_date)}</p></div>
               </div>
             </div>
 
             <div className="grid gap-3 md:grid-cols-3">
               <Card className="p-4">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Reporting Chain</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Reporting Chain</p>
                 <div className="mt-3 space-y-2">
                   {detail.data.manager_chain.length ? (
                     detail.data.manager_chain.map((manager) => (
                       <div key={manager.user_id} className="rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
                         <p className="font-bold text-slate-900">{manager.full_name}</p>
                         <p className="text-xs text-slate-500">
-                          {[manager.employee_code, manager.role_name, manager.territory_name].filter(Boolean).join(" â€¢ ")}
+                          {[manager.employee_code, manager.role_name, manager.territory_name].filter(Boolean).join(" • ")}
                         </p>
                       </div>
                     ))
@@ -400,7 +400,7 @@ export function HierarchyWorkspace({
                 </div>
               </Card>
               <Card className="p-4">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Coverage</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Coverage</p>
                 <div className="mt-3 space-y-2 text-sm text-slate-600">
                   <p>Direct reports: <span className="font-bold text-slate-900">{detail.data.direct_reports.length}</span></p>
                   <p>Total descendants: <span className="font-bold text-slate-900">{detail.data.descendants.length}</span></p>
@@ -409,7 +409,7 @@ export function HierarchyWorkspace({
                 </div>
               </Card>
               <Card className="p-4">
-                <p className="text-xs font-black uppercase tracking-wide text-slate-400">Activity Summary</p>
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Activity Summary</p>
                 <div className="mt-3 space-y-2 text-sm text-slate-600">
                   <p>Attendance records: <span className="font-bold text-slate-900">{activitySummary.data?.attendanceDays ?? "-"}</span></p>
                   <p>Retailer visits: <span className="font-bold text-slate-900">{activitySummary.data?.visits ?? "-"}</span></p>
@@ -420,7 +420,7 @@ export function HierarchyWorkspace({
 
             {detail.data.warnings.length ? (
               <div className="rounded-2xl border border-amber-100 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-                {detail.data.warnings.join(" â€¢ ")}
+                {detail.data.warnings.join(" • ")}
               </div>
             ) : null}
 

@@ -59,7 +59,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   { href: "/hrm", label: "HRM Portal", icon: Briefcase, group: "HRM", module: "attendance", roles: WORKFORCE_ROLES },
   { href: "/attendance", label: "My Attendance", icon: Clock, group: "HRM", module: "attendance" },
-  { href: "/admin/attendance", label: "Attendance & Lock", icon: Clock, group: "HRM", module: "attendance", permission: "attendance.view" },
+  { href: "/admin/attendance", label: "Attendance & Lock", icon: Clock, group: "HRM", module: "attendance", roles: WORKFORCE_ROLES },
   { href: "/leave-requests", label: "Leave Requests", icon: CalendarDays, group: "HRM", module: "leave_requests" },
   { href: "/admin/leave-requests", label: "Leave Approvals", icon: CalendarCheck, group: "HRM", module: "leave_requests", permission: "leave_requests.review" },
   { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt, group: "HRM", module: "ta_expenses" },

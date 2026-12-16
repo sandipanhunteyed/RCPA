@@ -75,7 +75,7 @@ export function NotificationBell() {
         {badge && <span className="absolute -right-1 -top-1 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-500 px-1.5 text-[10px] font-black text-white">{badge}</span>}
       </Button>
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-[360px] rounded-2xl border border-slate-200 bg-white p-3 shadow-soft">
+        <div className="absolute -right-11 top-11 z-50 w-[min(360px,calc(100vw-24px))] rounded-2xl border border-slate-200 bg-white p-3 shadow-soft sm:right-0">
           <div className="mb-2 flex items-center justify-between gap-3 px-1">
             <div>
               <p className="font-black text-brand-900">Notifications</p>

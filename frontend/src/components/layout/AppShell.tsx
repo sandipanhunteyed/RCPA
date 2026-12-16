@@ -447,7 +447,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
                 <span>{gpsStatus === "checking" ? "Locating..." : "Enable GPS"}</span>
               </button>
             )}
-            <div className="hidden md:block"><NotificationBell /></div>
+            <div className="shrink-0"><NotificationBell /></div>
             <div className="hidden lg:block"><ThemeToggle compact /></div>
             <ProfileMenu user={user} onNavigate={() => setMobileMoreOpen(false)} />
           </div>

@@ -1,74 +1,79 @@
-import React, { useState } from "react";
-import { ActivityIndicator, Text, TouchableOpacity, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
-import { AuthProvider, useAuth } from "./src/context/AuthContext";
-import { DoctorsScreen } from "./src/screens/DoctorsScreen";
-import { FieldOpsScreen } from "./src/screens/FieldOpsScreen";
-import { HomeScreen } from "./src/screens/HomeScreen";
-import { HrScreen } from "./src/screens/HrScreen";
-import { LoginScreen } from "./src/screens/LoginScreen";
-import { VisitsScreen } from "./src/screens/VisitsScreen";
-import { COLORS } from "./src/theme";
+import * as Location from "expo-location";
+import { WebView } from "react-native-webview";
 
-type TabKey = "home" | "doctors" | "visits" | "ops" | "hr";
+const WEB_APP_URL = process.env.EXPO_PUBLIC_WEB_URL || "https://rcpa-navy.vercel.app";
 
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "home", label: "Home" },
-  { key: "doctors", label: "Doctors" },
-  { key: "visits", label: "Visits" },
-  { key: "ops", label: "Field" },
-  { key: "hr", label: "HR/DCR" },
-];
+function WebsiteApp() {
+  const webViewRef = useRef<WebView>(null);
+  const [canGoBack, setCanGoBack] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasError, setHasError] = useState(false);
 
-function MainApp() {
-  const { user, loading } = useAuth();
-  const [tab, setTab] = useState<TabKey>("home");
+  useEffect(() => {
+    void Location.requestForegroundPermissionsAsync().catch(() => undefined);
+  }, []);
 
-  if (loading) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: COLORS.bg }}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-      </View>
-    );
-  }
-
-  if (!user) return <LoginScreen />;
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (canGoBack && webViewRef.current) {
+        webViewRef.current.goBack();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [canGoBack]);
 
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: COLORS.bg }}>
-      <View style={{ flex: 1 }}>
-        {tab === "home" && <HomeScreen onNavigateTab={(t) => setTab(t)} />}
-        {tab === "doctors" && <DoctorsScreen onGoToVisit={() => setTab("visits")} />}
-        {tab === "visits" && <VisitsScreen />}
-        {tab === "ops" && <FieldOpsScreen />}
-        {tab === "hr" && <HrScreen />}
-      </View>
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      {hasError ? (
+        <View style={styles.center}>
+          <Text style={styles.title}>Unable to load Assentus RCPA</Text>
+          <Text style={styles.sub}>Check your internet connection and tap Retry.</Text>
+          <TouchableOpacity
+            style={styles.btn}
+            onPress={() => {
+              setHasError(false);
+              setLoading(true);
+              webViewRef.current?.reload();
+            }}
+          >
+            <Text style={styles.btnText}>Retry</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <WebView
+          ref={webViewRef}
+          source={{ uri: WEB_APP_URL }}
+          style={{ flex: 1 }}
+          javaScriptEnabled
+          domStorageEnabled
+          geolocationEnabled
+          allowFileAccess
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled
+          setSupportMultipleWindows={false}
+          onNavigationStateChange={(navState) => setCanGoBack(navState.canGoBack)}
+          onLoadStart={() => setLoading(true)}
+          onLoadEnd={() => setLoading(false)}
+          onError={() => {
+            setLoading(false);
+            setHasError(true);
+          }}
+        />
+      )}
 
-      <View
-        style={{
-          flexDirection: "row",
-          borderTopWidth: 1,
-          borderTopColor: COLORS.border,
-          backgroundColor: "#FFFFFF",
-          paddingVertical: 8,
-        }}
-      >
-        {TABS.map((t) => {
-          const active = tab === t.key;
-          return (
-            <TouchableOpacity
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              style={{ flex: 1, alignItems: "center", paddingVertical: 6 }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: active ? "800" : "600", color: active ? COLORS.primary : COLORS.muted }}>
-                {t.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      {loading && !hasError && (
+        <View style={styles.loadingOverlay} pointerEvents="none">
+          <ActivityIndicator size="large" color="#2563EB" />
+          <Text style={styles.loadingText}>Loading Assentus RCPA...</Text>
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -76,10 +81,24 @@ function MainApp() {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <AuthProvider>
-        <StatusBar style="dark" />
-        <MainApp />
-      </AuthProvider>
+      <StatusBar style="dark" backgroundColor="#FFFFFF" />
+      <WebsiteApp />
     </SafeAreaProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#FFFFFF" },
+  center: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24, backgroundColor: "#F8FAFC" },
+  title: { fontSize: 18, fontWeight: "800", color: "#0F172A", marginBottom: 6 },
+  sub: { fontSize: 13, color: "#64748B", textAlign: "center", marginBottom: 16 },
+  btn: { backgroundColor: "#2563EB", paddingHorizontal: 20, paddingVertical: 11, borderRadius: 10 },
+  btnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
+  loadingOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.85)",
+  },
+  loadingText: { marginTop: 10, fontSize: 13, fontWeight: "600", color: "#334155" },
+});

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { BackHandler, Platform, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 import * as Location from "expo-location";
@@ -10,12 +10,20 @@ const WEB_APP_URL = process.env.EXPO_PUBLIC_WEB_URL || "https://rcpa-navy.vercel
 function WebsiteApp() {
   const webViewRef = useRef<WebView>(null);
   const [canGoBack, setCanGoBack] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [loading, setLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
+  const [errorText, setErrorText] = useState("");
 
   useEffect(() => {
     void Location.requestForegroundPermissionsAsync().catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = setTimeout(() => setLoading(false), 8000);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
@@ -31,15 +39,22 @@ function WebsiteApp() {
 
   return (
     <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      {loading && !hasError && (
+        <View style={styles.progressTrack}>
+          <View style={[styles.progressBar, { width: `${Math.max(12, Math.round(progress * 100))}%` }]} />
+        </View>
+      )}
       {hasError ? (
         <View style={styles.center}>
           <Text style={styles.title}>Unable to load Assentus RCPA</Text>
-          <Text style={styles.sub}>Check your internet connection and tap Retry.</Text>
+          <Text style={styles.sub}>{errorText || "Check your internet connection and tap Retry."}</Text>
           <TouchableOpacity
             style={styles.btn}
             onPress={() => {
               setHasError(false);
+              setErrorText("");
               setLoading(true);
+              setProgress(0.15);
               webViewRef.current?.reload();
             }}
           >
@@ -57,22 +72,34 @@ function WebsiteApp() {
           allowFileAccess
           sharedCookiesEnabled
           thirdPartyCookiesEnabled
+          mixedContentMode="compatibility"
+          javaScriptCanOpenWindowsAutomatically
+          pullToRefreshEnabled
           setSupportMultipleWindows={false}
-          onNavigationStateChange={(navState) => setCanGoBack(navState.canGoBack)}
-          onLoadStart={() => setLoading(true)}
+          onNavigationStateChange={(navState) => {
+            setCanGoBack(navState.canGoBack);
+            if (!navState.loading) setLoading(false);
+          }}
+          onLoadStart={() => {
+            setHasError(false);
+            setLoading(true);
+          }}
+          onLoadProgress={({ nativeEvent }) => {
+            setProgress(nativeEvent.progress);
+            if (nativeEvent.progress >= 0.95) setLoading(false);
+          }}
+          onLoad={() => setLoading(false)}
           onLoadEnd={() => setLoading(false)}
-          onError={() => {
+          onError={({ nativeEvent }) => {
             setLoading(false);
+            setErrorText(nativeEvent.description || "");
             setHasError(true);
           }}
+          onRenderProcessGone={() => {
+            setLoading(true);
+            webViewRef.current?.reload();
+          }}
         />
-      )}
-
-      {loading && !hasError && (
-        <View style={styles.loadingOverlay} pointerEvents="none">
-          <ActivityIndicator size="large" color="#2563EB" />
-          <Text style={styles.loadingText}>Loading Assentus RCPA...</Text>
-        </View>
       )}
     </SafeAreaView>
   );
@@ -94,11 +121,6 @@ const styles = StyleSheet.create({
   sub: { fontSize: 13, color: "#64748B", textAlign: "center", marginBottom: 16 },
   btn: { backgroundColor: "#2563EB", paddingHorizontal: 20, paddingVertical: 11, borderRadius: 10 },
   btnText: { color: "#FFFFFF", fontWeight: "700", fontSize: 14 },
-  loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.85)",
-  },
-  loadingText: { marginTop: 10, fontSize: 13, fontWeight: "600", color: "#334155" },
+  progressTrack: { height: 3, width: "100%", backgroundColor: "#E2E8F0" },
+  progressBar: { height: 3, backgroundColor: "#2563EB" },
 });

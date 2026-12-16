@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus, Stethoscope, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
@@ -10,17 +10,22 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/toast";
 import { api } from "@/lib/api";
+import { me } from "@/lib/auth";
 import { captureLocation } from "@/lib/geo";
 import { submitWithOfflineSupport } from "@/lib/offlineSync";
 import type { Page as PageType, Product } from "@/types/master";
 
-type Doctor = { id: string; name: string; speciality?: string | null };
+type Territory = { id: string; name: string; area?: string | null };
+type Beat = { id: string; name: string; territory_id: string };
+type Doctor = { id: string; name: string; speciality?: string | null; territory_id?: string | null; beat_id?: string | null };
 
 type DoctorVisitRow = {
   id: string;
   visit_reference: string;
   doctor_id: string;
   doctor_name?: string | null;
+  territory_name?: string | null;
+  beat_name?: string | null;
   mr_name?: string | null;
   visit_date: string;
   status: string;
@@ -29,13 +34,14 @@ type DoctorVisitRow = {
   products_detailed?: { name?: string }[];
   samples_given?: { name?: string; qty?: number }[];
   remarks?: string | null;
-  check_in_latitude?: number | null;
-  check_in_longitude?: number | null;
   hierarchy_snapshot?: { zone_name?: string | null; region_name?: string | null; territory_name?: string | null } | null;
 };
 
 export default function DoctorVisitsPage() {
   const qc = useQueryClient();
+  const auth = useQuery({ queryKey: ["me"], queryFn: me });
+  const [territoryId, setTerritoryId] = useState("");
+  const [beatId, setBeatId] = useState("");
   const [doctorId, setDoctorId] = useState("");
   const [visitDate, setVisitDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedProduct, setSelectedProduct] = useState("");
@@ -47,9 +53,33 @@ export default function DoctorVisitsPage() {
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const doctors = useQuery({ queryKey: ["doctors", "all-dv"], queryFn: () => api<PageType<Doctor>>("/doctors?page=1&size=200") });
+  const territories = useQuery({ queryKey: ["territories", "dv"], queryFn: () => api<PageType<Territory>>("/territories?page=1&size=200") });
+  const beats = useQuery({ queryKey: ["beats", "dv"], queryFn: () => api<PageType<Beat>>("/beats?page=1&size=300") });
+  const doctors = useQuery({ queryKey: ["doctors", "all-dv"], queryFn: () => api<PageType<Doctor>>("/doctors?page=1&size=300") });
   const products = useQuery({ queryKey: ["products", "all-dv"], queryFn: () => api<PageType<Product>>("/products?page=1&size=200") });
   const visits = useQuery({ queryKey: ["doctor-visits"], queryFn: () => api<DoctorVisitRow[]>("/doctor-visits") });
+
+  useEffect(() => {
+    const userTid = (auth.data as { territory_id?: string | null } | undefined)?.territory_id;
+    if (userTid && !territoryId) setTerritoryId(userTid);
+  }, [auth.data, territoryId]);
+
+  const filteredBeats = useMemo(() => {
+    const all = beats.data?.items ?? [];
+    return territoryId ? all.filter((b) => b.territory_id === territoryId) : all;
+  }, [beats.data?.items, territoryId]);
+
+  const filteredDoctors = useMemo(() => {
+    const all = doctors.data?.items ?? [];
+    if (beatId) {
+      const byBeat = all.filter((d) => d.beat_id === beatId);
+      return byBeat;
+    }
+    if (territoryId) {
+      return all.filter((d) => !d.territory_id || d.territory_id === territoryId);
+    }
+    return all;
+  }, [doctors.data?.items, territoryId, beatId]);
 
   async function grabGps() {
     const pos = await captureLocation();
@@ -71,6 +101,8 @@ export default function DoctorVisitsPage() {
     try {
       const payload = {
         doctor_id: doctorId,
+        territory_id: territoryId || null,
+        beat_id: beatId || null,
         visit_date: visitDate,
         status: "submitted",
         check_in_latitude: gps?.lat ?? null,
@@ -107,8 +139,8 @@ export default function DoctorVisitsPage() {
   return (
     <AppShell>
       <PageHeader
-        title="Doctor Visits"
-        description="Log doctor calls with GPS check-in, products detailed, samples given, POB, and offline auto-sync."
+        title="Doctor Visits (HQ → Patch → Doctors)"
+        description="Select Headquarter (HQ) and Patch (Beat) to filter doctors for that patch, record detailing/samples/POB, and sync offline."
         actions={
           <Button variant="secondary" onClick={() => void grabGps()}>
             <MapPin size={15} /> {gps ? `GPS: ${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}` : "Capture GPS"}
@@ -116,17 +148,55 @@ export default function DoctorVisitsPage() {
         }
       />
 
-      <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[410px_1fr]">
         <Card className="p-5">
           <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900">
             <Stethoscope size={17} className="text-brand-600" /> New Doctor Visit
           </h2>
           <form onSubmit={handleSubmit} className="space-y-3.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Headquarter (HQ)</label>
+                <select
+                  value={territoryId}
+                  onChange={(e) => {
+                    setTerritoryId(e.target.value);
+                    setBeatId("");
+                    setDoctorId("");
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                >
+                  <option value="">All HQs</option>
+                  {(territories.data?.items ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>{t.area || t.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Patch (Beat)</label>
+                <select
+                  value={beatId}
+                  onChange={(e) => {
+                    setBeatId(e.target.value);
+                    setDoctorId("");
+                  }}
+                  className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm"
+                >
+                  <option value="">All Patches ({filteredBeats.length})</option>
+                  {filteredBeats.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
             <div>
-              <label className="text-xs font-semibold text-slate-600">Doctor *</label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-slate-600">Doctor *</label>
+                <span className="text-[11px] font-semibold text-brand-700">{filteredDoctors.length} doctor(s)</span>
+              </div>
               <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <option value="">Select doctor...</option>
-                {(doctors.data?.items ?? []).map((d) => (
+                {filteredDoctors.map((d) => (
                   <option key={d.id} value={d.id}>{d.name} {d.speciality ? `(${d.speciality})` : ""}</option>
                 ))}
               </select>
@@ -182,7 +252,7 @@ export default function DoctorVisitsPage() {
                 <tr>
                   <th className="py-2 pr-3">Date / Ref</th>
                   <th className="py-2 pr-3">Doctor</th>
-                  <th className="py-2 pr-3">MR / Zone</th>
+                  <th className="py-2 pr-3">HQ / Patch</th>
                   <th className="py-2 pr-3">Detailed / POB</th>
                   <th className="py-2 pr-3">Status</th>
                   <th className="py-2 text-right">Action</th>
@@ -197,8 +267,8 @@ export default function DoctorVisitsPage() {
                     </td>
                     <td className="py-2.5 pr-3 font-medium text-slate-900">{v.doctor_name ?? "-"}</td>
                     <td className="py-2.5 pr-3 text-xs text-slate-600">
-                      <div>{v.mr_name ?? "-"}</div>
-                      <div>{[v.hierarchy_snapshot?.zone_name, v.hierarchy_snapshot?.region_name].filter(Boolean).join(" / ") || "-"}</div>
+                      <div>{v.territory_name || v.hierarchy_snapshot?.territory_name || "-"}</div>
+                      <div className="text-slate-400">{v.beat_name || "-"}</div>
                     </td>
                     <td className="py-2.5 pr-3 text-xs text-slate-700">
                       <div>{(v.products_detailed ?? []).map((p) => p.name).join(", ") || "-"}</div>

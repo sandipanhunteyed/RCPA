@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import current_user, db_session
 from app.models.master import Product
 from app.models.user import User
-from app.models.visit_template import VisitTemplate, VisitTemplateField, VisitTemplateSection, VisitTemplateVersion
+from app.models.visit_template import REQUIRED_SECTION_DEFAULTS, VisitTemplate, VisitTemplateField, VisitTemplateSection, VisitTemplateVersion
 from app.schemas.common import Page
 from app.schemas.visit_template import (
     ReorderVisitFieldsRequest,
@@ -59,14 +59,66 @@ async def _detail_payload(db: AsyncSession, template: VisitTemplate) -> dict:
     return detail
 
 
+async def _ensure_visit_type_defaults(db: AsyncSession, company_id: uuid.UUID) -> None:
+    existing_types = set(
+        (
+            await db.scalars(
+                select(VisitTemplate.visit_type).where(
+                    VisitTemplate.company_id == company_id,
+                    VisitTemplate.is_deleted.is_(False),
+                )
+            )
+        ).all()
+    )
+    defaults = [
+        ("retailer", "Standard Retailer Visit", "RCPA Chemist / Retailer visit workflow (no doctor section)", {"visit_context", "product_observation", "competitor_observation", "visit_outcome", "attachments"}),
+        ("doctor", "Standard Doctor Visit", "Doctor call, detailing, samples, and follow-up workflow", {"visit_context", "product_observation", "visit_outcome", "attachments"}),
+        ("stockist", "Standard Stockist Visit", "Stockist daily visit with POB and stock check", {"visit_context", "product_observation", "visit_outcome", "attachments"}),
+    ]
+    created = False
+    for vtype, name, desc_text, enabled_keys in defaults:
+        if vtype in existing_types:
+            continue
+        tpl = VisitTemplate(
+            company_id=company_id,
+            name=name,
+            description=desc_text,
+            visit_type=vtype,
+            version_number=1,
+            is_default=True,
+            is_active=True,
+        )
+        db.add(tpl)
+        await db.flush()
+        for idx, sec in enumerate(REQUIRED_SECTION_DEFAULTS):
+            db.add(
+                VisitTemplateSection(
+                    visit_template_id=tpl.id,
+                    section_key=sec["section_key"],
+                    label=sec["label"],
+                    icon=sec["icon"],
+                    sort_order=idx,
+                    is_enabled=sec["section_key"] in enabled_keys,
+                )
+            )
+        created = True
+    if created:
+        await db.commit()
+
+
 @router.get("/visit-templates", response_model=Page)
 async def list_visit_templates(
     page: int = Query(1, ge=1),
     size: int = Query(20, ge=1, le=200),
+    visit_type: str | None = Query(None),
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> Page:
+    await _ensure_visit_type_defaults(db, user.company_id)
     items, total = await list_templates(db, user, page=page, size=size)
+    if visit_type:
+        items = [it for it in items if it.visit_type == visit_type]
+        total = len(items)
     return Page(items=[VisitTemplateRead.model_validate(item).model_dump(mode="json") for item in items], total=total, page=page, size=size)
 
 

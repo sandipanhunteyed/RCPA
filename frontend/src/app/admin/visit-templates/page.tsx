@@ -192,6 +192,7 @@ export default function VisitTemplatesAdminPage() {
                         <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setSelectedId(template.id)}>
                           <span className="flex items-center gap-1.5">
                             <span className="truncate font-bold text-slate-800 dark:text-ink-primary">{template.name}</span>
+                            <Badge tone="slate">{(template as unknown as { visit_type?: string }).visit_type ?? "retailer"}</Badge>
                             {status === "default" && <Badge tone="green">Default</Badge>}
                             {status === "active" && <Badge tone="blue">Active</Badge>}
                             {status === "inactive" && <Badge tone="slate">Inactive</Badge>}
@@ -250,6 +251,7 @@ export default function VisitTemplatesAdminPage() {
                           onChange={async (e) => {
                             await api(`/visit-templates/${detail.data.id}/visit-type`, { method: "PATCH", body: JSON.stringify({ visit_type: e.target.value }) });
                             toast({ title: "Visit type updated", tone: "success" });
+                            await qc.invalidateQueries({ queryKey: ["admin-visit-templates"] });
                             await qc.invalidateQueries({ queryKey: ["admin-visit-template-detail", detail.data.id] });
                           }}
                           className="rounded border border-slate-200 px-2 py-1 text-xs font-semibold"

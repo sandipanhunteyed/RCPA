@@ -180,6 +180,7 @@ class VisitTemplateBase(BaseModel):
 
 
 class VisitTemplateCreate(VisitTemplateBase):
+    visit_type: str = "retailer"
     is_default: bool = False
     is_active: bool = True
 
@@ -187,6 +188,7 @@ class VisitTemplateCreate(VisitTemplateBase):
 class VisitTemplateUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=160)
     description: str | None = None
+    visit_type: str | None = None
     is_active: bool | None = None
     gps_required: bool | None = None
     checkin_required: bool | None = None
@@ -232,6 +234,8 @@ class VisitTemplateRead(BaseRead):
     company_id: uuid.UUID
     name: str
     description: str | None = None
+    visit_type: str = "retailer"
+    version_number: int = 1
     is_default: bool
     version: int
     gps_required: bool

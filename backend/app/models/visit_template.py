@@ -131,8 +131,9 @@ class VisitTemplate(UUIDMixin, TimestampMixin, Base):
     __table_args__ = (
         Index("ix_visit_templates_company_active", "company_id", "is_active", "is_deleted"),
         Index(
-            "uq_visit_templates_company_default",
+            "uq_visit_templates_company_type_default",
             "company_id",
+            "visit_type",
             unique=True,
             postgresql_where=text("is_default AND NOT is_deleted"),
         ),

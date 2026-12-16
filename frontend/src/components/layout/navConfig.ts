@@ -72,7 +72,7 @@ export const NAV_ITEMS: NavItem[] = [
 
   { href: "/party-billing", label: "Party Monthly Billing", icon: Receipt, group: "Billing & Stock", module: "orders", roles: WORKFORCE_ROLES },
   { href: "/mr-targets", label: "MR Targets", icon: Target, group: "Billing & Stock", module: "mr_targets" },
-  { href: "/stock-statement", label: "Stock Statement", icon: FileSpreadsheet, group: "Billing & Stock", module: "stock_statement", roles: WORKFORCE_ROLES },
+  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet, group: "Billing & Stock", module: "stock_statement", roles: WORKFORCE_ROLES },
   { href: "/orders", label: "Orders", icon: ShoppingCart, group: "Billing & Stock", module: "orders", permission: "orders.view" },
   { href: "/reports", label: "Reports", icon: BarChart3, group: "Billing & Stock", module: "reports", permission: "reports.view" },
 

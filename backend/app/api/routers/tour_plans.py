@@ -184,11 +184,6 @@ async def create_or_get_tour_plan(
     return plan
 
 
-@router.get("/{plan_id}", response_model=MonthlyTourPlanRead)
-async def get_tour_plan(plan_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> MonthlyTourPlan:
-    return await _get_plan(db, user, plan_id)
-
-
 @router.post("/{plan_id}/days", response_model=TourPlanDayRead)
 async def add_tour_plan_day(
     plan_id: uuid.UUID,
@@ -418,3 +413,8 @@ async def review_tour_plan_deviation(
     await audit(db, user.company_id, user.id, "tour_plan_day", day.id, f"deviation.{data.status}", after=data.model_dump(mode="json"))
     await db.commit()
     return {"id": str(day.id), "deviation_approval_status": day.deviation_approval_status}
+
+
+@router.get("/{plan_id}", response_model=MonthlyTourPlanRead)
+async def get_tour_plan(plan_id: uuid.UUID, db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> MonthlyTourPlan:
+    return await _get_plan(db, user, plan_id)

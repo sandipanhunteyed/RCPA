@@ -104,8 +104,8 @@ export default function StockistVisitsPage() {
   return (
     <AppShell>
       <PageHeader
-        title="Stockist Visits"
-        description="Record stockist check-ins, primary orders, payment collections, outstanding balances, and stock checks."
+        title="Stockist Visit (Daily Report)"
+        description="Select your Stockist, enter Personal Order Booking (POB) amount if any, and submit. Month-end Stock & Sales Statement is separate under SSS."
         actions={
           <Button variant="secondary" onClick={() => void grabGps()}>
             <MapPin size={15} /> {gps ? `GPS: ${gps.lat.toFixed(4)}, ${gps.lng.toFixed(4)}` : "Capture GPS"}
@@ -116,11 +116,11 @@ export default function StockistVisitsPage() {
       <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
         <Card className="p-5">
           <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900">
-            <Briefcase size={17} className="text-brand-600" /> New Stockist Visit
+            <Briefcase size={17} className="text-brand-600" /> Report Stockist Visit
           </h2>
           <form onSubmit={handleSubmit} className="space-y-3.5">
             <div>
-              <label className="text-xs font-semibold text-slate-600">Stockist / Distributor *</label>
+              <label className="text-xs font-semibold text-slate-600">Select Stockist *</label>
               <select value={stockistId} onChange={(e) => setStockistId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <option value="">Select stockist...</option>
                 {(stockists.data?.items ?? []).map((r) => (
@@ -132,17 +132,17 @@ export default function StockistVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Visit Date</label>
               <input type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
-            <div className="grid grid-cols-3 gap-2.5">
+            <div>
+              <label className="text-xs font-semibold text-slate-600">POB Amount (Personal Order Booking, Rs.)</label>
+              <input type="number" min="0" step="0.01" value={primaryOrder} onChange={(e) => setPrimaryOrder(e.target.value)} placeholder="Enter POB amount if any (0 if none)" className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold" />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
               <div>
-                <label className="text-xs font-semibold text-slate-600">Primary Order</label>
-                <input type="number" min="0" step="0.01" value={primaryOrder} onChange={(e) => setPrimaryOrder(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm" />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600">Payment Recd</label>
+                <label className="text-xs font-semibold text-slate-600">Payment Recd (Optional)</label>
                 <input type="number" min="0" step="0.01" value={paymentCollected} onChange={(e) => setPaymentCollected(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm" />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-600">Outstanding</label>
+                <label className="text-xs font-semibold text-slate-600">Outstanding (Optional)</label>
                 <input type="number" min="0" step="0.01" value={outstanding} onChange={(e) => setOutstanding(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-2.5 py-2 text-sm" />
               </div>
             </div>

@@ -47,7 +47,36 @@ function describeError(error: unknown): string {
  * Field Survey / Survey Entries split (a self-service capture page plus a separate
  * admin browsing page). Reuses the exact same /retailer-visits endpoint, filters and
  * detail page as the field-facing "Retailer Visits" section -- no backend changes. */
+type VisitCategory = "retailer" | "doctor" | "stockist";
+
+type DoctorVisitEntry = {
+  id: string;
+  visit_reference?: string | null;
+  doctor_name?: string | null;
+  territory_name?: string | null;
+  beat_name?: string | null;
+  mr_name?: string | null;
+  visit_date: string;
+  pob_amount?: number;
+  status: string;
+  remarks?: string | null;
+};
+
+type StockistVisitEntry = {
+  id: string;
+  visit_reference?: string | null;
+  stockist_name?: string | null;
+  mr_name?: string | null;
+  visit_date: string;
+  primary_order_amount?: number;
+  pob_amount?: number;
+  payment_collected?: number;
+  status: string;
+  remarks?: string | null;
+};
+
 export default function RetailerVisitEntriesPage() {
+  const [visitCategory, setVisitCategory] = useState<VisitCategory>("retailer");
   const [statusFilter, setStatusFilter] = useState<VisitStatus | "all">("all");
   const [search, setSearch] = useState("");
   const [territoryId, setTerritoryId] = useState("");
@@ -89,6 +118,16 @@ export default function RetailerVisitEntriesPage() {
   );
 
   const visits = useQuery({ queryKey: ["retailer-visit-entries", filters], queryFn: () => fetchRetailerVisits(filters) });
+  const doctorVisits = useQuery({
+    queryKey: ["submitted-doctor-visits"],
+    queryFn: () => api<DoctorVisitEntry[]>("/doctor-visits"),
+    enabled: visitCategory === "doctor",
+  });
+  const stockistVisits = useQuery({
+    queryKey: ["submitted-stockist-visits"],
+    queryFn: () => api<StockistVisitEntry[]>("/stockist-visits"),
+    enabled: visitCategory === "stockist",
+  });
   const items = visits.data?.items ?? [];
   const total = visits.data?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(total / 20));
@@ -105,10 +144,110 @@ export default function RetailerVisitEntriesPage() {
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">
             <ClipboardList size={14} /> Company-wide records
           </div>
-          <h2 className="mt-2 text-2xl font-black tracking-tight text-brand-900">Retailer Visit Entries</h2>
-          <p className="muted-copy">Browse every retailer visit captured across the company, with GPS, order and submission context.</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-tight text-brand-900">Submitted Visits</h2>
+          <p className="muted-copy">Browse all submitted Doctor Visits, Retailer / Chemist Visits, and Stockist Visits across the company.</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { key: "retailer", label: "Retailer / Chemist Visits" },
+              { key: "doctor", label: "Doctor Visits" },
+              { key: "stockist", label: "Stockist Visits" },
+            ] as const
+          ).map((item) => (
+            <Button
+              key={item.key}
+              variant={visitCategory === item.key ? "primary" : "secondary"}
+              onClick={() => setVisitCategory(item.key)}
+            >
+              {item.label}
+            </Button>
+          ))}
         </div>
       </div>
+
+      {visitCategory === "doctor" ? (
+        <Card className="mt-5 overflow-hidden p-5">
+          <h3 className="mb-3 text-base font-semibold text-slate-900">Doctor Visits ({doctorVisits.data?.length ?? 0})</h3>
+          {doctorVisits.isLoading ? (
+            <p className="text-sm text-slate-500">Loading doctor visits...</p>
+          ) : (doctorVisits.data ?? []).length === 0 ? (
+            <p className="text-sm text-slate-500">No doctor visits recorded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase text-slate-500">
+                    <th className="py-2 pr-3">Ref</th>
+                    <th className="py-2 pr-3">Doctor</th>
+                    <th className="py-2 pr-3">HQ / Patch</th>
+                    <th className="py-2 pr-3">MR</th>
+                    <th className="py-2 pr-3">Date</th>
+                    <th className="py-2 pr-3">POB (Rs.)</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(doctorVisits.data ?? []).map((v) => (
+                    <tr key={v.id} className="border-b last:border-0">
+                      <td className="py-2 pr-3 font-mono text-xs">{v.visit_reference || "-"}</td>
+                      <td className="py-2 pr-3 font-medium">{v.doctor_name || "-"}</td>
+                      <td className="py-2 pr-3">{[v.territory_name, v.beat_name].filter(Boolean).join(" • ") || "-"}</td>
+                      <td className="py-2 pr-3">{v.mr_name || "-"}</td>
+                      <td className="py-2 pr-3">{formatDate(v.visit_date)}</td>
+                      <td className="py-2 pr-3">Rs. {Number(v.pob_amount || 0).toLocaleString()}</td>
+                      <td className="py-2"><StatusBadge status={(v.status as VisitStatus) || "submitted"} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      ) : null}
+
+      {visitCategory === "stockist" ? (
+        <Card className="mt-5 overflow-hidden p-5">
+          <h3 className="mb-3 text-base font-semibold text-slate-900">Stockist Visits ({stockistVisits.data?.length ?? 0})</h3>
+          {stockistVisits.isLoading ? (
+            <p className="text-sm text-slate-500">Loading stockist visits...</p>
+          ) : (stockistVisits.data ?? []).length === 0 ? (
+            <p className="text-sm text-slate-500">No stockist visits recorded yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase text-slate-500">
+                    <th className="py-2 pr-3">Ref</th>
+                    <th className="py-2 pr-3">Stockist</th>
+                    <th className="py-2 pr-3">MR</th>
+                    <th className="py-2 pr-3">Date</th>
+                    <th className="py-2 pr-3">POB Amount (Rs.)</th>
+                    <th className="py-2 pr-3">Remarks</th>
+                    <th className="py-2">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(stockistVisits.data ?? []).map((v) => (
+                    <tr key={v.id} className="border-b last:border-0">
+                      <td className="py-2 pr-3 font-mono text-xs">{v.visit_reference || "-"}</td>
+                      <td className="py-2 pr-3 font-medium">{v.stockist_name || "-"}</td>
+                      <td className="py-2 pr-3">{v.mr_name || "-"}</td>
+                      <td className="py-2 pr-3">{formatDate(v.visit_date)}</td>
+                      <td className="py-2 pr-3 font-semibold">Rs. {Number(v.pob_amount ?? v.primary_order_amount ?? 0).toLocaleString()}</td>
+                      <td className="py-2 pr-3 text-slate-600">{v.remarks || "-"}</td>
+                      <td className="py-2"><StatusBadge status={(v.status as VisitStatus) || "submitted"} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Card>
+      ) : null}
+
+      {visitCategory === "retailer" ? (
+      <>
 
       <PageHelp
         purpose="The admin browsing view of every Retailer Visit entry across the company -- mirrors Survey Entries, but for the Retailer Visit workflow."
@@ -234,6 +373,8 @@ export default function RetailerVisitEntriesPage() {
           </>
         )}
       </Card>
+      </>
+      ) : null}
     </AppShell>
   );
 }

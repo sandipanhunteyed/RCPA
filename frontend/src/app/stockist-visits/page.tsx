@@ -42,7 +42,7 @@ export default function StockistVisitsPage() {
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  const stockists = useQuery({ queryKey: ["retailers", "stockist-visits"], queryFn: () => api<Retailer[]>("/retailers/stockists") });
+  const stockists = useQuery({ queryKey: ["retailers", "stockist-visits"], queryFn: () => api<PageType<Retailer>>("/retailers/stockists?page=1&size=200") });
   const visits = useQuery({ queryKey: ["stockist-visits"], queryFn: () => api<StockistVisitRow[]>("/stockist-visits") });
 
   async function grabGps() {
@@ -124,7 +124,7 @@ export default function StockistVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Select Stockist *</label>
               <select value={stockistId} onChange={(e) => setStockistId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
                 <option value="">Select stockist...</option>
-                {(stockists.data ?? []).map((r) => (
+                {(stockists.data?.items ?? []).map((r) => (
                   <option key={r.id} value={r.id}>{r.name}</option>
                 ))}
               </select>

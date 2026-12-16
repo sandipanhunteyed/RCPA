@@ -1,19 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCircle2, Layers, Plus } from "lucide-react";
+import { Camera, CheckCircle2, Layers, Plus, Printer } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/toast";
 import { api, getToken } from "@/lib/api";
 import type { Page as PageType, Product } from "@/types/master";
 
-type Retailer = { id: string; name: string };
+type Retailer = { id: string; name: string; address?: string | null; phone?: string | null; gst?: string | null };
 
 type LedgerSummary = {
   retailer_id: string | null;
+  product_id: string | null;
   product_name: string;
   batch_number: string | null;
   opening: number;
@@ -31,16 +31,26 @@ type OcrPreviewRow = {
   raw_line: string;
   product_id: string | null;
   product_name: string;
+  pack_size: string;
   batch_number: string;
-  transaction_type: string;
-  quantity: number;
+  opening_stock: number;
+  purchases: number;
+  sale_return: number;
+  repl_in: number;
+  sales: number;
+  purchase_return: number;
+  repl_out: number;
+  scrap_qty: number;
   unit_rate: number;
-  confidence: string;
 };
 
 export function StockLedgerOcrPanel() {
   const qc = useQueryClient();
   const [retailerId, setRetailerId] = useState("");
+  const [divisionName, setDivisionName] = useState("ASSENTUS");
+  const [periodFrom, setPeriodFrom] = useState(() => new Date().toISOString().slice(0, 8) + "01");
+  const [periodTo, setPeriodTo] = useState(() => new Date().toISOString().slice(0, 10));
+
   const [productId, setProductId] = useState("");
   const [batchNumber, setBatchNumber] = useState("");
   const [txType, setTxType] = useState("opening");
@@ -54,8 +64,76 @@ export function StockLedgerOcrPanel() {
   const products = useQuery({ queryKey: ["products", "ledger"], queryFn: () => api<PageType<Product>>("/products?page=1&size=200") });
   const ledger = useQuery({
     queryKey: ["stock-ledger", retailerId],
-    queryFn: () => api<{ summary: LedgerSummary[]; transactions: { id: string; product_name: string; batch_number: string | null; transaction_type: string; quantity: number; source: string; transaction_date: string }[] }>(`/stock-ledger${retailerId ? `?retailer_id=${retailerId}` : ""}`),
+    queryFn: () => api<{ summary: LedgerSummary[] }>(`/stock-ledger${retailerId ? `?retailer_id=${retailerId}` : ""}`),
   });
+
+  const selectedParty = useMemo(
+    () => (retailers.data?.items ?? []).find((r) => r.id === retailerId) ?? null,
+    [retailers.data?.items, retailerId],
+  );
+
+  const productMeta = useMemo(() => {
+    const map = new Map<string, Product>();
+    (products.data?.items ?? []).forEach((p) => map.set(p.name.toLowerCase(), p));
+    return map;
+  }, [products.data?.items]);
+
+  const sheetRows = useMemo(() => {
+    return (ledger.data?.summary ?? []).map((s) => {
+      const p = productMeta.get(s.product_name.toLowerCase());
+      const pack = (p as { pack?: string; unit_of_measure?: string } | undefined)?.pack || (p as { unit_of_measure?: string } | undefined)?.unit_of_measure || "10'S";
+      const rate = Number(p?.current_pts ?? p?.current_ptr ?? 0);
+      const saleRet = s.returns;
+      const replIn = Math.max(0, s.transfers_net);
+      const totalStock = s.opening + s.purchases + saleRet + replIn;
+      const purRet = 0;
+      const replOut = Math.max(0, -s.transfers_net);
+      const scrap = s.expiry + s.damaged;
+      const closing = totalStock - s.sales - purRet - replOut - scrap + (s.adjustments - saleRet - s.transfers_net + scrap);
+      const reorder = Math.round(s.sales * 1.5);
+      return {
+        product_name: s.product_name,
+        pack,
+        rate,
+        opening: s.opening,
+        purchases: s.purchases,
+        saleRet,
+        replIn,
+        totalStock,
+        sales: s.sales,
+        purRet,
+        replOut,
+        closing,
+        reorder,
+        scrap,
+      };
+    });
+  }, [ledger.data?.summary, productMeta]);
+
+  const totals = useMemo(() => {
+    return sheetRows.reduce(
+      (a, r) => {
+        a.opening += r.opening;
+        a.purchases += r.purchases;
+        a.saleRet += r.saleRet;
+        a.replIn += r.replIn;
+        a.totalStock += r.totalStock;
+        a.sales += r.sales;
+        a.purRet += r.purRet;
+        a.replOut += r.replOut;
+        a.closing += r.closing;
+        a.reorder += r.reorder;
+        a.scrap += r.scrap;
+        a.openingVal += r.opening * r.rate;
+        a.purchasesVal += r.purchases * r.rate;
+        a.totalStockVal += r.totalStock * r.rate;
+        a.salesVal += r.sales * r.rate;
+        a.closingVal += r.closing * r.rate;
+        return a;
+      },
+      { opening: 0, purchases: 0, saleRet: 0, replIn: 0, totalStock: 0, sales: 0, purRet: 0, replOut: 0, closing: 0, reorder: 0, scrap: 0, openingVal: 0, purchasesVal: 0, totalStockVal: 0, salesVal: 0, closingVal: 0 },
+    );
+  }, [sheetRows]);
 
   async function addManualEntry(e: React.FormEvent) {
     e.preventDefault();
@@ -103,100 +181,108 @@ export function StockLedgerOcrPanel() {
     const json = await res.json();
     setOcrEngine(json.ocr_engine);
     setOcrPreview(json.items || []);
-    toast({ title: "OCR extracted — review & edit quantities before confirming", tone: "success" });
+    toast({ title: "OCR extracted — review & edit Stock & Sales Analysis rows before confirming", tone: "success" });
   }
 
   async function confirmOcr() {
     if (!ocrPreview) return;
+    const ledgerItems: Record<string, unknown>[] = [];
+    for (const r of ocrPreview) {
+      const pairs: [string, number][] = [
+        ["opening", r.opening_stock],
+        ["purchase", r.purchases],
+        ["return", r.sale_return],
+        ["transfer_in", r.repl_in],
+        ["sale", r.sales],
+        ["transfer_out", r.repl_out],
+        ["damaged", r.scrap_qty],
+      ];
+      for (const [type, val] of pairs) {
+        if (Number(val) > 0) {
+          ledgerItems.push({
+            retailer_id: retailerId || null,
+            product_id: r.product_id,
+            product_name: r.product_name,
+            batch_number: r.batch_number || null,
+            transaction_type: type,
+            quantity: Number(val),
+            unit_rate: Number(r.unit_rate || 0),
+            source: "ocr",
+          });
+        }
+      }
+    }
     const res = await api<{ saved_count: number }>("/stock-ledger/confirm-ocr", {
       method: "POST",
-      body: JSON.stringify({
-        retailer_id: retailerId || null,
-        items: ocrPreview.filter((r) => Number(r.quantity) > 0),
-      }),
+      body: JSON.stringify({ retailer_id: retailerId || null, items: ledgerItems }),
     });
-    toast({ title: `Saved ${res.saved_count} verified OCR stock record(s)`, tone: "success" });
+    toast({ title: `Posted ${res.saved_count} verified OCR stock record(s)`, tone: "success" });
     setOcrPreview(null);
     await qc.invalidateQueries({ queryKey: ["stock-ledger"] });
   }
 
   return (
     <Card className="mt-6 p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
         <div>
           <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <Layers size={17} className="text-brand-600" /> Stockist Stock Ledger & Admin Image OCR
+            <Layers size={17} className="text-brand-600" /> Stock &amp; Sales Analysis (Stockist Ledger &amp; Admin OCR)
           </h2>
           <p className="text-xs text-slate-500">
-            Closing Stock = Opening + Purchases - Sales + Adjustments (returns, expiry, damaged, transfers recorded separately).
+            Exact Stock &amp; Sales Analysis ledger format · Closing = Opening + Purchases - Sales + Adjustments.
           </p>
         </div>
-        <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-brand-600 bg-white px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50">
-          <Camera size={14} /> Upload Stock Sheet / Invoice (OCR)
-          <input type="file" accept="image/*,.csv,.txt" className="hidden" onChange={handleOcrUpload} />
-        </label>
+        <div className="flex flex-wrap gap-2">
+          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-brand-600 bg-white px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50">
+            <Camera size={14} /> Upload Stock Sheet Image (OCR)
+            <input type="file" accept="image/*,.csv,.txt" className="hidden" onChange={handleOcrUpload} />
+          </label>
+          <Button variant="secondary" size="sm" onClick={() => window.print()}>
+            <Printer size={14} /> Print Statement
+          </Button>
+        </div>
       </div>
 
       {ocrPreview && (
-        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4">
+        <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4 print:hidden">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <span className="text-xs font-bold text-amber-900">OCR Preview ({ocrEngine}) — Review & Edit Before Posting</span>
-            </div>
+            <span className="text-xs font-bold text-amber-900">OCR Preview ({ocrEngine}) — Verify &amp; Edit Columns Before Posting</span>
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => setOcrPreview(null)}>Cancel</Button>
-              <Button size="sm" onClick={() => void confirmOcr()}><CheckCircle2 size={14} /> Confirm & Post to Ledger</Button>
+              <Button size="sm" onClick={() => void confirmOcr()}><CheckCircle2 size={14} /> Confirm &amp; Post</Button>
             </div>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-[11px]">
               <thead>
                 <tr className="border-b border-amber-200 text-amber-900">
-                  <th className="py-1.5 pr-2">Product</th>
-                  <th className="py-1.5 pr-2">Batch</th>
-                  <th className="py-1.5 pr-2">Type</th>
-                  <th className="py-1.5 pr-2">Qty</th>
-                  <th className="py-1.5">Confidence</th>
+                  <th className="p-1.5">ITEM DESCRIPTION</th>
+                  <th className="p-1.5">PACK</th>
+                  <th className="p-1.5">OPENING</th>
+                  <th className="p-1.5">PURCHASES</th>
+                  <th className="p-1.5">SALE RET</th>
+                  <th className="p-1.5">REPL IN</th>
+                  <th className="p-1.5">SALES</th>
+                  <th className="p-1.5">REPL OUT</th>
+                  <th className="p-1.5">SCRAP</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-amber-100">
                 {ocrPreview.map((row, idx) => (
                   <tr key={idx}>
-                    <td className="py-1.5 pr-2 font-semibold">{row.product_name}</td>
-                    <td className="py-1.5 pr-2">
-                      <input
-                        value={row.batch_number}
-                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, batch_number: e.target.value } : x)) ?? null)}
-                        placeholder="Batch"
-                        className="w-24 rounded border border-amber-200 bg-white px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <select
-                        value={row.transaction_type}
-                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, transaction_type: e.target.value } : x)) ?? null)}
-                        className="rounded border border-amber-200 bg-white px-2 py-1 text-xs"
-                      >
-                        <option value="opening">Opening</option>
-                        <option value="purchase">Purchase</option>
-                        <option value="sale">Sale</option>
-                        <option value="return">Return</option>
-                        <option value="expiry">Expiry</option>
-                        <option value="damaged">Damaged</option>
-                        <option value="transfer_in">Transfer In</option>
-                        <option value="transfer_out">Transfer Out</option>
-                      </select>
-                    </td>
-                    <td className="py-1.5 pr-2">
-                      <input
-                        type="number"
-                        min="0"
-                        value={row.quantity}
-                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, quantity: Number(e.target.value) } : x)) ?? null)}
-                        className="w-20 rounded border border-amber-200 bg-white px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-1.5"><Badge tone="amber">{row.confidence}</Badge></td>
+                    <td className="p-1 font-semibold">{row.product_name}</td>
+                    <td className="p-1">{row.pack_size}</td>
+                    {(["opening_stock", "purchases", "sale_return", "repl_in", "sales", "repl_out", "scrap_qty"] as const).map((field) => (
+                      <td key={field} className="p-1">
+                        <input
+                          type="number"
+                          min="0"
+                          value={row[field]}
+                          onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, [field]: Number(e.target.value) } : x)) ?? null)}
+                          className="w-16 rounded border border-amber-200 bg-white px-1.5 py-1 text-center text-[11px]"
+                        />
+                      </td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
@@ -205,58 +291,125 @@ export function StockLedgerOcrPanel() {
         </div>
       )}
 
-      <form onSubmit={addManualEntry} className="mb-5 grid gap-2.5 sm:grid-cols-6">
+      <form onSubmit={addManualEntry} className="mb-5 grid gap-2.5 sm:grid-cols-6 print:hidden">
         <select value={retailerId} onChange={(e) => setRetailerId(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs">
-          <option value="">All / Company Stockist</option>
+          <option value="">All / Select Stockist</option>
           {(retailers.data?.items ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
         <select value={productId} onChange={(e) => setProductId(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs">
           <option value="">Select Product *</option>
           {(products.data?.items ?? []).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
-        <input value={batchNumber} onChange={(e) => setBatchNumber(e.target.value)} placeholder="Batch No" className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
+        <input value={divisionName} onChange={(e) => setDivisionName(e.target.value)} placeholder="Division (ASSENTUS)" className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
         <select value={txType} onChange={(e) => setTxType(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs">
-          <option value="opening">Opening</option>
-          <option value="purchase">Purchase (+)</option>
-          <option value="sale">Sale (-)</option>
-          <option value="return">Return (+)</option>
+          <option value="opening">Opening Stock</option>
+          <option value="purchase">Purchases (+)</option>
+          <option value="sale">Sales (-)</option>
+          <option value="return">Sale Return (+)</option>
           <option value="expiry">Expiry (-)</option>
           <option value="damaged">Damaged (-)</option>
-          <option value="transfer_in">Transfer In (+)</option>
-          <option value="transfer_out">Transfer Out (-)</option>
+          <option value="transfer_in">Repl./Others In (+)</option>
+          <option value="transfer_out">Repl./Others Out (-)</option>
           <option value="adjustment">Adjustment</option>
         </select>
         <input type="number" step="0.01" value={qty} onChange={(e) => setQty(e.target.value)} placeholder="Qty *" className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs" />
         <Button type="submit" size="sm"><Plus size={14} /> Add Entry</Button>
       </form>
 
+      {/* Printable / Exact Stock & Sales Analysis Sheet Header */}
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-4 border-b border-dashed border-slate-300 pb-3 text-xs">
+        <div>
+          <div className="font-mono text-sm font-bold uppercase text-slate-900">
+            STOCK &amp; SALES ANALYSIS ({divisionName}) {periodFrom} - {periodTo} Reorder : Sale x 1.50
+          </div>
+          <div className="mt-1 flex gap-2 print:hidden">
+            <input type="date" value={periodFrom} onChange={(e) => setPeriodFrom(e.target.value)} className="rounded border border-slate-200 px-2 py-0.5 text-[11px]" />
+            <input type="date" value={periodTo} onChange={(e) => setPeriodTo(e.target.value)} className="rounded border border-slate-200 px-2 py-0.5 text-[11px]" />
+          </div>
+        </div>
+        <div className="text-right font-mono text-[11px] text-slate-700">
+          <div className="font-bold uppercase">{selectedParty?.name || "ALL STOCKISTS / AGENCY"}</div>
+          {selectedParty?.address && <div>{selectedParty.address}</div>}
+          {selectedParty?.phone && <div>Phone : {selectedParty.phone}</div>}
+          {selectedParty?.gst && <div>GSTIN : {selectedParty.gst}</div>}
+        </div>
+      </div>
+
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-xs">
-          <thead className="border-b border-slate-200 uppercase text-slate-500">
-            <tr>
-              <th className="py-2 pr-3">Product / Batch</th>
-              <th className="py-2 pr-3">Opening</th>
-              <th className="py-2 pr-3">Purchases</th>
-              <th className="py-2 pr-3">Sales</th>
-              <th className="py-2 pr-3">Ret / Exp / Dmg / Trf</th>
-              <th className="py-2">Closing Stock</th>
+        <table className="w-full border-collapse text-right font-mono text-[11px]">
+          <thead>
+            <tr className="border-b border-dashed border-slate-400 text-slate-700">
+              <th className="py-2 pr-2 text-left">ITEM DESCRIPTION</th>
+              <th className="py-2 px-1.5 text-left">PACK</th>
+              <th className="py-2 px-1.5">OPENING STOCK</th>
+              <th className="py-2 px-1.5">PURCHASES</th>
+              <th className="py-2 px-1.5">SALE RETURN</th>
+              <th className="py-2 px-1.5">REPL./OTHERS</th>
+              <th className="py-2 px-1.5">TOTAL STOCK</th>
+              <th className="py-2 px-1.5">SALES</th>
+              <th className="py-2 px-1.5">PURCHASE RETURN</th>
+              <th className="py-2 px-1.5">REPL./OTHERS</th>
+              <th className="py-2 px-1.5">CLOSING STOCK</th>
+              <th className="py-2 px-1.5">RE-ORDER</th>
+              <th className="py-2 pl-1.5">SCRAP</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {(ledger.data?.summary ?? []).map((s, idx) => (
+            {sheetRows.map((r, idx) => (
               <tr key={idx}>
-                <td className="py-2 pr-3 font-semibold">{s.product_name} {s.batch_number ? `(${s.batch_number})` : ""}</td>
-                <td className="py-2 pr-3">{s.opening}</td>
-                <td className="py-2 pr-3 text-emerald-700">+{s.purchases}</td>
-                <td className="py-2 pr-3 text-rose-600">-{s.sales}</td>
-                <td className="py-2 pr-3 text-slate-600">R:{s.returns} E:{s.expiry} D:{s.damaged} T:{s.transfers_net}</td>
-                <td className="py-2 font-black text-brand-700">{s.closing_stock}</td>
+                <td className="py-1.5 pr-2 text-left font-semibold text-slate-900">{r.product_name}</td>
+                <td className="py-1.5 px-1.5 text-left text-slate-600">{r.pack}</td>
+                <td className="py-1.5 px-1.5">{r.opening}</td>
+                <td className="py-1.5 px-1.5">{r.purchases}</td>
+                <td className="py-1.5 px-1.5">{r.saleRet}</td>
+                <td className="py-1.5 px-1.5">{r.replIn}</td>
+                <td className="py-1.5 px-1.5 font-semibold">{r.totalStock}</td>
+                <td className="py-1.5 px-1.5">{r.sales}</td>
+                <td className="py-1.5 px-1.5">{r.purRet}</td>
+                <td className="py-1.5 px-1.5">{r.replOut}</td>
+                <td className="py-1.5 px-1.5 font-bold text-brand-700">{r.closing}</td>
+                <td className="py-1.5 px-1.5">{r.reorder || "-"}</td>
+                <td className="py-1.5 pl-1.5">{r.scrap}</td>
               </tr>
             ))}
-            {(ledger.data?.summary ?? []).length === 0 && (
-              <tr><td colSpan={6} className="py-6 text-center text-slate-500">No stock ledger transactions yet.</td></tr>
+            {sheetRows.length === 0 && (
+              <tr><td colSpan={13} className="py-6 text-center font-sans text-xs text-slate-500">No stock ledger entries yet.</td></tr>
             )}
           </tbody>
+          {sheetRows.length > 0 && (
+            <tfoot className="border-t border-b border-dashed border-slate-400 font-bold text-slate-900">
+              <tr>
+                <td className="py-1.5 pr-2 text-left">Quantity</td>
+                <td />
+                <td className="py-1.5 px-1.5">{totals.opening}</td>
+                <td className="py-1.5 px-1.5">{totals.purchases}</td>
+                <td className="py-1.5 px-1.5">{totals.saleRet}</td>
+                <td className="py-1.5 px-1.5">{totals.replIn}</td>
+                <td className="py-1.5 px-1.5">{totals.totalStock}</td>
+                <td className="py-1.5 px-1.5">{totals.sales}</td>
+                <td className="py-1.5 px-1.5">{totals.purRet}</td>
+                <td className="py-1.5 px-1.5">{totals.replOut}</td>
+                <td className="py-1.5 px-1.5">{totals.closing}</td>
+                <td className="py-1.5 px-1.5">{totals.reorder}</td>
+                <td className="py-1.5 pl-1.5">{totals.scrap}</td>
+              </tr>
+              <tr>
+                <td className="py-1.5 pr-2 text-left">Value in Rs.</td>
+                <td />
+                <td className="py-1.5 px-1.5">{totals.openingVal.toFixed(2)}</td>
+                <td className="py-1.5 px-1.5">{totals.purchasesVal.toFixed(2)}</td>
+                <td className="py-1.5 px-1.5">0</td>
+                <td className="py-1.5 px-1.5">0</td>
+                <td className="py-1.5 px-1.5">{totals.totalStockVal.toFixed(2)}</td>
+                <td className="py-1.5 px-1.5">{totals.salesVal.toFixed(2)}</td>
+                <td className="py-1.5 px-1.5">0</td>
+                <td className="py-1.5 px-1.5">0</td>
+                <td className="py-1.5 px-1.5">{totals.closingVal.toFixed(2)}</td>
+                <td className="py-1.5 px-1.5">0</td>
+                <td className="py-1.5 pl-1.5">0</td>
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
     </Card>

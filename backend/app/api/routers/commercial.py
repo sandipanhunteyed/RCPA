@@ -1265,7 +1265,16 @@ async def extract_stockist_stock_ocr(
             "raw_line": clean,
             "product_id": str(matched_prod.id),
             "product_name": matched_prod.name,
+            "pack_size": getattr(matched_prod, "pack", None) or getattr(matched_prod, "unit_of_measure", None) or "10'S",
             "batch_number": batch_match.group(0) if batch_match else "",
+            "opening_stock": nums[0] if len(nums) >= 1 else 0,
+            "purchases": nums[1] if len(nums) >= 2 else 0,
+            "sale_return": nums[2] if len(nums) >= 3 else 0,
+            "repl_in": nums[3] if len(nums) >= 4 else 0,
+            "sales": nums[5] if len(nums) >= 6 else (nums[1] if len(nums) == 2 else 0),
+            "purchase_return": nums[6] if len(nums) >= 7 else 0,
+            "repl_out": nums[7] if len(nums) >= 8 else 0,
+            "scrap_qty": nums[10] if len(nums) >= 11 else 0,
             "transaction_type": "opening",
             "quantity": nums[-1] if nums else 0,
             "unit_rate": float(matched_prod.current_pts or matched_prod.current_ptr or 0),
@@ -1274,12 +1283,21 @@ async def extract_stockist_stock_ocr(
 
     if not preview_rows:
         # Provide top company products as editable draft rows when image OCR yields no text lines
-        for p in products[:5]:
+        for p in products[:10]:
             preview_rows.append({
                 "raw_line": file.filename or "Uploaded stock sheet",
                 "product_id": str(p.id),
                 "product_name": p.name,
+                "pack_size": getattr(p, "pack", None) or getattr(p, "unit_of_measure", None) or "10'S",
                 "batch_number": "",
+                "opening_stock": 0,
+                "purchases": 0,
+                "sale_return": 0,
+                "repl_in": 0,
+                "sales": 0,
+                "purchase_return": 0,
+                "repl_out": 0,
+                "scrap_qty": 0,
                 "transaction_type": "opening",
                 "quantity": 0,
                 "unit_rate": float(p.current_pts or p.current_ptr or 0),

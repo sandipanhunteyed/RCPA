@@ -143,8 +143,8 @@ export async function downloadSurveyWorkbookExport(filters: Record<string, strin
   return downloadBinary(`/exports/survey-entries.xlsx?${query}`, "rcpa-survey-entries.xlsx");
 }
 
-export async function downloadMasterFile(master: string, kind: "sample" | "export") {
-  const suffix = kind === "sample" ? "sample.csv" : "export.csv";
+export async function downloadMasterFile(master: string, kind: "sample" | "export" | "export_xlsx") {
+  const suffix = kind === "sample" ? "sample.csv" : kind === "export_xlsx" ? "export.xlsx" : "export.csv";
   return downloadBinary(`/${master}/${suffix}`);
 }
 

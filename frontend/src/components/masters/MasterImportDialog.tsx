@@ -138,14 +138,14 @@ export function MasterImportDialog({
           <div className="space-y-4">
             <Card className="rounded-2xl p-5 shadow-sm ring-2 ring-brand-200">
               <h3 className="text-base font-black text-brand-900">Choose File</h3>
-              <p className="mt-1 text-sm text-slate-500">Upload a CSV file that matches the downloaded template. Excel exports should be saved back as UTF-8 CSV before import.</p>
+              <p className="mt-1 text-sm text-slate-500">Upload a CSV or Excel (.xlsx) file that matches the downloaded template.</p>
               <label className="mt-4 flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-6 text-center transition hover:border-brand-200 hover:bg-brand-50/40">
                 <Upload size={20} className="text-brand-700" />
-                <span className="mt-3 text-sm font-bold text-slate-800">Drag and drop CSV here or choose a file</span>
-                <span className="mt-1 text-xs text-slate-500">Only `.csv` files are accepted in this workflow.</span>
+                <span className="mt-3 text-sm font-bold text-slate-800">Drag and drop CSV / Excel here or choose a file</span>
+                <span className="mt-1 text-xs text-slate-500">Both `.csv` and `.xlsx` files are accepted.</span>
                 <input
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   className="hidden"
                   onChange={(event) => {
                     const nextFile = event.target.files?.[0] ?? null;

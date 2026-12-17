@@ -3,7 +3,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date, time
 from decimal import Decimal
-from io import StringIO
+from io import BytesIO, StringIO
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
@@ -41,6 +41,44 @@ def _csv_response(filename: str, rows: list[dict[str, Any]]) -> Response:
     writer.writeheader()
     writer.writerows(rows)
     return Response("\ufeff" + buffer.getvalue(), media_type="text/csv; charset=utf-8", headers={"Content-Disposition": f"attachment; filename={filename}"})
+
+
+def _xlsx_response(filename: str, rows: list[dict[str, Any]]) -> Response:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Export"
+    fieldnames = list(rows[0].keys()) if rows else ["id", "name", "is_active"]
+    ws.append(fieldnames)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for row in rows:
+        ws.append([str(row.get(k)) if isinstance(row.get(k), (list, dict)) else row.get(k) for k in fieldnames])
+    buf = BytesIO()
+    wb.save(buf)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+def _decode_upload_to_csv_text(raw: bytes, filename: str | None) -> str:
+    fname = (filename or "").lower()
+    if fname.endswith((".xlsx", ".xlsm")) or raw[:4] == b"PK\x03\x04":
+        from openpyxl import load_workbook
+
+        wb = load_workbook(BytesIO(raw), read_only=True, data_only=True)
+        ws = wb.active
+        out = StringIO()
+        writer = csv.writer(out)
+        for row in ws.iter_rows(values_only=True):
+            if any(cell is not None and str(cell).strip() != "" for cell in row):
+                writer.writerow(["" if cell is None else str(cell) for cell in row])
+        return out.getvalue()
+    return raw.decode("utf-8-sig")
 
 
 def _prepare_values(model: type, payload: dict[str, Any], user: User, partial: bool = False) -> dict[str, Any]:
@@ -337,6 +375,19 @@ def crud_router(
         await db.commit()
         return _csv_response(f"{tag}.csv", rows)
 
+    @router.get("/export.xlsx")
+    async def export_items_xlsx(params: ListParams = Depends(), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
+        if tag in GATED_MASTERS and not has_permission(user, f"{tag}.export", f"{tag}.view"):
+            raise HTTPException(403, f"Missing permission: {tag}.export")
+        items, _ = await repo.list(
+            db, user.company_id if hasattr(model, "company_id") else None, params.search, 1, 5000, params.sort,
+            {"is_active": params.is_active, "is_deleted": params.is_deleted},
+        )
+        rows = [_read_item(read_schema, item) for item in items]
+        await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.exported_xlsx", after={"row_count": len(rows)})
+        await db.commit()
+        return _xlsx_response(f"{tag}.xlsx", rows)
+
     @router.get("/sample.csv")
     async def sample_items(db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> Response:
         assert_role(user, *ADMIN_ROLES)
@@ -356,7 +407,7 @@ def crud_router(
     @router.post("/bulk-import/preview")
     async def preview_bulk_import(file: UploadFile = File(...), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
-        content = (await file.read()).decode("utf-8-sig")
+        content = _decode_upload_to_csv_text(await file.read(), file.filename)
         result = await _run_bulk_import(content, db, user, persist=False)
         await audit(db, user.company_id, user.id, tag, None, f"{entity_code}.import_previewed", after={**result, "filename": file.filename})
         await db.commit()
@@ -365,7 +416,7 @@ def crud_router(
     @router.post("/bulk-import/commit")
     async def commit_bulk_import(file: UploadFile = File(...), preview_token: str | None = Form(default=None), db: AsyncSession = Depends(db_session), user: User = Depends(current_user)) -> dict[str, Any]:
         assert_role(user, *ADMIN_ROLES)
-        content = (await file.read()).decode("utf-8-sig")
+        content = _decode_upload_to_csv_text(await file.read(), file.filename)
         if preview_token:
             try:
                 verify_preview_token(actor=user, master_key=tag, content=content, token=preview_token)

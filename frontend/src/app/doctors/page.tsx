@@ -388,17 +388,27 @@ export default function DoctorCorePage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setImportOpen(true)}>
-              <Upload size={15} /> Import CSV
+              <Upload size={15} /> Import CSV / Excel
             </Button>
             <Button
               variant="secondary"
               onClick={() =>
                 downloadMasterFile("doctors", "export")
-                  .then(() => toast({ title: "Doctors export started", tone: "success" }))
+                  .then(() => toast({ title: "Doctors CSV export started", tone: "success" }))
                   .catch((error) => toast({ title: "Export failed", description: error instanceof Error ? error.message : "Error", tone: "error" }))
               }
             >
               <Download size={15} /> Export CSV
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() =>
+                downloadMasterFile("doctors", "export_xlsx")
+                  .then(() => toast({ title: "Doctors Excel export started", tone: "success" }))
+                  .catch((error) => toast({ title: "Export failed", description: error instanceof Error ? error.message : "Error", tone: "error" }))
+              }
+            >
+              <Download size={15} /> Export Excel
             </Button>
             <Link href="/retailer-visits/new">
               <Button variant="secondary">+ Retailer Visit</Button>

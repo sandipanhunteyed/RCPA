@@ -248,8 +248,9 @@ function MastersPageContent() {
                 <Button variant="secondary">Manage Product Prices →</Button>
               </Link>
             )}
-            <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV</Button>
-            <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "Export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
+            <Button variant="secondary" onClick={() => setImportDialogOpen(true)}><Upload size={16} /> Import CSV / Excel</Button>
+            <Button variant="secondary" onClick={() => downloadMasterFile(master, "export").then(() => toast({ title: "CSV export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export CSV</Button>
+            <Button variant="secondary" onClick={() => downloadMasterFile(master, "export_xlsx").then(() => toast({ title: "Excel export started", tone: "success" })).catch((error) => toast({ title: "Export failed", description: parseError(error), tone: "error" }))}><Download size={16} /> Export Excel</Button>
             <Button onClick={() => { setEditing(undefined); setDrawer(true); }}><Plus size={16} /> Add {master === "retailers" && partyFilter === "stockist" ? "Stockist" : LABELS[master]}</Button>
           </>
         }

@@ -43,21 +43,26 @@ function ChartShell({ title, subtitle, children }: { title: string; subtitle: st
 
 const ADMIN_LINKS = [
   { href: "/doctors", label: "Doctors", icon: Stethoscope },
-  { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
+  { href: "/visits", label: "Visits", icon: MapPin },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck },
+  { href: "/meetings", label: "Meetings", icon: FileText },
   { href: "/doctor-brf", label: "Doctor BRF", icon: FileText },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck },
   { href: "/party-billing", label: "Party Billing", icon: Receipt },
   { href: "/mr-targets", label: "MR Targets", icon: Target },
-  { href: "/stock-statement", label: "Stock Statement", icon: FileSpreadsheet },
+  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet },
   { href: "/reports", label: "Reports", icon: MapPin },
   { href: "/admin/attendance", label: "Attendance Lock", icon: Clock },
 ];
 
 const MR_LINKS = [
   { href: "/attendance", label: "My Attendance", icon: Clock },
-  { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin },
+  { href: "/visits", label: "Visits", icon: MapPin },
   { href: "/nearby", label: "Nearby Locations", icon: MapPin },
   { href: "/doctors", label: "Doctors", icon: Stethoscope },
-  { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck },
+  { href: "/meetings", label: "Meetings", icon: FileText },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck },
   { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt },
   { href: "/leave-requests", label: "Leave Requests", icon: FileText },
   { href: "/mr-targets", label: "MR Targets", icon: Target },

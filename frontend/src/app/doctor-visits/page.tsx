@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Plus, Stethoscope, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -148,6 +149,7 @@ export default function DoctorVisitsPage() {
 
   return (
     <AppShell>
+      <VisitModeTabs active="doctor" />
       <PageHeader
         title="Doctor Visits (HQ → Patch → Doctors)"
         description="Select Headquarter (HQ) and Patch (Beat) to filter doctors for that patch, record detailing/samples/POB, and sync offline."

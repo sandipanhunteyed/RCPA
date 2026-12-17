@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { ClipboardList, Search } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -139,6 +140,7 @@ export default function RetailerVisitEntriesPage() {
 
   return (
     <AppShell>
+      <VisitModeTabs active="submitted" />
       <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">

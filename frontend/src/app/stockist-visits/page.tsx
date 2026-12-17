@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, MapPin, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -104,6 +105,7 @@ export default function StockistVisitsPage() {
 
   return (
     <AppShell>
+      <VisitModeTabs active="stockist" />
       <PageHeader
         title="Stockist Visit (Daily Report)"
         description="Select your Stockist, enter Personal Order Booking (POB) amount if any, and submit. Month-end Stock & Sales Statement is separate under SSS."

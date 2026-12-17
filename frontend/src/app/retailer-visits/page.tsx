@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowRight, MapPin, Pencil, Plus, Search, Trash2, XCircle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { CancelVisitDialog } from "@/components/retailer-visits/CancelVisitDialog";
 import { StatusBadge } from "@/components/retailer-visits/StatusBadge";
 import { VisitsDashboardSummary } from "@/components/retailer-visits/VisitsDashboardSummary";
@@ -156,6 +157,7 @@ export default function RetailerVisitsPage() {
 
   return (
     <AppShell>
+      <VisitModeTabs active="retailer" />
       <div className="mb-6 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-brand-50 px-3 py-1 text-xs font-black text-brand-700">

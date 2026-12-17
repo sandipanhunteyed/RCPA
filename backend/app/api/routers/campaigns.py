@@ -309,6 +309,24 @@ async def create_campaign(
     return campaign
 
 
+@router.get("/available", response_model=list[CampaignRead])
+async def list_available_campaigns_for_qr(
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[Campaign]:
+    stmt = (
+        select(Campaign)
+        .where(
+            Campaign.owner_type == CampaignOwnerType.TENANT.value,
+            Campaign.owner_tenant_id == user.company_id,
+            Campaign.status != CampaignStatus.ARCHIVED.value,
+        )
+        .order_by(Campaign.priority.desc(), Campaign.created_at.desc())
+        .limit(100)
+    )
+    return list((await db.scalars(stmt)).all())
+
+
 @router.get("/doctor-qrs", response_model=list[DoctorQrRead])
 async def list_doctor_qrs(
     campaign_id: uuid.UUID | None = Query(default=None),

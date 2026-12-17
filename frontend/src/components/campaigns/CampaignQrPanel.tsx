@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Download, ExternalLink, QrCode, Search, Users } from "lucide-react";
@@ -52,8 +52,14 @@ export function CampaignQrPanel() {
 
   const campaignsQ = useQuery({
     queryKey: ["campaigns", "qr-panel"],
-    queryFn: () => api<Page<CampaignOption>>(pageUrl("/campaigns", { size: 100 })),
+    queryFn: () => api<CampaignOption[]>("/campaigns/available"),
   });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const dId = new URLSearchParams(window.location.search).get("doctor_id");
+    if (dId) setDoctorId(dId);
+  }, []);
   const doctorsQ = useQuery({
     queryKey: ["doctors", "qr-panel"],
     queryFn: () => api<Page<DoctorOption>>(pageUrl("/doctors", { size: 200 })),
@@ -124,13 +130,13 @@ export function CampaignQrPanel() {
                 onChange={(e) => {
                   const cid = e.target.value;
                   setCampaignId(cid);
-                  const found = (campaignsQ.data?.items ?? []).find((c) => c.id === cid);
+                  const found = (campaignsQ.data ?? []).find((c) => c.id === cid);
                   if (found?.product_id) setProductId(found.product_id);
                 }}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 <option value="">Choose campaign...</option>
-                {(campaignsQ.data?.items ?? []).map((c) => (
+                {(campaignsQ.data ?? []).map((c) => (
                   <option key={c.id} value={c.id}>{c.title}</option>
                 ))}
               </select>

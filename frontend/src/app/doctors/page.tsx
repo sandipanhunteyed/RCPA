@@ -759,6 +759,9 @@ export default function DoctorCorePage() {
                           <Link href={`/meetings?doctor_id=${d.id}`}>
                             <Button variant="secondary">Meeting</Button>
                           </Link>
+                          <Link href={`/campaign-qr?doctor_id=${d.id}`}>
+                            <Button variant="secondary">Campaign QR</Button>
+                          </Link>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("brf"); }}>BRF</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setSelectedChamberId(null); setEditingChamberId(null); setActionMode("chambers"); }}>Chambers</Button>
                           <Button variant="secondary" onClick={() => { setSelectedDoctor(d); setActionMode("geotag"); }}>+ Geotag</Button>

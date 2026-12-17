@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, func
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -72,6 +72,7 @@ class Campaign(UUIDMixin, TimestampMixin, Base):
 
     title: Mapped[str] = mapped_column(String(200))
     body: Mapped[str | None] = mapped_column(Text)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
     placement: Mapped[str] = mapped_column(String(40), default=CampaignPlacement.WEB_POPUP.value, index=True)
 
     image_url: Mapped[str | None] = mapped_column(Text)
@@ -116,3 +117,34 @@ class CampaignEvent(UUIDMixin, Base):
     __table_args__ = (
         Index("ix_campaign_events_campaign_type", "campaign_id", "event_type", "created_at"),
     )
+
+
+class CampaignDoctorQr(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "campaign_doctor_qrs"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctors.id", ondelete="CASCADE"), index=True)
+    mr_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    qr_token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
+    scan_count: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    __table_args__ = (
+        UniqueConstraint("company_id", "campaign_id", "doctor_id", "mr_user_id", name="uq_campaign_doctor_mr_qr"),
+    )
+
+
+class CampaignPatientLead(UUIDMixin, Base):
+    __tablename__ = "campaign_patient_leads"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    qr_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaign_doctor_qrs.id", ondelete="CASCADE"), index=True)
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctors.id", ondelete="CASCADE"), index=True)
+    mr_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    patient_name: Mapped[str] = mapped_column(String(180))
+    phone: Mapped[str] = mapped_column(String(32), index=True)
+    submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

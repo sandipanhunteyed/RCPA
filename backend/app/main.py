@@ -100,6 +100,7 @@ for router in [
     doctor_operations.router,
     commercial.router,
     campaigns.router,
+    campaigns.public_scan_router,
     ta_expenses.router,
     tour_plans.router,
     field_visits.router,

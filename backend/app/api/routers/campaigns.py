@@ -1,10 +1,13 @@
 import base64
+import csv
+import io
 import mimetypes
+import re
 import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,23 +16,32 @@ from app.core.security import utcnow
 from app.models.campaign import (
     Campaign,
     CampaignAudienceType,
+    CampaignDoctorQr,
     CampaignEvent,
     CampaignEventType,
     CampaignOwnerType,
+    CampaignPatientLead,
     CampaignPlacement,
     CampaignStatus,
 )
-from app.models.user import RoleCode, User
+from app.models.master import Doctor, Product
+from app.models.user import Company, RoleCode, User
 from app.schemas.campaign import (
     CampaignCreate,
     CampaignEventResponse,
     CampaignRead,
     CampaignUpdate,
     CampaignUploadResponse,
+    DoctorQrCreate,
+    DoctorQrRead,
+    PatientLeadRead,
+    PatientLeadSubmit,
+    PublicQrInfo,
 )
 from app.schemas.common import Page
 
 router = APIRouter(prefix="/campaigns", tags=["campaigns"])
+public_scan_router = APIRouter(prefix="/public/scan", tags=["public-campaign-scan"])
 
 UPLOAD_DIR = Path(__file__).resolve().parents[3] / "uploads" / "campaigns"
 ALLOWED_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
@@ -272,6 +284,7 @@ async def create_campaign(
         updated_by=user.id,
         title=data.title.strip(),
         body=data.body,
+        product_id=data.product_id,
         placement=data.placement,
         image_url=data.image_url,
         image_url_carousel=data.image_url_carousel,
@@ -294,6 +307,222 @@ async def create_campaign(
     await db.commit()
     await db.refresh(campaign)
     return campaign
+
+
+@router.get("/doctor-qrs", response_model=list[DoctorQrRead])
+async def list_doctor_qrs(
+    campaign_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[DoctorQrRead]:
+    stmt = (
+        select(
+            CampaignDoctorQr,
+            Campaign.title.label("campaign_title"),
+            Product.name.label("product_name"),
+            Doctor.name.label("doctor_name"),
+            User.name.label("mr_name"),
+        )
+        .join(Campaign, Campaign.id == CampaignDoctorQr.campaign_id)
+        .join(Doctor, Doctor.id == CampaignDoctorQr.doctor_id)
+        .join(User, User.id == CampaignDoctorQr.mr_user_id)
+        .outerjoin(Product, Product.id == CampaignDoctorQr.product_id)
+        .where(CampaignDoctorQr.company_id == user.company_id)
+    )
+    if campaign_id:
+        stmt = stmt.where(CampaignDoctorQr.campaign_id == campaign_id)
+    role_code = (user.role.code if user.role else "").lower()
+    if role_code == RoleCode.FIELD_STAFF.value:
+        stmt = stmt.where(CampaignDoctorQr.mr_user_id == user.id)
+    stmt = stmt.order_by(CampaignDoctorQr.created_at.desc())
+    rows = (await db.execute(stmt)).all()
+    if not rows:
+        return []
+    qr_ids = [r[0].id for r in rows]
+    lead_counts_rows = (
+        await db.execute(
+            select(CampaignPatientLead.qr_id, func.count(CampaignPatientLead.id))
+            .where(CampaignPatientLead.qr_id.in_(qr_ids))
+            .group_by(CampaignPatientLead.qr_id)
+        )
+    ).all()
+    lead_counts = {r[0]: int(r[1]) for r in lead_counts_rows}
+    return [
+        DoctorQrRead(
+            id=qr.id,
+            company_id=qr.company_id,
+            campaign_id=qr.campaign_id,
+            campaign_title=c_title,
+            product_id=qr.product_id,
+            product_name=p_name,
+            doctor_id=qr.doctor_id,
+            doctor_name=d_name,
+            mr_user_id=qr.mr_user_id,
+            mr_name=u_name,
+            qr_token=qr.qr_token,
+            scan_count=qr.scan_count,
+            leads_count=lead_counts.get(qr.id, 0),
+            is_active=qr.is_active,
+            created_at=qr.created_at,
+        )
+        for qr, c_title, p_name, d_name, u_name in rows
+    ]
+
+
+@router.get("/patient-leads", response_model=list[PatientLeadRead])
+async def list_patient_leads(
+    campaign_id: uuid.UUID | None = Query(default=None),
+    product_id: uuid.UUID | None = Query(default=None),
+    doctor_id: uuid.UUID | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[PatientLeadRead]:
+    stmt = (
+        select(
+            CampaignPatientLead,
+            Campaign.title.label("campaign_title"),
+            Product.name.label("product_name"),
+            Doctor.name.label("doctor_name"),
+            User.name.label("mr_name"),
+        )
+        .join(Campaign, Campaign.id == CampaignPatientLead.campaign_id)
+        .join(Doctor, Doctor.id == CampaignPatientLead.doctor_id)
+        .join(User, User.id == CampaignPatientLead.mr_user_id)
+        .outerjoin(Product, Product.id == CampaignPatientLead.product_id)
+        .where(CampaignPatientLead.company_id == user.company_id)
+    )
+    role_code = (user.role.code if user.role else "").lower()
+    if role_code == RoleCode.FIELD_STAFF.value:
+        stmt = stmt.where(CampaignPatientLead.mr_user_id == user.id)
+    if campaign_id:
+        stmt = stmt.where(CampaignPatientLead.campaign_id == campaign_id)
+    if product_id:
+        stmt = stmt.where(CampaignPatientLead.product_id == product_id)
+    if doctor_id:
+        stmt = stmt.where(CampaignPatientLead.doctor_id == doctor_id)
+    if search and search.strip():
+        pat = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                CampaignPatientLead.patient_name.ilike(pat),
+                CampaignPatientLead.phone.ilike(pat),
+                Doctor.name.ilike(pat),
+            )
+        )
+    stmt = stmt.order_by(CampaignPatientLead.submitted_at.desc()).limit(500)
+    rows = (await db.execute(stmt)).all()
+    return [
+        PatientLeadRead(
+            id=lead.id,
+            campaign_id=lead.campaign_id,
+            campaign_title=c_title,
+            product_id=lead.product_id,
+            product_name=p_name,
+            doctor_id=lead.doctor_id,
+            doctor_name=d_name,
+            mr_user_id=lead.mr_user_id,
+            mr_name=u_name,
+            patient_name=lead.patient_name,
+            phone=lead.phone,
+            submitted_at=lead.submitted_at,
+        )
+        for lead, c_title, p_name, d_name, u_name in rows
+    ]
+
+
+@router.get("/patient-leads/export.csv")
+async def export_patient_leads_csv(
+    campaign_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> StreamingResponse:
+    leads = await list_patient_leads(campaign_id=campaign_id, product_id=None, doctor_id=None, search=None, db=db, user=user)
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(["Patient Name", "Phone", "Medicine / Product", "Campaign", "Doctor", "MR", "Submitted At"])
+    for l in leads:
+        writer.writerow([
+            l.patient_name,
+            l.phone,
+            l.product_name or "",
+            l.campaign_title or "",
+            l.doctor_name or "",
+            l.mr_name or "",
+            l.submitted_at.isoformat(),
+        ])
+    buf.seek(0)
+    return StreamingResponse(
+        iter([buf.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="campaign-patient-leads.csv"'},
+    )
+
+
+@router.post("/{campaign_id}/doctor-qr", response_model=DoctorQrRead)
+async def create_or_get_doctor_qr(
+    campaign_id: uuid.UUID,
+    data: DoctorQrCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorQrRead:
+    campaign = await db.scalar(select(Campaign).where(Campaign.id == campaign_id))
+    if not campaign:
+        raise HTTPException(404, "Campaign not found")
+    if campaign.owner_type == CampaignOwnerType.TENANT.value and campaign.owner_tenant_id != user.company_id and not _is_super_admin(user):
+        raise HTTPException(403, "Forbidden")
+
+    doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
+    if not doc:
+        raise HTTPException(404, "Doctor not found")
+
+    resolved_product_id = data.product_id or campaign.product_id
+    product = await db.scalar(select(Product).where(Product.id == resolved_product_id, Product.company_id == user.company_id)) if resolved_product_id else None
+
+    existing = await db.scalar(
+        select(CampaignDoctorQr).where(
+            CampaignDoctorQr.company_id == user.company_id,
+            CampaignDoctorQr.campaign_id == campaign_id,
+            CampaignDoctorQr.doctor_id == data.doctor_id,
+            CampaignDoctorQr.mr_user_id == user.id,
+        )
+    )
+    if existing:
+        qr = existing
+    else:
+        qr = CampaignDoctorQr(
+            company_id=user.company_id,
+            campaign_id=campaign_id,
+            product_id=product.id if product else None,
+            doctor_id=doc.id,
+            mr_user_id=user.id,
+            qr_token=f"QR-{uuid.uuid4().hex[:8].upper()}",
+            is_active=True,
+        )
+        db.add(qr)
+        await db.commit()
+        await db.refresh(qr)
+
+    leads_count = int(
+        (await db.scalar(select(func.count(CampaignPatientLead.id)).where(CampaignPatientLead.qr_id == qr.id))) or 0
+    )
+    return DoctorQrRead(
+        id=qr.id,
+        company_id=qr.company_id,
+        campaign_id=qr.campaign_id,
+        campaign_title=campaign.title,
+        product_id=qr.product_id,
+        product_name=product.name if product else None,
+        doctor_id=qr.doctor_id,
+        doctor_name=doc.name,
+        mr_user_id=qr.mr_user_id,
+        mr_name=user.name,
+        qr_token=qr.qr_token,
+        scan_count=qr.scan_count,
+        leads_count=leads_count,
+        is_active=qr.is_active,
+        created_at=qr.created_at,
+    )
 
 
 @router.get("/{campaign_id}", response_model=CampaignRead)
@@ -423,3 +652,76 @@ async def track_dismiss(
     user: User = Depends(current_user),
 ) -> CampaignEventResponse:
     return await _record_event(db, user, request, campaign_id, CampaignEventType.DISMISS)
+
+
+@public_scan_router.get("/{qr_token}", response_model=PublicQrInfo)
+async def get_public_qr_info(
+    qr_token: str,
+    db: AsyncSession = Depends(db_session),
+) -> PublicQrInfo:
+    row = (
+        await db.execute(
+            select(
+                CampaignDoctorQr,
+                Company.name.label("company_name"),
+                Company.logo_url.label("company_logo_url"),
+                Campaign.title.label("campaign_title"),
+                Campaign.body.label("campaign_body"),
+                Product.name.label("product_name"),
+                Doctor.name.label("doctor_name"),
+            )
+            .join(Company, Company.id == CampaignDoctorQr.company_id)
+            .join(Campaign, Campaign.id == CampaignDoctorQr.campaign_id)
+            .join(Doctor, Doctor.id == CampaignDoctorQr.doctor_id)
+            .outerjoin(Product, Product.id == CampaignDoctorQr.product_id)
+            .where(CampaignDoctorQr.qr_token == qr_token.strip().upper())
+        )
+    ).first()
+    if not row:
+        raise HTTPException(404, "QR code not found or expired")
+    qr, company_name, company_logo_url, campaign_title, campaign_body, product_name, doctor_name = row
+    return PublicQrInfo(
+        qr_token=qr.qr_token,
+        company_name=company_name,
+        company_logo_url=company_logo_url,
+        campaign_title=campaign_title,
+        campaign_body=campaign_body,
+        product_name=product_name,
+        doctor_name=doctor_name,
+        is_active=qr.is_active,
+    )
+
+
+@public_scan_router.post("/{qr_token}/submit")
+async def submit_public_patient_lead(
+    qr_token: str,
+    data: PatientLeadSubmit,
+    db: AsyncSession = Depends(db_session),
+) -> dict[str, str | bool]:
+    qr = await db.scalar(select(CampaignDoctorQr).where(CampaignDoctorQr.qr_token == qr_token.strip().upper()))
+    if not qr or not qr.is_active:
+        raise HTTPException(404, "QR code not found or inactive")
+
+    digits = re.sub(r"\D", "", data.phone or "")
+    if len(digits) < 10 or len(digits) > 15:
+        raise HTTPException(422, "Please enter a valid 10-digit phone number")
+    clean_phone = digits[-10:] if len(digits) > 10 and digits.startswith("91") else digits
+
+    lead = CampaignPatientLead(
+        company_id=qr.company_id,
+        qr_id=qr.id,
+        campaign_id=qr.campaign_id,
+        product_id=qr.product_id,
+        doctor_id=qr.doctor_id,
+        mr_user_id=qr.mr_user_id,
+        patient_name=data.patient_name.strip(),
+        phone=clean_phone,
+    )
+    db.add(lead)
+    await db.execute(
+        update(CampaignDoctorQr)
+        .where(CampaignDoctorQr.id == qr.id)
+        .values(scan_count=CampaignDoctorQr.scan_count + 1)
+    )
+    await db.commit()
+    return {"ok": True, "message": "Thank you! Your details have been submitted."}

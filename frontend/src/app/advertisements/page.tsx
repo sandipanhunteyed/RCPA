@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArrowRight, Crop, Eye, Megaphone, Pause, Play, Plus, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { CampaignQrPanel } from "@/components/campaigns/CampaignQrPanel";
 import { SlideOverDrawer } from "@/components/shared/SlideOverDrawer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,7 @@ type Campaign = {
   owner_type: "PLATFORM" | "TENANT";
   title: string;
   body: string | null;
+  product_id?: string | null;
   placement: string;
   image_url: string | null;
   focal_x: number;
@@ -77,6 +79,7 @@ export default function AdvertisementsPage() {
   const user = useAuthStore((s) => s.user);
   const isSuperAdmin = user?.role === "super_admin";
 
+  const [mainTab, setMainTab] = useState<"campaigns" | "qr_leads">("campaigns");
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<Campaign | null>(null);
@@ -96,6 +99,7 @@ export default function AdvertisementsPage() {
   const [ownerType, setOwnerType] = useState<"PLATFORM" | "TENANT">("TENANT");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [productId, setProductId] = useState("");
   const [placement, setPlacement] = useState<string>("WEB_POPUP");
   const [imageUrl, setImageUrl] = useState("");
   const [focalX, setFocalX] = useState(0.5);
@@ -127,12 +131,17 @@ export default function AdvertisementsPage() {
     queryKey: ["campaigns-users"],
     queryFn: () => api<Page<{ id: string; name: string }>>(pageUrl("/users", { size: 100 })),
   });
+  const productsQuery = useQuery({
+    queryKey: ["campaigns-products"],
+    queryFn: () => api<Page<{ id: string; name: string }>>(pageUrl("/products", { size: 200 })),
+  });
 
   function openCreate() {
     setEditing(null);
     setOwnerType(isSuperAdmin ? "PLATFORM" : "TENANT");
     setTitle("");
     setBody("");
+    setProductId("");
     setPlacement("WEB_POPUP");
     setImageUrl("");
     setFocalX(0.5);
@@ -155,6 +164,7 @@ export default function AdvertisementsPage() {
     setOwnerType(c.owner_type);
     setTitle(c.title);
     setBody(c.body ?? "");
+    setProductId(c.product_id ?? "");
     setPlacement(c.placement);
     setImageUrl(c.image_url ?? "");
     setFocalX(c.focal_x ?? 0.5);
@@ -265,6 +275,7 @@ export default function AdvertisementsPage() {
         owner_type: ownerType,
         title: title.trim(),
         body: body.trim() || null,
+        product_id: productId || null,
         placement,
         image_url: imageUrl.trim() || null,
         focal_x: focalX,
@@ -327,6 +338,17 @@ export default function AdvertisementsPage() {
           </Button>
         </div>
 
+        <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+          <Button size="sm" variant={mainTab === "campaigns" ? "primary" : "secondary"} onClick={() => setMainTab("campaigns")}>
+            Campaigns &amp; Ads
+          </Button>
+          <Button size="sm" variant={mainTab === "qr_leads" ? "primary" : "secondary"} onClick={() => setMainTab("qr_leads")}>
+            Doctor QR &amp; Patient Leads
+          </Button>
+        </div>
+
+        {mainTab === "qr_leads" ? <CampaignQrPanel /> : (
+          <>
         <div className="flex flex-wrap gap-2">
           {[
             { value: "", label: "All" },
@@ -445,6 +467,8 @@ export default function AdvertisementsPage() {
             </table>
           </div>
         </Card>
+          </>
+        )}
 
         <SlideOverDrawer
           open={drawerOpen}
@@ -507,6 +531,14 @@ export default function AdvertisementsPage() {
                   </select>
                 </label>
               )}
+              <label className="text-sm">Medicine / Product (for Doctor QR)
+                <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mt-1">
+                  <option value="">Optional medicine...</option>
+                  {(productsQuery.data?.items ?? []).map((p) => (
+                    <option key={p.id} value={p.id}>{p.name}</option>
+                  ))}
+                </select>
+              </label>
               <label className="text-sm">Priority (higher = first)<input type="number" value={priority} onChange={(e) => setPriority(e.target.value)} className="mt-1" /></label>
               <label className="text-sm sm:col-span-2">Body / Message<textarea value={body} onChange={(e) => setBody(e.target.value)} className="mt-1 min-h-20" /></label>
             </div>

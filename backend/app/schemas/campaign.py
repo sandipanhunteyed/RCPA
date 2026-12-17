@@ -33,6 +33,7 @@ class CampaignCreate(BaseModel):
     owner_tenant_id: uuid.UUID | None = None
     title: str = Field(min_length=1, max_length=200)
     body: str | None = None
+    product_id: uuid.UUID | None = None
     placement: PlacementLiteral = "WEB_POPUP"
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -62,6 +63,7 @@ class CampaignCreate(BaseModel):
 class CampaignUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     body: str | None = None
+    product_id: uuid.UUID | None = None
     placement: PlacementLiteral | None = None
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -95,6 +97,7 @@ class CampaignRead(ORMModel):
     updated_by: uuid.UUID | None = None
     title: str
     body: str | None = None
+    product_id: uuid.UUID | None = None
     placement: str
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -127,3 +130,57 @@ class CampaignEventResponse(BaseModel):
     ok: bool = True
     campaign_id: uuid.UUID
     event_type: str
+
+
+class DoctorQrCreate(BaseModel):
+    doctor_id: uuid.UUID
+    product_id: uuid.UUID | None = None
+
+
+class DoctorQrRead(BaseModel):
+    id: uuid.UUID
+    company_id: uuid.UUID
+    campaign_id: uuid.UUID
+    campaign_title: str
+    product_id: uuid.UUID | None = None
+    product_name: str | None = None
+    doctor_id: uuid.UUID
+    doctor_name: str
+    mr_user_id: uuid.UUID
+    mr_name: str | None = None
+    qr_token: str
+    scan_count: int
+    leads_count: int = 0
+    is_active: bool
+    created_at: datetime
+
+
+class PublicQrInfo(BaseModel):
+    qr_token: str
+    company_name: str
+    company_logo_url: str | None = None
+    campaign_title: str
+    campaign_body: str | None = None
+    product_name: str | None = None
+    doctor_name: str
+    is_active: bool
+
+
+class PatientLeadSubmit(BaseModel):
+    patient_name: str = Field(min_length=2, max_length=180)
+    phone: str = Field(min_length=7, max_length=20)
+
+
+class PatientLeadRead(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    campaign_title: str | None = None
+    product_id: uuid.UUID | None = None
+    product_name: str | None = None
+    doctor_id: uuid.UUID
+    doctor_name: str | None = None
+    mr_user_id: uuid.UUID
+    mr_name: str | None = None
+    patient_name: str
+    phone: str
+    submitted_at: datetime

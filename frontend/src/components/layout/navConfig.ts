@@ -54,6 +54,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/camps", label: "OPD Camps", icon: ClipboardList, group: "Core", module: "doctor_visits" },
   { href: "/meetings", label: "Meetings", icon: Users, group: "Core", module: "doctor_visits" },
   { href: "/doctor-brf", label: "Doctor BRF", icon: FileText, group: "Core", module: "doctor_visits" },
+  { href: "/admin/retailer-visit-entries", label: "Submitted Visits", icon: ClipboardList, group: "Core", module: "rcpa", roles: WORKFORCE_ROLES },
   { href: "/nearby", label: "Nearby Locations", icon: MapPin, group: "Core", module: "gps_tracking", permission: "nearby.view" },
   { href: "/master-requests", label: "Master Requests", icon: ClipboardList, group: "Core", module: "doctors", permission: "master_requests.view_own" },
   { href: "/campaign-qr", label: "Campaign QR", icon: QrCode, group: "Core" },

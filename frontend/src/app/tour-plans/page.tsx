@@ -190,7 +190,7 @@ export default function TourPlansPage() {
               <h2 className="text-lg font-bold text-slate-900">Today&apos;s Daily Tour Plan (STP — {todayDate()})</h2>
             </div>
             <div className="flex gap-2">
-              <Link href="/doctors"><Button variant="secondary" size="sm">Doctor Core</Button></Link>
+              <Link href="/doctors"><Button variant="secondary" size="sm">Doctors</Button></Link>
               <Link href="/retailer-visits/new"><Button size="sm">+ Start Retailer Visit</Button></Link>
             </div>
           </div>
@@ -271,9 +271,8 @@ export default function TourPlansPage() {
                 <label className="text-xs">Work Type
                   <select value={workType} onChange={(e) => setWorkType(e.target.value)} className="mt-1 w-full rounded border bg-white px-2 py-1.5 text-xs">
                     <option value="field">Field Work</option>
-                    <option value="camp">Doctor Camp</option>
-                    <option value="meeting">Review Meeting</option>
-                    <option value="leave">Planned Leave</option>
+                    <option value="meeting">Meeting</option>
+                    {isManager && <option value="administrative">Administrative Work</option>}
                   </select>
                 </label>
                 <label className="text-xs">Territory

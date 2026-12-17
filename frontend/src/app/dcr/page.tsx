@@ -135,7 +135,7 @@ export default function DcrPage() {
         <Card className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-slate-900 flex items-center gap-2"><Stethoscope size={16} /> Doctor Calls ({dayCalls.length})</h2>
-            <Link href="/doctors"><Button variant="secondary" size="sm">Open Doctor Core</Button></Link>
+            <Link href="/doctors"><Button variant="secondary" size="sm">Open Doctors</Button></Link>
           </div>
           {dayCalls.length === 0 ? (
             <p className="text-sm text-slate-500">No doctor calls logged on {date}.</p>

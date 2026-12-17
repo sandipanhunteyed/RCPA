@@ -208,6 +208,7 @@ class Doctor(UUIDMixin, TimestampMixin, CompanyScoped, Base):
     doctor_code: Mapped[str] = mapped_column(String(40), index=True)
     name: Mapped[str] = mapped_column(String(180), index=True)
     normalized_name: Mapped[str] = mapped_column(String(180), index=True)
+    doctor_category: Mapped[str] = mapped_column(String(20), default="core", server_default="core", index=True)
     speciality_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("specialities.id", ondelete="SET NULL"), index=True)
     degree_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("degrees.id", ondelete="SET NULL"), index=True)
     hospital_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("hospitals.id", ondelete="SET NULL"), index=True)

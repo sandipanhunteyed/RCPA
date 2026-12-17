@@ -48,7 +48,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: LayoutDashboard, group: "Core", module: "dashboard" },
   { href: "/tour-plans", label: "Tour Plans (MTP / STP)", icon: CalendarDays, group: "Core", module: "mtp" },
   { href: "/dcr", label: "Daily Call Report (DCR)", icon: ClipboardList, group: "Core", module: "dcr" },
-  { href: "/doctors", label: "Doctor Core", icon: Stethoscope, group: "Core", module: "doctors", permission: "doctors.view" },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope, group: "Core", module: "doctors", permission: "doctors.view" },
   { href: "/doctor-visits", label: "Doctor Visits", icon: Stethoscope, group: "Core", module: "doctor_visits" },
   { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin, group: "Core", module: "rcpa" },
   { href: "/stockist-visits", label: "Stockist Visits", icon: Briefcase, group: "Core", module: "rcpa" },

@@ -462,6 +462,7 @@ class HospitalRead(BaseRead):
 class DoctorBase(BaseModel):
     doctor_code: str | None = None
     name: str | None = None
+    doctor_category: str = "core"
     speciality_id: uuid.UUID | None = None
     degree_id: uuid.UUID | None = None
     hospital_id: uuid.UUID | None = None
@@ -507,6 +508,7 @@ class DoctorCreate(DoctorBase):
 
 class DoctorUpdate(DoctorBase):
     name: str | None = None
+    doctor_category: str | None = None
     is_active: bool | None = None
 
 
@@ -514,6 +516,7 @@ class DoctorRead(BaseRead):
     company_id: uuid.UUID
     doctor_code: str
     name: str
+    doctor_category: str = "core"
     speciality_id: uuid.UUID | None = None
     degree_id: uuid.UUID | None = None
     hospital_id: uuid.UUID | None = None

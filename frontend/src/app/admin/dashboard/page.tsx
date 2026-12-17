@@ -42,7 +42,7 @@ function ChartShell({ title, subtitle, children }: { title: string; subtitle: st
 }
 
 const ADMIN_LINKS = [
-  { href: "/doctors", label: "Doctor Core", icon: Stethoscope },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope },
   { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
   { href: "/doctor-brf", label: "Doctor BRF", icon: FileText },
   { href: "/party-billing", label: "Party Billing", icon: Receipt },
@@ -56,7 +56,7 @@ const MR_LINKS = [
   { href: "/attendance", label: "My Attendance", icon: Clock },
   { href: "/retailer-visits", label: "Retailer Visits", icon: MapPin },
   { href: "/nearby", label: "Nearby Locations", icon: MapPin },
-  { href: "/doctors", label: "Doctor Core", icon: Stethoscope },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope },
   { href: "/camps", label: "Campaign Doctor", icon: ClipboardCheck },
   { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt },
   { href: "/leave-requests", label: "Leave Requests", icon: FileText },

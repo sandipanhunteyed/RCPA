@@ -16,6 +16,7 @@ import type { MasterImportResult, Page } from "@/types/master";
 type DoctorRow = {
   id: string;
   name: string;
+  doctor_category?: string;
   phone?: string | null;
   city?: string | null;
   is_active: boolean;
@@ -64,6 +65,7 @@ export default function DoctorCorePage() {
   const [search, setSearch] = useState("");
   const [importOpen, setImportOpen] = useState(false);
   const [tab, setTab] = useState<"doctors" | "geotags" | "calls">("doctors");
+  const [categoryFilter, setCategoryFilter] = useState<"all" | "core" | "non_core">("all");
   const [selectedDoctor, setSelectedDoctor] = useState<DoctorRow | null>(null);
   const [actionMode, setActionMode] = useState<"call" | "camp" | "brf" | "geotag" | "chambers" | "edit" | null>(null);
   const [selectedChamberId, setSelectedChamberId] = useState<string | null>(null);
@@ -72,6 +74,7 @@ export default function DoctorCorePage() {
   const [editPhone, setEditPhone] = useState("");
   const [editCity, setEditCity] = useState("");
   const [editActive, setEditActive] = useState(true);
+  const [editCategory, setEditCategory] = useState<"core" | "non_core">("core");
   const [chamberType, setChamberType] = useState("personal_chamber");
   const [chamberCity, setChamberCity] = useState("");
   const [chamberPrimary, setChamberPrimary] = useState(false);
@@ -311,6 +314,7 @@ export default function DoctorCorePage() {
           name: editName.trim(),
           phone: editPhone.trim() || null,
           city: editCity.trim() || null,
+          doctor_category: editCategory,
           is_active: editActive,
         }),
       }),
@@ -379,8 +383,8 @@ export default function DoctorCorePage() {
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold">Doctor Core</h1>
-            <p className="text-sm text-muted-foreground">All doctors, Call &amp; Campaign actions, BRF, and Multiple Geotagging Approval.</p>
+            <h1 className="text-xl font-semibold">Doctors</h1>
+            <p className="text-sm text-muted-foreground">Core &amp; Non-Core Doctors, Call, OPD Camp, Meeting, BRF, and Geotagging Approval.</p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => setImportOpen(true)}>
@@ -436,6 +440,12 @@ export default function DoctorCorePage() {
                 <label className="text-sm">Doctor Name<input value={editName} onChange={(e) => setEditName(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <label className="text-sm">Phone<input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
                 <label className="text-sm">City<input value={editCity} onChange={(e) => setEditCity(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
+                <label className="text-sm">Category
+                  <select value={editCategory} onChange={(e) => setEditCategory(e.target.value as "core" | "non_core")} className="mt-1 w-full rounded border px-2 py-1">
+                    <option value="core">Core Doctor</option>
+                    <option value="non_core">Non-Core Doctor</option>
+                  </select>
+                </label>
                 <label className="text-sm">Status
                   <select value={editActive ? "active" : "inactive"} onChange={(e) => setEditActive(e.target.value === "active")} className="mt-1 w-full rounded border px-2 py-1">
                     <option value="active">Active</option>
@@ -688,7 +698,24 @@ export default function DoctorCorePage() {
 
         {tab === "doctors" && (
           <Card className="p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: "all", label: "All Doctors" },
+                    { key: "core", label: "Core Doctors" },
+                    { key: "non_core", label: "Non-Core Doctors" },
+                  ] as const
+                ).map((c) => (
+                  <Button
+                    key={c.key}
+                    variant={categoryFilter === c.key ? "primary" : "secondary"}
+                    onClick={() => setCategoryFilter(c.key)}
+                  >
+                    {c.label}
+                  </Button>
+                ))}
+              </div>
               <input
                 placeholder="Search doctors..."
                 value={search}
@@ -701,6 +728,7 @@ export default function DoctorCorePage() {
                 <thead>
                   <tr className="border-b">
                     <th className="py-2 pr-3">Doctor Name</th>
+                    <th className="py-2 pr-3">Category</th>
                     <th className="py-2 pr-3">Phone</th>
                     <th className="py-2 pr-3">City</th>
                     <th className="py-2 pr-3">Status</th>
@@ -708,9 +736,16 @@ export default function DoctorCorePage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {(doctors.data?.items ?? []).map((d) => (
+                  {(doctors.data?.items ?? [])
+                    .filter((d) => categoryFilter === "all" || (d.doctor_category || "core") === categoryFilter)
+                    .map((d) => (
                     <tr key={d.id} className="border-b">
                       <td className="py-2 pr-3 font-medium">{d.name}</td>
+                      <td className="py-2 pr-3">
+                        <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${(d.doctor_category || "core") === "core" ? "bg-brand-50 text-brand-700" : "bg-slate-100 text-slate-700"}`}>
+                          {(d.doctor_category || "core") === "core" ? "Core" : "Non-Core"}
+                        </span>
+                      </td>
                       <td className="py-2 pr-3">{d.phone || "-"}</td>
                       <td className="py-2 pr-3">{d.city || "-"}</td>
                       <td className="py-2 pr-3">{d.is_active ? "Active" : "Inactive"}</td>
@@ -737,6 +772,7 @@ export default function DoctorCorePage() {
                               setEditName(d.name);
                               setEditPhone(d.phone ?? "");
                               setEditCity(d.city ?? "");
+                              setEditCategory((d.doctor_category === "non_core" ? "non_core" : "core"));
                               setEditActive(d.is_active);
                               setActionMode("edit");
                             }}
@@ -748,7 +784,7 @@ export default function DoctorCorePage() {
                     </tr>
                   ))}
                   {(doctors.data?.items ?? []).length === 0 && (
-                    <tr><td colSpan={5} className="py-6 text-center text-muted-foreground">No doctors found.</td></tr>
+                    <tr><td colSpan={6} className="py-6 text-center text-muted-foreground">No doctors found.</td></tr>
                   )}
                 </tbody>
               </table>

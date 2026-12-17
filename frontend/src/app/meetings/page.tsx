@@ -34,7 +34,7 @@ type MeetingRow = {
 
 export default function MeetingsPage() {
   const qc = useQueryClient();
-  const [meetingType, setMeetingType] = useState("CME");
+  const [meetingType, setMeetingType] = useState("Cycle Meeting");
   const [title, setTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [startTime, setStartTime] = useState("10:00");
@@ -121,11 +121,13 @@ export default function MeetingsPage() {
             <div>
               <label className="text-xs font-semibold text-slate-600">Meeting Type</label>
               <select value={meetingType} onChange={(e) => setMeetingType(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                <option value="CME">CME (Doctor Education)</option>
-                <option value="Doctor Group Meeting">Doctor Group Meeting</option>
-                <option value="Team Meeting">Team / ABM Meeting</option>
-                <option value="RTM">Round Table Meeting (RTM)</option>
-                <option value="Stockist Meet">Stockist Meet</option>
+                <option value="Cycle Meeting">Cycle Meeting</option>
+                <option value="Office Meeting">Office Meeting</option>
+                <option value="CME">CME</option>
+                <option value="Team / ABM Meeting">Team / ABM Meeting</option>
+                <option value="RTM">RTM</option>
+                <option value="Stockist Meeting">Stockist Meeting</option>
+                <option value="Training">Training</option>
               </select>
             </div>
             <div>

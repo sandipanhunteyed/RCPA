@@ -306,7 +306,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
   const mobileTabs = useMemo(() => {
     const tabs = [
       { href: "/admin/dashboard", label: "Home", icon: LayoutDashboard },
-      { href: "/retailer-visits", label: "Visits", icon: NAV_ITEMS.find((item) => item.href === "/retailer-visits")!.icon },
+      { href: "/visits", label: "Visits", icon: NAV_ITEMS.find((item) => item.href === "/visits")?.icon ?? MapPin },
       { href: "/attendance", label: "Attendance", icon: Clock },
     ];
     if (canOrders) tabs.push({ href: "/orders", label: "Orders", icon: ShoppingCart });

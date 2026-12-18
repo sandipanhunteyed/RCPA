@@ -100,10 +100,12 @@ export default function PublicCampaignScanPage() {
             </div>
 
             <div className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-3.5 text-sm">
-              <div className="flex items-center gap-2 text-slate-700">
-                <Stethoscope size={15} className="text-brand-600" />
-                <span>Doctor:</span>
-              </div>
+              {info.doctor_name ? (
+                <div className="flex items-center gap-2 text-slate-700">
+                  <Stethoscope size={15} className="text-brand-600" />
+                  <span>Doctor: <strong className="font-semibold text-slate-900">{info.doctor_name}</strong></span>
+                </div>
+              ) : null}
               {info.product_name ? (
                 <p className="text-xs text-slate-600">
                   Medicine / Product: <strong className="font-semibold text-slate-800">{info.product_name}</strong>

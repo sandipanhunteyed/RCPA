@@ -22,6 +22,17 @@ def upgrade() -> None:
 
     # Drop old unique constraint and create new one
     op.drop_constraint("uq_campaign_doctor_mr_qr", "campaign_doctor_qrs", type_="unique")
+
+    # Delete duplicate campaign_doctor_qrs rows, keeping the latest per (company_id, campaign_id)
+    op.execute("""
+    DELETE FROM campaign_doctor_qrs
+    WHERE ctid NOT IN (
+        SELECT max(ctid)
+        FROM campaign_doctor_qrs
+        GROUP BY company_id, campaign_id
+    )
+    """)
+
     op.create_unique_constraint("uq_campaign_qr", "campaign_doctor_qrs", ["company_id", "campaign_id"])
 
     # Make doctor_id, mr_user_id, qr_id nullable in campaign_patient_leads

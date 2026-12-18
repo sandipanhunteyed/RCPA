@@ -135,7 +135,7 @@ class CampaignDoctorQr(UUIDMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     __table_args__ = (
-        UniqueConstraint("company_id", "campaign_id", name="uq_campaign_qr"),
+        Index("ix_campaign_doctor_qr_lookup", "company_id", "campaign_id", "doctor_id", "mr_user_id"),
     )
 
 

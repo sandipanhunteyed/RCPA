@@ -200,3 +200,6 @@ export function CampaignQrPanel() {
             </table>
           </div>
         </Card>
+      </div>
+    </div>
+  );

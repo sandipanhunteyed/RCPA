@@ -118,6 +118,8 @@ class CampaignRead(ORMModel):
     impressions_count: int
     clicks_count: int
     dismissals_count: int
+    qr_token: str | None = None
+    scan_count: int = 0
     created_at: datetime
     updated_at: datetime
 
@@ -144,9 +146,9 @@ class DoctorQrRead(BaseModel):
     campaign_title: str
     product_id: uuid.UUID | None = None
     product_name: str | None = None
-    doctor_id: uuid.UUID
-    doctor_name: str
-    mr_user_id: uuid.UUID
+    doctor_id: uuid.UUID | None = None
+    doctor_name: str | None = None
+    mr_user_id: uuid.UUID | None = None
     mr_name: str | None = None
     qr_token: str
     scan_count: int
@@ -162,7 +164,7 @@ class PublicQrInfo(BaseModel):
     campaign_title: str
     campaign_body: str | None = None
     product_name: str | None = None
-    doctor_name: str
+    doctor_name: str | None = None
     is_active: bool
 
 
@@ -177,9 +179,9 @@ class PatientLeadRead(BaseModel):
     campaign_title: str | None = None
     product_id: uuid.UUID | None = None
     product_name: str | None = None
-    doctor_id: uuid.UUID
+    doctor_id: uuid.UUID | None = None
     doctor_name: str | None = None
-    mr_user_id: uuid.UUID
+    mr_user_id: uuid.UUID | None = None
     mr_name: str | None = None
     patient_name: str
     phone: str

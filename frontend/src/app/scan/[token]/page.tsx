@@ -11,7 +11,7 @@ type PublicQrInfo = {
   campaign_title: string;
   campaign_body?: string | null;
   product_name?: string | null;
-  doctor_name: string;
+  doctor_name?: string | null;
   is_active: boolean;
 };
 
@@ -102,7 +102,7 @@ export default function PublicCampaignScanPage() {
             <div className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-3.5 text-sm">
               <div className="flex items-center gap-2 text-slate-700">
                 <Stethoscope size={15} className="text-brand-600" />
-                <span>Doctor: <strong className="font-semibold text-slate-900">{info.doctor_name}</strong></span>
+                <span>Doctor:</span>
               </div>
               {info.product_name ? (
                 <p className="text-xs text-slate-600">

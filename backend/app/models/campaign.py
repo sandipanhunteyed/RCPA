@@ -95,6 +95,9 @@ class Campaign(UUIDMixin, TimestampMixin, Base):
     priority: Mapped[int] = mapped_column(Integer, default=0, index=True)
     frequency_cap: Mapped[str] = mapped_column(String(30), default=CampaignFrequencyCap.ONCE_PER_DAY.value)
 
+    qr_token: Mapped[str | None] = mapped_column(String(40), unique=True, index=True)
+    scan_count: Mapped[int] = mapped_column(Integer, default=0)
+
     impressions_count: Mapped[int] = mapped_column(Integer, default=0)
     clicks_count: Mapped[int] = mapped_column(Integer, default=0)
     dismissals_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -140,11 +143,11 @@ class CampaignPatientLead(UUIDMixin, Base):
     __tablename__ = "campaign_patient_leads"
 
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
-    qr_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaign_doctor_qrs.id", ondelete="CASCADE"), index=True)
     campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("campaigns.id", ondelete="CASCADE"), index=True)
+    qr_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaign_doctor_qrs.id", ondelete="SET NULL"), index=True)
     product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
-    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctors.id", ondelete="CASCADE"), index=True)
-    mr_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    doctor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("doctors.id", ondelete="SET NULL"), index=True)
+    mr_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     patient_name: Mapped[str] = mapped_column(String(180))
     phone: Mapped[str] = mapped_column(String(32), index=True)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)

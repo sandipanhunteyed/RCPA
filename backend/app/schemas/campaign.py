@@ -135,7 +135,7 @@ class CampaignEventResponse(BaseModel):
 
 
 class DoctorQrCreate(BaseModel):
-    doctor_id: uuid.UUID
+    doctor_id: uuid.UUID | None = None
     product_id: uuid.UUID | None = None
 
 

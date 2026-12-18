@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
 import { Copy, Download, ExternalLink, QrCode, Search, Trash2, Users } from "lucide-react";
@@ -11,17 +11,14 @@ import { api, getToken, pageUrl } from "@/lib/api";
 import type { Page } from "@/types/master";
 
 type CampaignOption = { id: string; title: string; product_id?: string | null; status: string };
-type DoctorOption = { id: string; name: string };
 type ProductOption = { id: string; name: string };
 
-type DoctorQrRow = {
+type CampaignQrRow = {
   id: string;
   campaign_id: string;
   campaign_title: string;
   product_id?: string | null;
   product_name?: string | null;
-  doctor_id?: string | null;
-  doctor_name?: string | null;
   mr_name?: string | null;
   qr_token: string;
   scan_count: number;
@@ -35,7 +32,6 @@ type PatientLeadRow = {
   campaign_id: string;
   campaign_title?: string | null;
   product_name?: string | null;
-  doctor_name?: string | null;
   mr_name?: string | null;
   patient_name: string;
   phone: string;
@@ -45,25 +41,13 @@ type PatientLeadRow = {
 export function CampaignQrPanel() {
   const qc = useQueryClient();
   const [campaignId, setCampaignId] = useState("");
-  const [doctorId, setDoctorId] = useState("");
   const [productId, setProductId] = useState("");
-  const [activeQr, setActiveQr] = useState<DoctorQrRow | null>(null);
+  const [activeQr, setActiveQr] = useState<CampaignQrRow | null>(null);
   const [leadSearch, setLeadSearch] = useState("");
 
   const campaignsQ = useQuery({
     queryKey: ["campaigns", "qr-panel"],
     queryFn: () => api<CampaignOption[]>("/campaigns/available"),
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const dId = new URLSearchParams(window.location.search).get("doctor_id");
-    if (dId) setDoctorId(dId);
-  }, []);
-
-  const doctorsQ = useQuery({
-    queryKey: ["doctors", "qr-panel"],
-    queryFn: () => api<Page<DoctorOption>>(pageUrl("/doctors", { size: 200 })),
   });
   const productsQ = useQuery({
     queryKey: ["products", "qr-panel"],
@@ -71,7 +55,7 @@ export function CampaignQrPanel() {
   });
   const qrsQ = useQuery({
     queryKey: ["campaign-doctor-qrs"],
-    queryFn: () => api<DoctorQrRow[]>("/campaigns/doctor-qrs"),
+    queryFn: () => api<CampaignQrRow[]>("/campaigns/doctor-qrs"),
   });
   const leadsQ = useQuery({
     queryKey: ["campaign-patient-leads", leadSearch],
@@ -80,10 +64,10 @@ export function CampaignQrPanel() {
 
   const generateQr = useMutation({
     mutationFn: () =>
-      api<DoctorQrRow>(`/campaigns/${campaignId}/doctor-qr`, {
+      api<CampaignQrRow>(`/campaigns/${campaignId}/doctor-qr`, {
         method: "POST",
         body: JSON.stringify({
-          doctor_id: doctorId || null,
+          doctor_id: null,
           product_id: productId || null,
         }),
       }),
@@ -102,6 +86,16 @@ export function CampaignQrPanel() {
       qc.invalidateQueries({ queryKey: ["campaign-doctor-qrs"] });
       qc.invalidateQueries({ queryKey: ["campaign-patient-leads"] });
       toast({ title: "QR deleted", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const deleteLead = useMutation({
+    mutationFn: (leadId: string) => api(`/campaigns/patient-leads/${leadId}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["campaign-patient-leads"] });
+      qc.invalidateQueries({ queryKey: ["campaign-doctor-qrs"] });
+      toast({ title: "Patient record deleted", tone: "success" });
     },
     onError: (e) => toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
@@ -162,15 +156,6 @@ export function CampaignQrPanel() {
                 ))}
               </select>
             </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Select Doctor (Optional)</label>
-              <select value={doctorId} onChange={(e) => setDoctorId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                <option value="">All / Campaign-level QR...</option>
-                {(doctorsQ.data?.items ?? []).map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </div>
             <Button
               className="w-full"
               disabled={!campaignId || generateQr.isPending}
@@ -182,10 +167,8 @@ export function CampaignQrPanel() {
 
           {activeQr ? (
             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
-              <p className="text-sm font-semibold text-slate-900">{activeQr.doctor_name || activeQr.campaign_title}</p>
-              <p className="text-xs text-slate-600">
-                {activeQr.campaign_title} {activeQr.product_name ? `• ${activeQr.product_name}` : ""}
-              </p>
+              <p className="text-sm font-semibold text-slate-900">{activeQr.campaign_title}</p>
+              {activeQr.product_name ? <p className="text-xs text-slate-600">{activeQr.product_name}</p> : null}
               <div className="my-3 inline-block rounded-xl bg-white p-3 shadow-sm">
                 <QRCodeSVG value={scanUrl} size={170} />
               </div>
@@ -212,27 +195,25 @@ export function CampaignQrPanel() {
         </Card>
 
         <Card className="p-5">
-          <h2 className="mb-3 text-base font-semibold text-slate-900">Generated Campaign QRs ({qrsQ.data?.length ?? 0})</h2>
+          <h2 className="mb-3 text-base font-semibold text-slate-900">Campaign QRs ({qrsQ.data?.length ?? 0})</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Doctor</th>
                   <th className="py-2 pr-3">Campaign / Medicine</th>
-                  <th className="py-2 pr-3">MR</th>
+                  <th className="py-2 pr-3">QR Token</th>
                   <th className="py-2 pr-3">Patients</th>
-                  <th className="py-2">QR</th>
+                  <th className="py-2">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {(qrsQ.data ?? []).map((qr) => (
                   <tr key={qr.id} className="border-b last:border-0">
-                    <td className="py-2 pr-3 font-medium">{qr.doctor_name || "Campaign-level"}</td>
                     <td className="py-2 pr-3">
-                      <div>{qr.campaign_title}</div>
+                      <div className="font-medium">{qr.campaign_title}</div>
                       {qr.product_name ? <div className="text-xs text-slate-500">{qr.product_name}</div> : null}
                     </td>
-                    <td className="py-2 pr-3 text-xs text-slate-600">{qr.mr_name || "-"}</td>
+                    <td className="py-2 pr-3 font-mono text-xs">{qr.qr_token}</td>
                     <td className="py-2 pr-3 font-semibold">{qr.leads_count}</td>
                     <td className="py-2">
                       <div className="flex items-center gap-1.5">
@@ -251,7 +232,7 @@ export function CampaignQrPanel() {
                   </tr>
                 ))}
                 {(qrsQ.data ?? []).length === 0 ? (
-                  <tr><td colSpan={5} className="py-6 text-center text-slate-500">No Campaign QRs generated yet.</td></tr>
+                  <tr><td colSpan={4} className="py-6 text-center text-slate-500">No Campaign QRs generated yet.</td></tr>
                 ) : null}
               </tbody>
             </table>
@@ -270,7 +251,7 @@ export function CampaignQrPanel() {
               <input
                 value={leadSearch}
                 onChange={(e) => setLeadSearch(e.target.value)}
-                placeholder="Search patient, phone, doctor..."
+                placeholder="Search patient or phone..."
                 className="w-64 rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-sm"
               />
             </div>
@@ -287,9 +268,8 @@ export function CampaignQrPanel() {
                 <th className="py-2 pr-3">Phone</th>
                 <th className="py-2 pr-3">Medicine</th>
                 <th className="py-2 pr-3">Campaign</th>
-                <th className="py-2 pr-3">Doctor</th>
-                <th className="py-2 pr-3">MR</th>
-                <th className="py-2">Submitted At</th>
+                <th className="py-2 pr-3">Submitted At</th>
+                <th className="py-2">Action</th>
               </tr>
             </thead>
             <tbody>
@@ -299,13 +279,22 @@ export function CampaignQrPanel() {
                   <td className="py-2 pr-3 font-mono">{lead.phone}</td>
                   <td className="py-2 pr-3">{lead.product_name || "-"}</td>
                   <td className="py-2 pr-3">{lead.campaign_title || "-"}</td>
-                  <td className="py-2 pr-3">{lead.doctor_name || "-"}</td>
-                  <td className="py-2 pr-3 text-xs text-slate-600">{lead.mr_name || "-"}</td>
-                  <td className="py-2 text-xs text-slate-500">{new Date(lead.submitted_at).toLocaleString("en-IN")}</td>
+                  <td className="py-2 pr-3 text-xs text-slate-500">{new Date(lead.submitted_at).toLocaleString("en-IN")}</td>
+                  <td className="py-2">
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      disabled={deleteLead.isPending}
+                      onClick={() => deleteLead.mutate(lead.id)}
+                      aria-label="Delete Patient Lead"
+                    >
+                      <Trash2 size={13} />
+                    </Button>
+                  </td>
                 </tr>
               ))}
               {(leadsQ.data ?? []).length === 0 ? (
-                <tr><td colSpan={7} className="py-6 text-center text-slate-500">No patient submissions yet.</td></tr>
+                <tr><td colSpan={6} className="py-6 text-center text-slate-500">No patient submissions yet.</td></tr>
               ) : null}
             </tbody>
           </table>

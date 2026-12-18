@@ -9,7 +9,7 @@ export default function CampaignQrPage() {
     <AppShell>
       <PageHeader
         title="Campaign QR & Patient Leads"
-        description="Select a Medicine Campaign and Doctor to generate a unique QR code for patient registration."
+        description="Select a Medicine Campaign to generate a unique QR code for patient registration."
       />
       <CampaignQrPanel />
     </AppShell>

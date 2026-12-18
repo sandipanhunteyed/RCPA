@@ -394,6 +394,43 @@ async def list_doctor_qrs(
     ]
 
 
+@router.delete("/doctor-qrs/{qr_id}")
+@router.delete("/qrs/{qr_id}")
+async def delete_campaign_qr(
+    qr_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    qr = await db.scalar(select(CampaignDoctorQr).where(CampaignDoctorQr.id == qr_id))
+    if not qr:
+        raise HTTPException(404, "QR code not found")
+    if qr.company_id != user.company_id and not _is_super_admin(user):
+        raise HTTPException(403, "Forbidden")
+    role_code = (user.role.code if user.role else "").lower()
+    if role_code == RoleCode.FIELD_STAFF.value and qr.mr_user_id != user.id:
+        raise HTTPException(403, "Forbidden")
+    await db.delete(qr)
+    await db.commit()
+    return {"ok": True}
+
+
+@router.delete("/patient-leads/{lead_id}")
+async def delete_patient_lead(
+    lead_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    _ensure_admin(user)
+    lead = await db.scalar(select(CampaignPatientLead).where(CampaignPatientLead.id == lead_id))
+    if not lead:
+        raise HTTPException(404, "Patient lead not found")
+    if lead.company_id != user.company_id and not _is_super_admin(user):
+        raise HTTPException(403, "Forbidden")
+    await db.delete(lead)
+    await db.commit()
+    return {"ok": True}
+
+
 @router.get("/patient-leads", response_model=list[PatientLeadRead])
 async def list_patient_leads(
     campaign_id: uuid.UUID | None = Query(default=None),

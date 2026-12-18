@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy, Download, ExternalLink, QrCode, Search, Users } from "lucide-react";
+import { Copy, Download, ExternalLink, QrCode, Search, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
@@ -93,6 +93,17 @@ export function CampaignQrPanel() {
       toast({ title: "Campaign QR ready", tone: "success" });
     },
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const deleteQr = useMutation({
+    mutationFn: (qrId: string) => api(`/campaigns/doctor-qrs/${qrId}`, { method: "DELETE" }),
+    onSuccess: (_res, qrId) => {
+      if (activeQr?.id === qrId) setActiveQr(null);
+      qc.invalidateQueries({ queryKey: ["campaign-doctor-qrs"] });
+      qc.invalidateQueries({ queryKey: ["campaign-patient-leads"] });
+      toast({ title: "QR deleted", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://rcpa-navy.vercel.app";
@@ -224,7 +235,18 @@ export function CampaignQrPanel() {
                     <td className="py-2 pr-3 text-xs text-slate-600">{qr.mr_name || "-"}</td>
                     <td className="py-2 pr-3 font-semibold">{qr.leads_count}</td>
                     <td className="py-2">
-                      <Button size="sm" variant="secondary" onClick={() => setActiveQr(qr)}>View QR</Button>
+                      <div className="flex items-center gap-1.5">
+                        <Button size="sm" variant="secondary" onClick={() => setActiveQr(qr)}>View QR</Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          disabled={deleteQr.isPending}
+                          onClick={() => deleteQr.mutate(qr.id)}
+                          aria-label="Delete QR"
+                        >
+                          <Trash2 size={13} />
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -328,6 +328,16 @@ async def list_available_campaigns_for_qr(
     return list((await db.scalars(stmt)).all())
 
 
+# Alias routes to match frontend campaign-level paths
+@router.get("/campaigns/qrs", response_model=list[DoctorQrRead])
+async def list_campaign_qrs(
+    campaign_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[DoctorQrRead]:
+    return await list_doctor_qrs(campaign_id=campaign_id, db=db, user=user)
+
+
 @router.get("/doctor-qrs", response_model=list[DoctorQrRead])
 async def list_doctor_qrs(
     campaign_id: uuid.UUID | None = Query(default=None),
@@ -473,6 +483,16 @@ async def export_patient_leads_csv(
         media_type="text/csv",
         headers={"Content-Disposition": 'attachment; filename="campaign-patient-leads.csv"'},
     )
+
+
+@router.post("/campaigns/{campaign_id}/qr", response_model=DoctorQrRead)
+async def create_campaign_qr(
+    campaign_id: uuid.UUID,
+    data: DoctorQrCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorQrRead:
+    return await create_or_get_campaign_qr(campaign_id=campaign_id, data=data, db=db, user=user)
 
 
 @router.post("/{campaign_id}/doctor-qr", response_model=DoctorQrRead)

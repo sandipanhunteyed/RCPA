@@ -353,8 +353,8 @@ async def list_doctor_qrs(
             User.name.label("mr_name"),
         )
         .join(Campaign, Campaign.id == CampaignDoctorQr.campaign_id)
-        .join(Doctor, Doctor.id == CampaignDoctorQr.doctor_id)
-        .join(User, User.id == CampaignDoctorQr.mr_user_id)
+        .outerjoin(Doctor, Doctor.id == CampaignDoctorQr.doctor_id)
+        .outerjoin(User, User.id == CampaignDoctorQr.mr_user_id)
         .outerjoin(Product, Product.id == CampaignDoctorQr.product_id)
         .where(CampaignDoctorQr.company_id == user.company_id)
     )
@@ -381,17 +381,17 @@ async def list_doctor_qrs(
             campaign_title=c_title,
             product_id=qr.product_id,
             product_name=p_name,
-            doctor_id=None,
-            doctor_name=None,
-            mr_user_id=None,
-            mr_name=None,
+            doctor_id=qr.doctor_id,
+            doctor_name=d_name,
+            mr_user_id=qr.mr_user_id,
+            mr_name=u_name,
             qr_token=qr.qr_token,
             scan_count=qr.scan_count,
             leads_count=lead_counts.get(qr.id, 0),
             is_active=qr.is_active,
             created_at=qr.created_at,
         )
-        for qr, c_title, p_name, _, _ in rows
+        for qr, c_title, p_name, d_name, u_name in rows
     ]
 
 

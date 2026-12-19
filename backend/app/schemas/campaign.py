@@ -171,6 +171,7 @@ class PublicQrInfo(BaseModel):
 class PatientLeadSubmit(BaseModel):
     patient_name: str = Field(min_length=2, max_length=180)
     phone: str = Field(min_length=7, max_length=20)
+    doctor_name: str | None = None
 
 
 class PatientLeadRead(BaseModel):

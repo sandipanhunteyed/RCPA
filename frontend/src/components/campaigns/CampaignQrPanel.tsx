@@ -189,6 +189,14 @@ export function CampaignQrPanel() {
                     <ExternalLink size={14} /> Open Patient Form
                   </Button>
                 </a>
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    window.location.href = `/scan/${activeQr.qr_token}?test=true`;
+                  }}
+                >
+                  <ExternalLink size={14} /> Test Patient Form
+                </Button>
               </div>
             </div>
           ) : null}

@@ -795,6 +795,7 @@ async def submit_public_patient_lead(
         mr_user_id=qr.mr_user_id,
         patient_name=data.patient_name.strip(),
         phone=clean_phone,
+        doctor_name=data.doctor_name,
     )
     db.add(lead)
     await db.execute(
@@ -803,4 +804,4 @@ async def submit_public_patient_lead(
         .values(scan_count=CampaignDoctorQr.scan_count + 1)
     )
     await db.commit()
-    return {"ok": True, "message": "Thank you! Your details have been submitted."}
+    return {"ok": True, "message": "Thank you for registering with the Doremax Patient Benefit Program. Your details have been successfully submitted."}

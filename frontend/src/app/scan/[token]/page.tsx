@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Phone, Stethoscope, User } from "lucide-react";
+import { CheckCircle2, Phone, User } from "lucide-react";
 
 type PublicQrInfo = {
   qr_token: string;
@@ -25,6 +25,7 @@ export default function PublicCampaignScanPage() {
 
   const [patientName, setPatientName] = useState("");
   const [phone, setPhone] = useState("");
+  const [doctorName, setDoctorName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
 
@@ -61,15 +62,17 @@ export default function PublicCampaignScanPage() {
         body: JSON.stringify({
           patient_name: patientName.trim(),
           phone: phone.trim(),
+          doctor_name: doctorName.trim() || undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         throw new Error(data.detail || "Submission failed");
       }
-      setSubmittedMsg(data.message || "Thank you! Your details have been submitted.");
+      setSubmittedMsg(data.message || "Thank you for registering with the Doremax Patient Benefit Program. Your details have been successfully submitted.");
       setPatientName("");
       setPhone("");
+      setDoctorName("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
     } finally {
@@ -100,12 +103,6 @@ export default function PublicCampaignScanPage() {
             </div>
 
             <div className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-3.5 text-sm">
-              {info.doctor_name ? (
-                <div className="flex items-center gap-2 text-slate-700">
-                  <Stethoscope size={15} className="text-brand-600" />
-                  <span>Doctor: <strong className="font-semibold text-slate-900">{info.doctor_name}</strong></span>
-                </div>
-              ) : null}
               {info.product_name ? (
                 <p className="text-xs text-slate-600">
                   Medicine / Product: <strong className="font-semibold text-slate-800">{info.product_name}</strong>
@@ -128,42 +125,80 @@ export default function PublicCampaignScanPage() {
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Patient Name *</label>
-                  <div className="relative">
-                    <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
-                    <input
-                      type="text"
-                      required
-                      value={patientName}
-                      onChange={(e) => setPatientName(e.target.value)}
-                      placeholder="Enter your full name"
-                      className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
-                    />
+                <div className="mt-6 space-y-3">
+                  <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
+                    {info.company_logo_url ? (
+                      <img src={info.company_logo_url} alt={info.company_name} className="h-10 w-10 rounded-lg object-contain border border-slate-100" />
+                    ) : null}
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{info.company_name}</p>
+                      <h1 className="text-lg font-semibold text-slate-900">{info.campaign_title}</h1>
+                      <p className="text-sm text-slate-500">{info.campaign_body || ""}</p>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Phone Number *</label>
-                  <div className="relative">
-                    <Phone size={15} className="absolute left-3 top-2.5 text-slate-400" />
-                    <input
-                      type="tel"
-                      required
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="10-digit mobile number"
-                      className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
-                    />
+
+                  {/* Tagline/description below header */}
+                  {info.campaign_body ? (
+                    <p className="text-sm text-slate-500 mb-4">{info.campaign_body}</p>
+                  ) : null}
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Patient Name *</label>
+                    <div className="relative">
+                      <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        required
+                        value={patientName}
+                        onChange={(e) => setPatientName(e.target.value)}
+                        placeholder="Enter your full name"
+                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
+                      />
+                    </div>
                   </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Phone Number *</label>
+                    <div className="relative">
+                      <Phone size={15} className="absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="tel"
+                        required
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value)}
+                        placeholder="10-digit mobile number"
+                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {info.doctor_name ? (
+                    <p className="text-xs text-slate-600 mb-3">
+                      Doctor's Name: <strong className="font-semibold text-slate-800">{info.doctor_name}</strong>
+                    </p>
+                  ) : null}
+                  <div>
+                    <label className="mb-1 block text-xs font-semibold text-slate-700">Doctor's Name</label>
+                    <div className="relative">
+                      <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
+                      <input
+                        type="text"
+                        value={doctorName}
+                        onChange={(e) => setDoctorName(e.target.value)}
+                        placeholder="Enter doctor's name (optional)"
+                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                  {error ? <p className="text-xs font-medium text-red-600">{error}</p> : null}
+                  <button
+                    type="submit"
+                    disabled={submitting || !info.is_active}
+                    className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                  >
+                    {submitting ? "Submitting..." : "Submit"}
+                  </button>
                 </div>
-                {error ? <p className="text-xs font-medium text-red-600">{error}</p> : null}
-                <button
-                  type="submit"
-                  disabled={submitting || !info.is_active}
-                  className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
-                >
-                  {submitting ? "Submitting..." : "Submit"}
-                </button>
               </form>
             )}
           </>

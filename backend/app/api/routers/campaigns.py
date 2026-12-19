@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import assert_role, current_user, db_session
@@ -23,6 +23,7 @@ from app.models.campaign import (
     CampaignPatientLead,
     CampaignPlacement,
     CampaignStatus,
+    UserDoctorAssignment,
 )
 from app.models.master import Doctor, Product
 from app.models.user import Company, RoleCode, User
@@ -38,6 +39,8 @@ from app.schemas.campaign import (
     PatientLeadRead,
     PatientLeadSubmit,
     PublicQrInfo,
+    UserDoctorAssignmentRead,
+    UserDoctorAssignmentUpdate,
 )
 from app.schemas.common import Page
 
@@ -479,6 +482,165 @@ async def delete_patient_lead(
     return {"ok": True}
 
 
+def _normalize_doc_name(name: str | None) -> str:
+    if not name:
+        return ""
+    text = re.sub(r"\s+", " ", name.strip().lower())
+    text = re.sub(r"^dr\.?\s+", "", text)
+    return text.strip()
+
+
+async def _get_subordinate_user_ids(db: AsyncSession, root_user: User) -> set[uuid.UUID]:
+    rows = (
+        await db.execute(
+            select(User.id, User.manager_id).where(User.company_id == root_user.company_id)
+        )
+    ).all()
+    children_map: dict[uuid.UUID, list[uuid.UUID]] = {}
+    for uid, mid in rows:
+        if mid:
+            children_map.setdefault(mid, []).append(uid)
+    visited: set[uuid.UUID] = {root_user.id}
+    stack = [root_user.id]
+    while stack:
+        current = stack.pop()
+        for child_id in children_map.get(current, []):
+            if child_id not in visited:
+                visited.add(child_id)
+                stack.append(child_id)
+    return visited
+
+
+async def _get_scoped_assigned_doctors(db: AsyncSession, user: User) -> tuple[set[uuid.UUID], set[str]]:
+    scoped_user_ids = await _get_subordinate_user_ids(db, user)
+    doc_ids = set(
+        (
+            await db.scalars(
+                select(UserDoctorAssignment.doctor_id).where(
+                    UserDoctorAssignment.company_id == user.company_id,
+                    UserDoctorAssignment.user_id.in_(scoped_user_ids),
+                    UserDoctorAssignment.is_active.is_(True),
+                )
+            )
+        ).all()
+    )
+    if not doc_ids:
+        return set(), set()
+    doc_names_raw = (
+        await db.scalars(
+            select(Doctor.name).where(
+                Doctor.company_id == user.company_id,
+                Doctor.id.in_(doc_ids),
+            )
+        )
+    ).all()
+    norm_names = {_normalize_doc_name(n) for n in doc_names_raw if _normalize_doc_name(n)}
+    return doc_ids, norm_names
+
+
+@router.get("/doctor-assignments", response_model=list[UserDoctorAssignmentRead])
+async def list_doctor_assignments(
+    user_id: uuid.UUID | None = Query(default=None),
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> list[UserDoctorAssignmentRead]:
+    role_code = (user.role.code if user.role else "").lower()
+    is_admin = role_code in {RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value}
+
+    users_stmt = select(User).where(User.company_id == user.company_id, User.is_active.is_(True))
+    if not is_admin:
+        scoped_ids = await _get_subordinate_user_ids(db, user)
+        users_stmt = users_stmt.where(User.id.in_(scoped_ids))
+    if user_id:
+        users_stmt = users_stmt.where(User.id == user_id)
+    users_list = list((await db.scalars(users_stmt.order_by(User.name.asc()))).all())
+    if not users_list:
+        return []
+
+    target_ids = [u.id for u in users_list]
+    rows = (
+        await db.execute(
+            select(UserDoctorAssignment.user_id, Doctor.id, Doctor.name)
+            .join(Doctor, Doctor.id == UserDoctorAssignment.doctor_id)
+            .where(
+                UserDoctorAssignment.company_id == user.company_id,
+                UserDoctorAssignment.user_id.in_(target_ids),
+                UserDoctorAssignment.is_active.is_(True),
+            )
+            .order_by(Doctor.name.asc())
+        )
+    ).all()
+    by_user: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] = {}
+    for uid, did, dname in rows:
+        by_user.setdefault(uid, []).append((did, dname))
+
+    return [
+        UserDoctorAssignmentRead(
+            user_id=u.id,
+            user_name=u.name,
+            role_code=u.role.code if u.role else None,
+            doctor_ids=[d[0] for d in by_user.get(u.id, [])],
+            doctor_names=[d[1] for d in by_user.get(u.id, [])],
+        )
+        for u in users_list
+    ]
+
+
+@router.put("/doctor-assignments/{target_user_id}", response_model=UserDoctorAssignmentRead)
+async def set_user_doctor_assignments(
+    target_user_id: uuid.UUID,
+    data: UserDoctorAssignmentUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> UserDoctorAssignmentRead:
+    role_code = (user.role.code if user.role else "").lower()
+    if role_code not in {RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value, RoleCode.MANAGER.value}:
+        raise HTTPException(403, "Only Admins or Managers can assign doctors")
+
+    target = await db.scalar(select(User).where(User.id == target_user_id, User.company_id == user.company_id))
+    if not target:
+        raise HTTPException(404, "User not found")
+    if role_code == RoleCode.MANAGER.value:
+        sub_ids = await _get_subordinate_user_ids(db, user)
+        if target.id not in sub_ids:
+            raise HTTPException(403, "You can only assign doctors to yourself or your team")
+
+    unique_doc_ids = list(dict.fromkeys(data.doctor_ids))
+    valid_docs: list[Doctor] = []
+    if unique_doc_ids:
+        valid_docs = list(
+            (
+                await db.scalars(
+                    select(Doctor).where(Doctor.company_id == user.company_id, Doctor.id.in_(unique_doc_ids))
+                )
+            ).all()
+        )
+
+    await db.execute(
+        delete(UserDoctorAssignment).where(
+            UserDoctorAssignment.company_id == user.company_id,
+            UserDoctorAssignment.user_id == target.id,
+        )
+    )
+    for d in valid_docs:
+        db.add(
+            UserDoctorAssignment(
+                company_id=user.company_id,
+                user_id=target.id,
+                doctor_id=d.id,
+                is_active=True,
+            )
+        )
+    await db.commit()
+    return UserDoctorAssignmentRead(
+        user_id=target.id,
+        user_name=target.name,
+        role_code=target.role.code if target.role else None,
+        doctor_ids=[d.id for d in valid_docs],
+        doctor_names=[d.name for d in valid_docs],
+    )
+
+
 @router.get("/patient-leads", response_model=list[PatientLeadRead])
 async def list_patient_leads(
     campaign_id: uuid.UUID | None = Query(default=None),
@@ -519,6 +681,20 @@ async def list_patient_leads(
         )
     stmt = stmt.order_by(CampaignPatientLead.submitted_at.desc()).limit(500)
     rows = (await db.execute(stmt)).all()
+
+    role_code = (user.role.code if user.role else "").lower()
+    if role_code not in {RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value}:
+        assigned_doc_ids, assigned_doc_names = await _get_scoped_assigned_doctors(db, user)
+        if not assigned_doc_ids and not assigned_doc_names:
+            return []
+        filtered_rows = []
+        for row in rows:
+            lead, c_title, p_name, d_name, u_name = row
+            lead_norm_name = _normalize_doc_name(lead.doctor_name or d_name)
+            if (lead.doctor_id and lead.doctor_id in assigned_doc_ids) or (lead_norm_name and lead_norm_name in assigned_doc_names):
+                filtered_rows.append(row)
+        rows = filtered_rows
+
     return [
         PatientLeadRead(
             id=lead.id,
@@ -846,12 +1022,24 @@ async def submit_public_patient_lead(
         raise HTTPException(422, "Please enter a valid 10-digit phone number")
     clean_phone = digits[-10:] if len(digits) > 10 and digits.startswith("91") else digits
 
+    matched_doctor_id = qr.doctor_id
+    if not matched_doctor_id and data.doctor_name:
+        target_norm = _normalize_doc_name(data.doctor_name)
+        if target_norm:
+            comp_docs = (
+                await db.execute(select(Doctor.id, Doctor.name).where(Doctor.company_id == qr.company_id))
+            ).all()
+            for did, dname in comp_docs:
+                if _normalize_doc_name(dname) == target_norm:
+                    matched_doctor_id = did
+                    break
+
     lead = CampaignPatientLead(
         company_id=qr.company_id,
         qr_id=qr.id,
         campaign_id=qr.campaign_id,
         product_id=qr.product_id,
-        doctor_id=qr.doctor_id,
+        doctor_id=matched_doctor_id,
         mr_user_id=qr.mr_user_id,
         patient_name=data.patient_name.strip(),
         phone=clean_phone,

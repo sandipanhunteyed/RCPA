@@ -198,3 +198,15 @@ class PatientLeadRead(BaseModel):
     patient_name: str
     phone: str
     submitted_at: datetime
+
+
+class UserDoctorAssignmentUpdate(BaseModel):
+    doctor_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class UserDoctorAssignmentRead(BaseModel):
+    user_id: uuid.UUID
+    user_name: str
+    role_code: str | None = None
+    doctor_ids: list[uuid.UUID] = Field(default_factory=list)
+    doctor_names: list[str] = Field(default_factory=list)

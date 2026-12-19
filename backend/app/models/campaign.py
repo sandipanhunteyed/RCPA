@@ -166,3 +166,16 @@ class CampaignPatientLead(UUIDMixin, Base):
     patient_name: Mapped[str] = mapped_column(String(180))
     phone: Mapped[str] = mapped_column(String(32), index=True)
     submitted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+
+class UserDoctorAssignment(UUIDMixin, TimestampMixin, Base):
+    __tablename__ = "user_doctor_assignments"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    doctor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("doctors.id", ondelete="CASCADE"), index=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+
+    __table_args__ = (
+        UniqueConstraint("company_id", "user_id", "doctor_id", name="uq_user_doctor_assignment"),
+    )

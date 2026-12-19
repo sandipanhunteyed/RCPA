@@ -102,6 +102,19 @@ class Campaign(UUIDMixin, TimestampMixin, Base):
     clicks_count: Mapped[int] = mapped_column(Integer, default=0)
     dismissals_count: Mapped[int] = mapped_column(Integer, default=0)
 
+    @property
+    def product_ids(self) -> list[uuid.UUID]:
+        raw = (self.audience_details or {}).get("product_ids") or []
+        out: list[uuid.UUID] = []
+        for item in raw:
+            try:
+                out.append(uuid.UUID(str(item)))
+            except (ValueError, TypeError):
+                pass
+        if not out and self.product_id:
+            out.append(self.product_id)
+        return out
+
     __table_args__ = (
         Index("ix_campaigns_delivery", "status", "placement", "start_at", "end_at"),
         Index("ix_campaigns_owner", "owner_type", "owner_tenant_id", "status"),

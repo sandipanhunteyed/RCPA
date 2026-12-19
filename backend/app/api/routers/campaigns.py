@@ -278,6 +278,11 @@ async def create_campaign(
     elif owner_type == CampaignOwnerType.PLATFORM.value:
         owner_tenant_id = None
 
+    merged_product_ids = list(dict.fromkeys([*(data.product_ids or []), *([data.product_id] if data.product_id else [])]))
+    audience_details = dict(data.audience_details or {})
+    if merged_product_ids:
+        audience_details["product_ids"] = [str(pid) for pid in merged_product_ids]
+
     campaign = Campaign(
         owner_type=owner_type,
         owner_tenant_id=owner_tenant_id,
@@ -285,7 +290,7 @@ async def create_campaign(
         updated_by=user.id,
         title=data.title.strip(),
         body=data.body,
-        product_id=data.product_id,
+        product_id=merged_product_ids[0] if merged_product_ids else None,
         placement=data.placement,
         image_url=data.image_url,
         image_url_carousel=data.image_url_carousel,
@@ -296,7 +301,7 @@ async def create_campaign(
         action_type=data.action_type,
         action_destination=data.action_destination,
         audience_type=data.audience_type,
-        audience_details=data.audience_details,
+        audience_details=audience_details,
         start_at=data.start_at,
         end_at=data.end_at,
         timezone=data.timezone,
@@ -497,9 +502,6 @@ async def list_patient_leads(
         .outerjoin(Product, Product.id == CampaignPatientLead.product_id)
         .where(CampaignPatientLead.company_id == user.company_id)
     )
-    role_code = (user.role.code if user.role else "").lower()
-    if role_code == RoleCode.FIELD_STAFF.value:
-        stmt = stmt.where(CampaignPatientLead.mr_user_id == user.id)
     if campaign_id:
         stmt = stmt.where(CampaignPatientLead.campaign_id == campaign_id)
     if product_id:
@@ -666,12 +668,18 @@ async def update_campaign(
 ) -> Campaign:
     campaign = await _get_managed_campaign(db, user, campaign_id)
     updates = data.model_dump(exclude_unset=True)
+    product_ids_update = updates.pop("product_ids", None)
     new_start = updates.get("start_at", campaign.start_at)
     new_end = updates.get("end_at", campaign.end_at)
     if new_end <= new_start:
         raise HTTPException(422, "end_at must be after start_at")
     for k, v in updates.items():
         setattr(campaign, k, v.strip() if k == "title" and isinstance(v, str) else v)
+    if product_ids_update is not None:
+        details = dict(campaign.audience_details or {})
+        details["product_ids"] = [str(pid) for pid in product_ids_update]
+        campaign.audience_details = details
+        campaign.product_id = product_ids_update[0] if product_ids_update else None
     campaign.updated_by = user.id
     await db.commit()
     await db.refresh(campaign)
@@ -789,8 +797,7 @@ async def get_public_qr_info(
                 CampaignDoctorQr,
                 Company.name.label("company_name"),
                 Company.logo_url.label("company_logo_url"),
-                Campaign.title.label("campaign_title"),
-                Campaign.body.label("campaign_body"),
+                Campaign,
                 Product.name.label("product_name"),
                 Doctor.name.label("doctor_name"),
             )
@@ -803,14 +810,21 @@ async def get_public_qr_info(
     ).first()
     if not row:
         raise HTTPException(404, "QR code not found or expired")
-    qr, company_name, company_logo_url, campaign_title, campaign_body, product_name, doctor_name = row
+    qr, company_name, company_logo_url, campaign_obj, product_name, doctor_name = row
+    prod_ids = campaign_obj.product_ids
+    product_names: list[str] = []
+    if prod_ids:
+        product_names = list((await db.scalars(select(Product.name).where(Product.id.in_(prod_ids)))).all())
+    elif product_name:
+        product_names = [product_name]
     return PublicQrInfo(
         qr_token=qr.qr_token,
         company_name=company_name,
         company_logo_url=company_logo_url,
-        campaign_title=campaign_title,
-        campaign_body=campaign_body,
-        product_name=product_name,
+        campaign_title=campaign_obj.title,
+        campaign_body=campaign_obj.body,
+        product_name=product_name or (product_names[0] if product_names else None),
+        product_names=product_names,
         doctor_name=doctor_name,
         is_active=qr.is_active,
         form_config=qr.form_config or {},

@@ -34,6 +34,7 @@ class CampaignCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     body: str | None = None
     product_id: uuid.UUID | None = None
+    product_ids: list[uuid.UUID] = Field(default_factory=list)
     placement: PlacementLiteral = "WEB_POPUP"
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -64,6 +65,7 @@ class CampaignUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     body: str | None = None
     product_id: uuid.UUID | None = None
+    product_ids: list[uuid.UUID] | None = None
     placement: PlacementLiteral | None = None
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -98,6 +100,7 @@ class CampaignRead(ORMModel):
     title: str
     body: str | None = None
     product_id: uuid.UUID | None = None
+    product_ids: list[uuid.UUID] = Field(default_factory=list)
     placement: str
     image_url: str | None = None
     image_url_carousel: str | None = None
@@ -170,6 +173,7 @@ class PublicQrInfo(BaseModel):
     campaign_title: str
     campaign_body: str | None = None
     product_name: str | None = None
+    product_names: list[str] = Field(default_factory=list)
     doctor_name: str | None = None
     is_active: bool
     form_config: dict[str, Any] = Field(default_factory=dict)

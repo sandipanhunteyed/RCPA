@@ -20,6 +20,7 @@ type Campaign = {
   title: string;
   body: string | null;
   product_id?: string | null;
+  product_ids?: string[];
   placement: string;
   image_url: string | null;
   focal_x: number;
@@ -99,7 +100,7 @@ export default function AdvertisementsPage() {
   const [ownerType, setOwnerType] = useState<"PLATFORM" | "TENANT">("TENANT");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const [productId, setProductId] = useState("");
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [placement, setPlacement] = useState<string>("WEB_POPUP");
   const [imageUrl, setImageUrl] = useState("");
   const [focalX, setFocalX] = useState(0.5);
@@ -141,7 +142,7 @@ export default function AdvertisementsPage() {
     setOwnerType(isSuperAdmin ? "PLATFORM" : "TENANT");
     setTitle("");
     setBody("");
-    setProductId("");
+    setSelectedProductIds([]);
     setPlacement("WEB_POPUP");
     setImageUrl("");
     setFocalX(0.5);
@@ -164,7 +165,8 @@ export default function AdvertisementsPage() {
     setOwnerType(c.owner_type);
     setTitle(c.title);
     setBody(c.body ?? "");
-    setProductId(c.product_id ?? "");
+    const existingIds = c.product_ids?.length ? c.product_ids : c.product_id ? [c.product_id] : [];
+    setSelectedProductIds(existingIds);
     setPlacement(c.placement);
     setImageUrl(c.image_url ?? "");
     setFocalX(c.focal_x ?? 0.5);
@@ -275,7 +277,8 @@ export default function AdvertisementsPage() {
         owner_type: ownerType,
         title: title.trim(),
         body: body.trim() || null,
-        product_id: productId || null,
+        product_id: selectedProductIds[0] || null,
+        product_ids: selectedProductIds,
         placement,
         image_url: imageUrl.trim() || null,
         focal_x: focalX,
@@ -330,8 +333,8 @@ export default function AdvertisementsPage() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">Marketing &amp; Announcements</p>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Advertisements &amp; Campaigns</h1>
-            <p className="text-sm text-slate-500">Manage web popups, admin portal banners, and mobile campaign placements.</p>
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900">Campaign &amp; Alerts</h1>
+            <p className="text-sm text-slate-500">Manage campaigns, alerts, web popups, mobile banners, and patient QR leads.</p>
           </div>
           <Button onClick={openCreate}>
             <Plus size={16} /> New Campaign
@@ -340,10 +343,10 @@ export default function AdvertisementsPage() {
 
         <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
           <Button size="sm" variant={mainTab === "campaigns" ? "primary" : "secondary"} onClick={() => setMainTab("campaigns")}>
-            Campaigns &amp; Ads
+            Campaigns &amp; Alerts
           </Button>
           <Button size="sm" variant={mainTab === "qr_leads" ? "primary" : "secondary"} onClick={() => setMainTab("qr_leads")}>
-            Doctor QR &amp; Patient Leads
+            Campaign QR &amp; Patient Leads
           </Button>
         </div>
 
@@ -531,14 +534,37 @@ export default function AdvertisementsPage() {
                   </select>
                 </label>
               )}
-              <label className="text-sm">Medicine / Product (for Doctor QR)
-                <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mt-1">
-                  <option value="">Optional medicine...</option>
-                  {(productsQuery.data?.items ?? []).map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </select>
-              </label>
+              <div className="text-sm sm:col-span-2">
+                <span className="block font-medium text-slate-700">Medicines / Products (Select one or multiple)</span>
+                <div className="mt-1.5 flex max-h-32 flex-wrap gap-2 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
+                  {(productsQuery.data?.items ?? []).map((p) => {
+                    const checked = selectedProductIds.includes(p.id);
+                    return (
+                      <label
+                        key={p.id}
+                        className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          checked ? "border-brand-600 bg-brand-50 text-brand-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedProductIds((prev) =>
+                              prev.includes(p.id) ? prev.filter((id) => id !== p.id) : [...prev, p.id]
+                            )
+                          }
+                          className="h-3.5 w-3.5 accent-brand-600"
+                        />
+                        {p.name}
+                      </label>
+                    );
+                  })}
+                  {(productsQuery.data?.items ?? []).length === 0 ? (
+                    <span className="text-xs text-slate-400">No products found.</span>
+                  ) : null}
+                </div>
+              </div>
               <label className="text-sm">Priority (higher = first)<input type="number" value={priority} onChange={(e) => setPriority(e.target.value)} className="mt-1" /></label>
               <label className="text-sm sm:col-span-2">Body / Message<textarea value={body} onChange={(e) => setBody(e.target.value)} className="mt-1 min-h-20" /></label>
             </div>

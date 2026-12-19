@@ -58,7 +58,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/nearby", label: "Nearby Locations", icon: MapPin, group: "Core", module: "gps_tracking", permission: "nearby.view" },
   { href: "/master-requests", label: "Master Requests", icon: ClipboardList, group: "Core", module: "doctors", permission: "master_requests.view_own" },
   { href: "/campaign-qr", label: "Campaign QR", icon: QrCode, group: "Core" },
-  { href: "/advertisements", label: "Advertisements", icon: Megaphone, group: "Core", roles: ADMIN_ROLES },
+  { href: "/advertisements", label: "Campaign & Alerts", icon: Megaphone, group: "Core", roles: ADMIN_ROLES },
 
   { href: "/hrm", label: "HRM Portal", icon: Briefcase, group: "HRM", module: "attendance", roles: WORKFORCE_ROLES },
   { href: "/attendance", label: "My Attendance", icon: Clock, group: "HRM", module: "attendance" },

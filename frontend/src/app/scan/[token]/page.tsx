@@ -25,6 +25,7 @@ type PublicQrInfo = {
   campaign_title: string;
   campaign_body?: string | null;
   product_name?: string | null;
+  product_names?: string[];
   doctor_name?: string | null;
   is_active: boolean;
   form_config?: FormConfig;
@@ -101,7 +102,7 @@ export default function PublicCampaignScanPage() {
 
   const cfg = info?.form_config || {};
   const themeColor = cfg.theme_color || "#115730";
-  const headerTitle = (cfg.header_title || info?.product_name || info?.campaign_title || "DOREMAX").toUpperCase();
+  const headerTitle = (cfg.header_title || info?.product_names?.join(" • ") || info?.product_name || info?.campaign_title || "DOREMAX").toUpperCase();
   const programBadge = cfg.program_badge || "Patient Benefit Program";
   const tagline = cfg.tagline || info?.campaign_body || "A Gesture of Care for Patients";
   const formHeading = cfg.form_heading || "Patient Registration";

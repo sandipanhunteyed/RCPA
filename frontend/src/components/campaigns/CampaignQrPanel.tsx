@@ -3,15 +3,27 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy, Download, ExternalLink, QrCode, Search, Trash2, Users } from "lucide-react";
+import { Copy, Download, ExternalLink, Palette, QrCode, Search, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { api, getToken, pageUrl } from "@/lib/api";
-import type { Page } from "@/types/master";
 
 type CampaignOption = { id: string; title: string; product_id?: string | null; status: string };
-type ProductOption = { id: string; name: string };
+
+type FormConfig = {
+  header_title?: string;
+  program_badge?: string;
+  tagline?: string;
+  form_heading?: string;
+  form_subheading?: string;
+  theme_color?: string;
+  privacy_note?: string;
+  tnc_text?: string;
+  footer_brand?: string;
+  footer_tagline?: string;
+  success_message?: string;
+};
 
 type CampaignQrRow = {
   id: string;
@@ -19,11 +31,11 @@ type CampaignQrRow = {
   campaign_title: string;
   product_id?: string | null;
   product_name?: string | null;
-  mr_name?: string | null;
   qr_token: string;
   scan_count: number;
   leads_count: number;
   is_active: boolean;
+  form_config?: FormConfig;
   created_at: string;
 };
 
@@ -32,26 +44,37 @@ type PatientLeadRow = {
   campaign_id: string;
   campaign_title?: string | null;
   product_name?: string | null;
-  mr_name?: string | null;
+  doctor_name?: string | null;
   patient_name: string;
   phone: string;
   submitted_at: string;
 };
 
+const DEFAULT_FORM_CONFIG: Required<FormConfig> = {
+  header_title: "DOREMAX",
+  program_badge: "Patient Benefit Program",
+  tagline: "A Gesture of Care for Patients",
+  form_heading: "Patient Registration",
+  form_subheading: "Please enter the following details.",
+  theme_color: "#115730",
+  privacy_note: "Your informations are private and will be used only for Patient Benefit Program.",
+  tnc_text: "T&C apply.",
+  footer_brand: "ASSENTUS BIOGENICS",
+  footer_tagline: "Care • Commitment • Compassion",
+  success_message: "Thank you for registering with the Doremax Patient Benefit Program. Your details have been successfully submitted.",
+};
+
 export function CampaignQrPanel() {
   const qc = useQueryClient();
   const [campaignId, setCampaignId] = useState("");
-  const [productId, setProductId] = useState("");
   const [activeQr, setActiveQr] = useState<CampaignQrRow | null>(null);
+  const [customizingQr, setCustomizingQr] = useState<CampaignQrRow | null>(null);
+  const [formDraft, setFormDraft] = useState<Required<FormConfig>>(DEFAULT_FORM_CONFIG);
   const [leadSearch, setLeadSearch] = useState("");
 
   const campaignsQ = useQuery({
     queryKey: ["campaigns", "qr-panel"],
     queryFn: () => api<CampaignOption[]>("/campaigns/available"),
-  });
-  const productsQ = useQuery({
-    queryKey: ["products", "qr-panel"],
-    queryFn: () => api<Page<ProductOption>>(pageUrl("/products", { size: 200 })),
   });
   const qrsQ = useQuery({
     queryKey: ["campaign-doctor-qrs"],
@@ -66,10 +89,7 @@ export function CampaignQrPanel() {
     mutationFn: () =>
       api<CampaignQrRow>(`/campaigns/${campaignId}/doctor-qr`, {
         method: "POST",
-        body: JSON.stringify({
-          doctor_id: null,
-          product_id: productId || null,
-        }),
+        body: JSON.stringify({}),
       }),
     onSuccess: (res) => {
       setActiveQr(res);
@@ -79,10 +99,26 @@ export function CampaignQrPanel() {
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
+  const saveFormDesign = useMutation({
+    mutationFn: () =>
+      api<CampaignQrRow>(`/campaigns/doctor-qrs/${customizingQr!.id}/form-config`, {
+        method: "PATCH",
+        body: JSON.stringify({ form_config: formDraft }),
+      }),
+    onSuccess: (res) => {
+      setCustomizingQr(res);
+      if (activeQr?.id === res.id) setActiveQr(res);
+      qc.invalidateQueries({ queryKey: ["campaign-doctor-qrs"] });
+      toast({ title: "Patient Form design saved", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Save failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
   const deleteQr = useMutation({
     mutationFn: (qrId: string) => api(`/campaigns/doctor-qrs/${qrId}`, { method: "DELETE" }),
     onSuccess: (_res, qrId) => {
       if (activeQr?.id === qrId) setActiveQr(null);
+      if (customizingQr?.id === qrId) setCustomizingQr(null);
       qc.invalidateQueries({ queryKey: ["campaign-doctor-qrs"] });
       qc.invalidateQueries({ queryKey: ["campaign-patient-leads"] });
       toast({ title: "QR deleted", tone: "success" });
@@ -99,6 +135,28 @@ export function CampaignQrPanel() {
     },
     onError: (e) => toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
+
+  function openCustomizer(qr: CampaignQrRow) {
+    const existing = qr.form_config || {};
+    const defaultTitle = (qr.product_name || qr.campaign_title || "DOREMAX").toUpperCase();
+    setFormDraft({
+      ...DEFAULT_FORM_CONFIG,
+      header_title: existing.header_title || defaultTitle,
+      program_badge: existing.program_badge || DEFAULT_FORM_CONFIG.program_badge,
+      tagline: existing.tagline || DEFAULT_FORM_CONFIG.tagline,
+      form_heading: existing.form_heading || DEFAULT_FORM_CONFIG.form_heading,
+      form_subheading: existing.form_subheading || DEFAULT_FORM_CONFIG.form_subheading,
+      theme_color: existing.theme_color || DEFAULT_FORM_CONFIG.theme_color,
+      privacy_note: existing.privacy_note || DEFAULT_FORM_CONFIG.privacy_note,
+      tnc_text: existing.tnc_text || DEFAULT_FORM_CONFIG.tnc_text,
+      footer_brand: existing.footer_brand || DEFAULT_FORM_CONFIG.footer_brand,
+      footer_tagline: existing.footer_tagline || DEFAULT_FORM_CONFIG.footer_tagline,
+      success_message:
+        existing.success_message ||
+        `Thank you for registering with the ${qr.product_name || qr.campaign_title || "Doremax"} Patient Benefit Program. Your details have been successfully submitted.`,
+    });
+    setCustomizingQr(qr);
+  }
 
   const origin = typeof window !== "undefined" ? window.location.origin : "https://rcpa-navy.vercel.app";
   const scanUrl = activeQr ? `${origin}/scan/${activeQr.qr_token}` : "";
@@ -123,36 +181,22 @@ export function CampaignQrPanel() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-6 lg:grid-cols-[420px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
         <Card className="p-5">
           <h2 className="mb-3 flex items-center gap-2 text-base font-semibold text-slate-900">
             <QrCode size={17} className="text-brand-600" /> Generate Campaign QR
           </h2>
           <div className="space-y-3">
             <div>
-              <label className="text-xs font-semibold text-slate-600">Select Medicine Campaign *</label>
+              <label className="text-xs font-semibold text-slate-600">Select Campaign *</label>
               <select
                 value={campaignId}
-                onChange={(e) => {
-                  const cid = e.target.value;
-                  setCampaignId(cid);
-                  const found = (campaignsQ.data ?? []).find((c) => c.id === cid);
-                  if (found?.product_id) setProductId(found.product_id);
-                }}
+                onChange={(e) => setCampaignId(e.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
               >
                 <option value="">Choose campaign...</option>
                 {(campaignsQ.data ?? []).map((c) => (
                   <option key={c.id} value={c.id}>{c.title}</option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Medicine / Product (Optional Override)</label>
-              <select value={productId} onChange={(e) => setProductId(e.target.value)} className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm">
-                <option value="">Use campaign medicine...</option>
-                {(productsQ.data?.items ?? []).map((p) => (
-                  <option key={p.id} value={p.id}>{p.name}</option>
                 ))}
               </select>
             </div>
@@ -168,12 +212,11 @@ export function CampaignQrPanel() {
           {activeQr ? (
             <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center">
               <p className="text-sm font-semibold text-slate-900">{activeQr.campaign_title}</p>
-              {activeQr.product_name ? <p className="text-xs text-slate-600">{activeQr.product_name}</p> : null}
               <div className="my-3 inline-block rounded-xl bg-white p-3 shadow-sm">
                 <QRCodeSVG value={scanUrl} size={170} />
               </div>
               <p className="break-all font-mono text-[11px] text-slate-500">{scanUrl}</p>
-              <div className="mt-3 flex justify-center gap-2">
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
                 <Button
                   size="sm"
                   variant="secondary"
@@ -184,19 +227,14 @@ export function CampaignQrPanel() {
                 >
                   <Copy size={14} /> Copy Link
                 </Button>
-                <a href={scanUrl} target="_blank" rel="noreferrer">
-                  <Button size="sm" variant="secondary">
-                    <ExternalLink size={14} /> Open Patient Form
+                <Button size="sm" variant="secondary" onClick={() => openCustomizer(activeQr)}>
+                  <Palette size={14} /> Customize Form
+                </Button>
+                <a href={`${scanUrl}?test=true`} target="_blank" rel="noreferrer">
+                  <Button size="sm">
+                    <ExternalLink size={14} /> Test Patient Form
                   </Button>
                 </a>
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    window.location.href = `/scan/${activeQr.qr_token}?test=true`;
-                  }}
-                >
-                  <ExternalLink size={14} /> Test Patient Form
-                </Button>
               </div>
             </div>
           ) : null}
@@ -208,7 +246,7 @@ export function CampaignQrPanel() {
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b text-xs uppercase text-slate-500">
-                  <th className="py-2 pr-3">Campaign / Medicine</th>
+                  <th className="py-2 pr-3">Campaign</th>
                   <th className="py-2 pr-3">QR Token</th>
                   <th className="py-2 pr-3">Patients</th>
                   <th className="py-2">Actions</th>
@@ -217,15 +255,20 @@ export function CampaignQrPanel() {
               <tbody>
                 {(qrsQ.data ?? []).map((qr) => (
                   <tr key={qr.id} className="border-b last:border-0">
-                    <td className="py-2 pr-3">
-                      <div className="font-medium">{qr.campaign_title}</div>
-                      {qr.product_name ? <div className="text-xs text-slate-500">{qr.product_name}</div> : null}
-                    </td>
+                    <td className="py-2 pr-3 font-medium">{qr.campaign_title}</td>
                     <td className="py-2 pr-3 font-mono text-xs">{qr.qr_token}</td>
                     <td className="py-2 pr-3 font-semibold">{qr.leads_count}</td>
                     <td className="py-2">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <Button size="sm" variant="secondary" onClick={() => setActiveQr(qr)}>View QR</Button>
+                        <Button size="sm" variant="secondary" onClick={() => openCustomizer(qr)}>
+                          <Palette size={13} /> Customize Form
+                        </Button>
+                        <a href={`${origin}/scan/${qr.qr_token}?test=true`} target="_blank" rel="noreferrer">
+                          <Button size="sm" variant="secondary">
+                            <ExternalLink size={13} /> Test Form
+                          </Button>
+                        </a>
                         <Button
                           size="sm"
                           variant="danger"
@@ -248,6 +291,81 @@ export function CampaignQrPanel() {
         </Card>
       </div>
 
+      {customizingQr ? (
+        <Card className="border-brand-200 p-5">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b pb-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
+                <Palette size={17} className="text-brand-600" /> Customize Patient Form — {customizingQr.campaign_title}
+              </h2>
+              <p className="text-xs text-slate-500">Configure header, program badge, tagline, theme color, footer &amp; confirmation message shown when patients scan this QR.</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <a href={`${origin}/scan/${customizingQr.qr_token}?test=true`} target="_blank" rel="noreferrer">
+                <Button size="sm" variant="secondary">
+                  <ExternalLink size={14} /> Test Patient Form
+                </Button>
+              </a>
+              <Button size="sm" variant="secondary" onClick={() => setCustomizingQr(null)}>Close</Button>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="text-xs font-semibold text-slate-600">
+              Header Title
+              <input value={formDraft.header_title} onChange={(e) => setFormDraft({ ...formDraft, header_title: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Program Badge
+              <input value={formDraft.program_badge} onChange={(e) => setFormDraft({ ...formDraft, program_badge: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Tagline
+              <input value={formDraft.tagline} onChange={(e) => setFormDraft({ ...formDraft, tagline: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Form Heading
+              <input value={formDraft.form_heading} onChange={(e) => setFormDraft({ ...formDraft, form_heading: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Form Subheading
+              <input value={formDraft.form_subheading} onChange={(e) => setFormDraft({ ...formDraft, form_subheading: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Theme Color
+              <div className="mt-1 flex items-center gap-2">
+                <input type="color" value={formDraft.theme_color} onChange={(e) => setFormDraft({ ...formDraft, theme_color: e.target.value })} className="h-9 w-12 rounded border p-0.5" />
+                <input value={formDraft.theme_color} onChange={(e) => setFormDraft({ ...formDraft, theme_color: e.target.value })} className="w-full rounded-lg border px-3 py-1.5 font-mono text-sm font-normal" />
+              </div>
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Footer Brand
+              <input value={formDraft.footer_brand} onChange={(e) => setFormDraft({ ...formDraft, footer_brand: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              Footer Tagline
+              <input value={formDraft.footer_tagline} onChange={(e) => setFormDraft({ ...formDraft, footer_tagline: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              T&amp;C Badge
+              <input value={formDraft.tnc_text} onChange={(e) => setFormDraft({ ...formDraft, tnc_text: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600 sm:col-span-2 lg:col-span-3">
+              Privacy Note
+              <input value={formDraft.privacy_note} onChange={(e) => setFormDraft({ ...formDraft, privacy_note: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+            <label className="text-xs font-semibold text-slate-600 sm:col-span-2 lg:col-span-3">
+              Submission Success Message
+              <input value={formDraft.success_message} onChange={(e) => setFormDraft({ ...formDraft, success_message: e.target.value })} className="mt-1 w-full rounded-lg border px-3 py-1.5 text-sm font-normal" />
+            </label>
+          </div>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button disabled={saveFormDesign.isPending} onClick={() => saveFormDesign.mutate()}>
+              {saveFormDesign.isPending ? "Saving..." : "Save Patient Form Design"}
+            </Button>
+          </div>
+        </Card>
+      ) : null}
+
       <Card className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
@@ -259,7 +377,7 @@ export function CampaignQrPanel() {
               <input
                 value={leadSearch}
                 onChange={(e) => setLeadSearch(e.target.value)}
-                placeholder="Search patient or phone..."
+                placeholder="Search patient, phone, doctor..."
                 className="w-64 rounded-lg border border-slate-200 py-1.5 pl-8 pr-3 text-sm"
               />
             </div>
@@ -274,7 +392,7 @@ export function CampaignQrPanel() {
               <tr className="border-b text-xs uppercase text-slate-500">
                 <th className="py-2 pr-3">Patient Name</th>
                 <th className="py-2 pr-3">Phone</th>
-                <th className="py-2 pr-3">Medicine</th>
+                <th className="py-2 pr-3">Doctor&apos;s Name</th>
                 <th className="py-2 pr-3">Campaign</th>
                 <th className="py-2 pr-3">Submitted At</th>
                 <th className="py-2">Action</th>
@@ -285,7 +403,7 @@ export function CampaignQrPanel() {
                 <tr key={lead.id} className="border-b last:border-0">
                   <td className="py-2 pr-3 font-medium">{lead.patient_name}</td>
                   <td className="py-2 pr-3 font-mono">{lead.phone}</td>
-                  <td className="py-2 pr-3">{lead.product_name || "-"}</td>
+                  <td className="py-2 pr-3">{lead.doctor_name || "-"}</td>
                   <td className="py-2 pr-3">{lead.campaign_title || "-"}</td>
                   <td className="py-2 pr-3 text-xs text-slate-500">{new Date(lead.submitted_at).toLocaleString("en-IN")}</td>
                   <td className="py-2">

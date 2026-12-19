@@ -33,6 +33,7 @@ from app.schemas.campaign import (
     CampaignUpdate,
     CampaignUploadResponse,
     DoctorQrCreate,
+    DoctorQrFormConfigUpdate,
     DoctorQrRead,
     PatientLeadRead,
     PatientLeadSubmit,
@@ -388,10 +389,52 @@ async def list_doctor_qrs(
             scan_count=qr.scan_count,
             leads_count=lead_counts.get(qr.id, 0),
             is_active=qr.is_active,
+            form_config=qr.form_config or {},
             created_at=qr.created_at,
         )
         for qr, c_title, p_name, d_name, u_name in rows
     ]
+
+
+@router.patch("/doctor-qrs/{qr_id}/form-config", response_model=DoctorQrRead)
+@router.patch("/qrs/{qr_id}/form-config", response_model=DoctorQrRead)
+async def update_campaign_qr_form_config(
+    qr_id: uuid.UUID,
+    data: DoctorQrFormConfigUpdate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorQrRead:
+    qr = await db.scalar(select(CampaignDoctorQr).where(CampaignDoctorQr.id == qr_id))
+    if not qr:
+        raise HTTPException(404, "QR code not found")
+    if qr.company_id != user.company_id and not _is_super_admin(user):
+        raise HTTPException(403, "Forbidden")
+    qr.form_config = data.form_config or {}
+    await db.commit()
+    await db.refresh(qr)
+    campaign = await db.scalar(select(Campaign).where(Campaign.id == qr.campaign_id))
+    product = await db.scalar(select(Product).where(Product.id == qr.product_id)) if qr.product_id else None
+    doc = await db.scalar(select(Doctor).where(Doctor.id == qr.doctor_id)) if qr.doctor_id else None
+    mr = await db.scalar(select(User).where(User.id == qr.mr_user_id)) if qr.mr_user_id else None
+    leads_count = int((await db.scalar(select(func.count(CampaignPatientLead.id)).where(CampaignPatientLead.qr_id == qr.id))) or 0)
+    return DoctorQrRead(
+        id=qr.id,
+        company_id=qr.company_id,
+        campaign_id=qr.campaign_id,
+        campaign_title=campaign.title if campaign else "",
+        product_id=qr.product_id,
+        product_name=product.name if product else None,
+        doctor_id=qr.doctor_id,
+        doctor_name=doc.name if doc else None,
+        mr_user_id=qr.mr_user_id,
+        mr_name=mr.name if mr else None,
+        qr_token=qr.qr_token,
+        scan_count=qr.scan_count,
+        leads_count=leads_count,
+        is_active=qr.is_active,
+        form_config=qr.form_config or {},
+        created_at=qr.created_at,
+    )
 
 
 @router.delete("/doctor-qrs/{qr_id}")
@@ -482,7 +525,7 @@ async def list_patient_leads(
             product_id=lead.product_id,
             product_name=p_name,
             doctor_id=lead.doctor_id,
-            doctor_name=d_name,
+            doctor_name=lead.doctor_name or d_name,
             mr_user_id=lead.mr_user_id,
             mr_name=u_name,
             patient_name=lead.patient_name,
@@ -576,6 +619,7 @@ async def create_or_get_campaign_qr(
             mr_user_id=user.id,
             qr_token=f"QR-{uuid.uuid4().hex[:8].upper()}",
             is_active=True,
+            form_config=payload.form_config or {},
         )
         db.add(qr)
         await db.commit()
@@ -599,6 +643,7 @@ async def create_or_get_campaign_qr(
         scan_count=qr.scan_count,
         leads_count=leads_count,
         is_active=qr.is_active,
+        form_config=qr.form_config or {},
         created_at=qr.created_at,
     )
 
@@ -768,6 +813,7 @@ async def get_public_qr_info(
         product_name=product_name,
         doctor_name=doctor_name,
         is_active=qr.is_active,
+        form_config=qr.form_config or {},
     )
 
 
@@ -804,4 +850,11 @@ async def submit_public_patient_lead(
         .values(scan_count=CampaignDoctorQr.scan_count + 1)
     )
     await db.commit()
-    return {"ok": True, "message": "Thank you for registering with the Doremax Patient Benefit Program. Your details have been successfully submitted."}
+    cfg = qr.form_config or {}
+    custom_msg = (cfg.get("success_message") or "").strip()
+    if not custom_msg:
+        prod_name = await db.scalar(select(Product.name).where(Product.id == qr.product_id)) if qr.product_id else None
+        camp_title = await db.scalar(select(Campaign.title).where(Campaign.id == qr.campaign_id))
+        prog_name = prod_name or camp_title or "Doremax"
+        custom_msg = f"Thank you for registering with the {prog_name} Patient Benefit Program. Your details have been successfully submitted."
+    return {"ok": True, "message": custom_msg}

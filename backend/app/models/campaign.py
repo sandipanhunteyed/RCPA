@@ -133,6 +133,7 @@ class CampaignDoctorQr(UUIDMixin, TimestampMixin, Base):
     qr_token: Mapped[str] = mapped_column(String(40), unique=True, index=True)
     scan_count: Mapped[int] = mapped_column(Integer, default=0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    form_config: Mapped[dict[str, Any] | None] = mapped_column(JSON().with_variant(JSONB(), "postgresql"), default=dict)
 
     __table_args__ = (
         Index("ix_campaign_doctor_qr_lookup", "company_id", "campaign_id", "doctor_id", "mr_user_id"),
@@ -147,6 +148,7 @@ class CampaignPatientLead(UUIDMixin, Base):
     qr_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("campaign_doctor_qrs.id", ondelete="SET NULL"), index=True)
     product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id", ondelete="SET NULL"), index=True)
     doctor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("doctors.id", ondelete="SET NULL"), index=True)
+    doctor_name: Mapped[str | None] = mapped_column(String(180))
     mr_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), index=True)
     patient_name: Mapped[str] = mapped_column(String(180))
     phone: Mapped[str] = mapped_column(String(32), index=True)

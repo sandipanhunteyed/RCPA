@@ -137,6 +137,11 @@ class CampaignEventResponse(BaseModel):
 class DoctorQrCreate(BaseModel):
     doctor_id: uuid.UUID | None = None
     product_id: uuid.UUID | None = None
+    form_config: dict[str, Any] | None = None
+
+
+class DoctorQrFormConfigUpdate(BaseModel):
+    form_config: dict[str, Any] = Field(default_factory=dict)
 
 
 class DoctorQrRead(BaseModel):
@@ -154,6 +159,7 @@ class DoctorQrRead(BaseModel):
     scan_count: int
     leads_count: int = 0
     is_active: bool
+    form_config: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -166,6 +172,7 @@ class PublicQrInfo(BaseModel):
     product_name: str | None = None
     doctor_name: str | None = None
     is_active: bool
+    form_config: dict[str, Any] = Field(default_factory=dict)
 
 
 class PatientLeadSubmit(BaseModel):

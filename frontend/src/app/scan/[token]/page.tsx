@@ -2,7 +2,21 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { CheckCircle2, Phone, User } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+
+type FormConfig = {
+  header_title?: string;
+  program_badge?: string;
+  tagline?: string;
+  form_heading?: string;
+  form_subheading?: string;
+  theme_color?: string;
+  privacy_note?: string;
+  tnc_text?: string;
+  footer_brand?: string;
+  footer_tagline?: string;
+  success_message?: string;
+};
 
 type PublicQrInfo = {
   qr_token: string;
@@ -13,6 +27,7 @@ type PublicQrInfo = {
   product_name?: string | null;
   doctor_name?: string | null;
   is_active: boolean;
+  form_config?: FormConfig;
 };
 
 export default function PublicCampaignScanPage() {
@@ -23,9 +38,9 @@ export default function PublicCampaignScanPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [doctorName, setDoctorName] = useState("");
   const [patientName, setPatientName] = useState("");
   const [phone, setPhone] = useState("");
-  const [doctorName, setDoctorName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null);
 
@@ -42,6 +57,7 @@ export default function PublicCampaignScanPage() {
       })
       .then((data: PublicQrInfo) => {
         setInfo(data);
+        if (data.doctor_name) setDoctorName(data.doctor_name);
         setError(null);
       })
       .catch((err) => {
@@ -69,10 +85,13 @@ export default function PublicCampaignScanPage() {
       if (!res.ok) {
         throw new Error(data.detail || "Submission failed");
       }
-      setSubmittedMsg(data.message || "Thank you for registering with the Doremax Patient Benefit Program. Your details have been successfully submitted.");
+      setSubmittedMsg(
+        data.message ||
+          `Thank you for registering with the ${info?.product_name || info?.campaign_title || "Doremax"} Patient Benefit Program. Your details have been successfully submitted.`
+      );
       setPatientName("");
       setPhone("");
-      setDoctorName("");
+      if (!info?.doctor_name) setDoctorName("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
     } finally {
@@ -80,11 +99,23 @@ export default function PublicCampaignScanPage() {
     }
   }
 
+  const cfg = info?.form_config || {};
+  const themeColor = cfg.theme_color || "#115730";
+  const headerTitle = (cfg.header_title || info?.product_name || info?.campaign_title || "DOREMAX").toUpperCase();
+  const programBadge = cfg.program_badge || "Patient Benefit Program";
+  const tagline = cfg.tagline || info?.campaign_body || "A Gesture of Care for Patients";
+  const formHeading = cfg.form_heading || "Patient Registration";
+  const formSubheading = cfg.form_subheading || "Please enter the following details.";
+  const privacyNote = cfg.privacy_note || "Your informations are private and will be used only for Patient Benefit Program.";
+  const tncText = cfg.tnc_text || "T&C apply.";
+  const footerBrand = (cfg.footer_brand || `${info?.company_name || "ASSENTUS"} BIOGENICS`).toUpperCase();
+  const footerTagline = cfg.footer_tagline || "Care • Commitment • Compassion";
+
   return (
-    <div className="min-h-screen bg-slate-50 px-4 py-8 flex items-center justify-center">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div className="min-h-screen bg-[#f4f7f4] px-4 py-8 flex items-center justify-center">
+      <div className="w-full max-w-[420px] rounded-2xl border border-slate-200 bg-[#fbfdfb] px-6 py-7 shadow-md">
         {loading ? (
-          <p className="py-10 text-center text-sm text-slate-500">Loading campaign details...</p>
+          <p className="py-12 text-center text-sm text-slate-500">Loading registration form...</p>
         ) : error && !info ? (
           <div className="py-8 text-center">
             <p className="text-base font-semibold text-red-600">{error}</p>
@@ -92,115 +123,113 @@ export default function PublicCampaignScanPage() {
           </div>
         ) : info ? (
           <>
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-              {info.company_logo_url ? (
-                <img src={info.company_logo_url} alt={info.company_name} className="h-10 w-10 rounded-lg object-contain border border-slate-100" />
-              ) : null}
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{info.company_name}</p>
-                <h1 className="text-lg font-semibold text-slate-900">{info.campaign_title}</h1>
+            {/* Top Brand Header */}
+            <div className="text-center">
+              <h1 className="text-4xl font-black tracking-tight" style={{ color: themeColor }}>
+                {headerTitle}
+              </h1>
+              <div
+                className="mx-auto mt-2 inline-block rounded-full px-6 py-1.5 text-base font-bold text-white shadow-sm"
+                style={{ backgroundColor: themeColor }}
+              >
+                {programBadge}
               </div>
+              <p className="mt-2.5 text-base italic font-medium text-slate-700">{tagline}</p>
             </div>
 
-            <div className="mt-4 space-y-1.5 rounded-xl bg-slate-50 p-3.5 text-sm">
-              {info.product_name ? (
-                <p className="text-xs text-slate-600">
-                  Medicine / Product: <strong className="font-semibold text-slate-800">{info.product_name}</strong>
-                </p>
-              ) : null}
-              {info.campaign_body ? <p className="text-xs text-slate-500">{info.campaign_body}</p> : null}
-            </div>
+            <hr className="my-4 border-t" style={{ borderColor: "#9cc4a7" }} />
 
             {submittedMsg ? (
-              <div className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-center">
-                <CheckCircle2 size={32} className="mx-auto text-emerald-600" />
-                <p className="mt-2 text-sm font-semibold text-emerald-900">{submittedMsg}</p>
+              <div className="my-6 rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-6 text-center">
+                <CheckCircle2 size={36} className="mx-auto" style={{ color: themeColor }} />
+                <p className="mt-3 text-sm font-semibold leading-relaxed text-emerald-950">{submittedMsg}</p>
                 <button
                   type="button"
                   onClick={() => setSubmittedMsg(null)}
-                  className="mt-4 text-xs font-medium text-emerald-700 underline"
+                  className="mt-4 text-xs font-semibold underline"
+                  style={{ color: themeColor }}
                 >
-                  Submit another entry
+                  Register another patient
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-                <div className="mt-6 space-y-3">
-                  <div className="flex items-center gap-3 border-b border-slate-100 pb-3">
-                    {info.company_logo_url ? (
-                      <img src={info.company_logo_url} alt={info.company_name} className="h-10 w-10 rounded-lg object-contain border border-slate-100" />
-                    ) : null}
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{info.company_name}</p>
-                      <h1 className="text-lg font-semibold text-slate-900">{info.campaign_title}</h1>
-                      <p className="text-sm text-slate-500">{info.campaign_body || ""}</p>
-                    </div>
-                  </div>
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                <div className="text-center mb-3">
+                  <h2 className="text-2xl font-extrabold" style={{ color: themeColor }}>
+                    {formHeading}
+                  </h2>
+                  <p className="mt-0.5 text-sm text-slate-700">{formSubheading}</p>
+                </div>
 
-                  {/* Tagline/description below header */}
-                  {info.campaign_body ? (
-                    <p className="text-sm text-slate-500 mb-4">{info.campaign_body}</p>
-                  ) : null}
+                <div>
+                  <label className="mb-1 block text-sm font-bold text-slate-900">Doctor&apos;s Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={doctorName}
+                    onChange={(e) => setDoctorName(e.target.value)}
+                    placeholder="Enter doctor's name"
+                    className="w-full rounded-lg border border-slate-400 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2"
+                    style={{ outlineColor: themeColor }}
+                  />
+                </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Patient Name *</label>
-                    <div className="relative">
-                      <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
-                      <input
-                        type="text"
-                        required
-                        value={patientName}
-                        onChange={(e) => setPatientName(e.target.value)}
-                        placeholder="Enter your full name"
-                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                <div>
+                  <label className="mb-1 block text-sm font-bold text-slate-900">Patient&apos;s Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={patientName}
+                    onChange={(e) => setPatientName(e.target.value)}
+                    placeholder="Enter patient's name"
+                    className="w-full rounded-lg border border-slate-400 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2"
+                  />
+                </div>
 
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Phone Number *</label>
-                    <div className="relative">
-                      <Phone size={15} className="absolute left-3 top-2.5 text-slate-400" />
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="10-digit mobile number"
-                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                <div>
+                  <label className="mb-1 block text-sm font-bold text-slate-900">Mobile Number</label>
+                  <input
+                    type="tel"
+                    required
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="Enter 10-digit mobile number"
+                    className="w-full rounded-lg border border-slate-400 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2"
+                  />
+                </div>
 
-                  {info.doctor_name ? (
-                    <p className="text-xs text-slate-600 mb-3">
-                      Doctor's Name: <strong className="font-semibold text-slate-800">{info.doctor_name}</strong>
-                    </p>
-                  ) : null}
-                  <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-700">Doctor's Name</label>
-                    <div className="relative">
-                      <User size={15} className="absolute left-3 top-2.5 text-slate-400" />
-                      <input
-                        type="text"
-                        value={doctorName}
-                        onChange={(e) => setDoctorName(e.target.value)}
-                        placeholder="Enter doctor's name (optional)"
-                        className="w-full rounded-lg border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-brand-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                  {error ? <p className="text-xs font-medium text-red-600">{error}</p> : null}
-                  <button
-                    type="submit"
-                    disabled={submitting || !info.is_active}
-                    className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                {error ? <p className="text-xs font-medium text-red-600">{error}</p> : null}
+
+                <button
+                  type="submit"
+                  disabled={submitting || !info.is_active}
+                  className="mt-2 w-full rounded-xl py-3 text-base font-extrabold tracking-wide text-white shadow-sm transition hover:opacity-95 disabled:opacity-50"
+                  style={{ backgroundColor: themeColor }}
+                >
+                  {submitting ? "SUBMITTING..." : "SUBMIT"}
+                </button>
+
+                <div className="pt-1 text-center">
+                  <p className="text-xs italic leading-snug text-slate-700">{privacyNote}</p>
+                  <span
+                    className="mt-2 inline-block rounded-full px-4 py-1 text-xs font-bold italic"
+                    style={{ backgroundColor: "#e1eedc", color: themeColor }}
                   >
-                    {submitting ? "Submitting..." : "Submit"}
-                  </button>
+                    {tncText}
+                  </span>
                 </div>
               </form>
             )}
+
+            <hr className="my-4 border-t" style={{ borderColor: "#9cc4a7" }} />
+
+            {/* Footer Branding */}
+            <div className="text-center">
+              <p className="text-lg font-black tracking-wide" style={{ color: themeColor }}>
+                {footerBrand}
+              </p>
+              <p className="mt-0.5 text-xs italic text-slate-700">{footerTagline}</p>
+            </div>
           </>
         ) : null}
       </div>

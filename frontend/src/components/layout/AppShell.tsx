@@ -331,33 +331,36 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         <div className={`flex shrink-0 items-center ${desktopCollapsed ? "flex-col gap-2" : "justify-between gap-2"}`}>
           <Link
             href="/admin/dashboard"
-            className={`flex min-w-0 flex-1 rounded-lg text-white ${
-              desktopCollapsed
-                ? "items-center justify-center p-1.5"
-                : company.data?.logo_url
-                  ? "flex-col items-start gap-1.5 px-2.5 py-2"
-                  : "items-center gap-2.5 px-2.5 py-2"
+            title={`${company.data?.name || "RCPA CRM"}${company.data?.brand_tagline ? ` — ${company.data.brand_tagline}` : ""}`}
+            className={`flex min-w-0 flex-1 items-center rounded-xl transition ${
+              company.data?.logo_url
+                ? desktopCollapsed
+                  ? "justify-center border border-slate-200 bg-white p-1.5 shadow-sm"
+                  : "justify-center border border-slate-200 bg-white px-3 py-2 shadow-sm hover:border-slate-300"
+                : desktopCollapsed
+                  ? "justify-center p-1.5 text-white"
+                  : "gap-2.5 px-2.5 py-2 text-white"
             }`}
-            style={{ backgroundColor: company.data?.primary_color || "#2563EB" }}
+            style={company.data?.logo_url ? undefined : { backgroundColor: company.data?.primary_color || "#2563EB" }}
           >
             {company.data?.logo_url ? (
-              <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-white shadow-sm ${desktopCollapsed ? "h-9 w-9 p-0.5" : "h-10 w-full px-2 py-1"}`}>
-                <img
-                  src={company.data.logo_url}
-                  alt={company.data.name}
-                  className="h-full w-auto max-w-full object-contain"
-                />
-              </div>
+              <img
+                src={company.data.logo_url}
+                alt={company.data.name}
+                className={desktopCollapsed ? "h-8 w-8 object-contain" : "h-10 w-full object-contain"}
+              />
             ) : (
-              <div className="grid size-9 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">
-                {(company.data?.name || "R").slice(0, 1).toUpperCase()}
-              </div>
-            )}
-            {!desktopCollapsed && (
-              <div className="w-full min-w-0">
-                <p className="truncate text-sm font-bold tracking-wide">{company.data?.name || "RCPA CRM"}</p>
-                <p className="truncate text-[11px] text-white/80">{company.data?.brand_tagline || "Field survey suite"}</p>
-              </div>
+              <>
+                <div className="grid size-9 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">
+                  {(company.data?.name || "R").slice(0, 1).toUpperCase()}
+                </div>
+                {!desktopCollapsed && (
+                  <div className="w-full min-w-0">
+                    <p className="truncate text-sm font-bold tracking-wide">{company.data?.name || "RCPA CRM"}</p>
+                    <p className="truncate text-[11px] text-white/80">{company.data?.brand_tagline || "Field survey suite"}</p>
+                  </div>
+                )}
+              </>
             )}
           </Link>
           <button

@@ -327,7 +327,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen bg-transparent text-slate-950 lg:flex">
-      <aside className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-3 transition-all duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden dark:border-slate-300 dark:bg-slate-50 ${desktopCollapsed ? "w-16" : "w-60"}`}>
+      <aside className={`hidden shrink-0 flex-col border-r border-slate-200 bg-white px-3 py-3 transition-all duration-200 lg:sticky lg:top-0 lg:flex lg:h-screen print:hidden dark:border-slate-300 dark:bg-slate-50 ${desktopCollapsed ? "w-16" : "w-64"}`}>
         <div className={`flex shrink-0 items-center ${desktopCollapsed ? "flex-col gap-2" : "justify-between gap-2"}`}>
           <Link
             href="/admin/dashboard"
@@ -336,19 +336,31 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               company.data?.logo_url
                 ? desktopCollapsed
                   ? "justify-center border border-slate-200 bg-white p-1.5 shadow-sm"
-                  : "justify-center border border-slate-200 bg-white px-3 py-2 shadow-sm hover:border-slate-300"
+                  : "gap-2.5 border border-slate-200 bg-white px-2.5 py-2 shadow-sm hover:border-slate-300"
                 : desktopCollapsed
                   ? "justify-center p-1.5 text-white"
                   : "gap-2.5 px-2.5 py-2 text-white"
             }`}
-            style={company.data?.logo_url ? undefined : { backgroundColor: company.data?.primary_color || "#2563EB" }}
+            style={
+              company.data?.logo_url
+                ? { borderLeftColor: company.data?.primary_color || "#2563EB", borderLeftWidth: desktopCollapsed ? undefined : "3px" }
+                : { backgroundColor: company.data?.primary_color || "#2563EB" }
+            }
           >
             {company.data?.logo_url ? (
-              <img
-                src={company.data.logo_url}
-                alt={company.data.name}
-                className={desktopCollapsed ? "h-8 w-8 object-contain" : "h-10 w-full object-contain"}
-              />
+              <>
+                <img
+                  src={company.data.logo_url}
+                  alt={company.data.name}
+                  className={desktopCollapsed ? "h-8 w-8 shrink-0 object-contain" : "h-9 w-16 shrink-0 object-contain"}
+                />
+                {!desktopCollapsed && (
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-bold tracking-tight text-slate-900">{company.data?.name || "RCPA CRM"}</p>
+                    <p className="truncate text-[11px] text-slate-500">{company.data?.brand_tagline || "Field survey suite"}</p>
+                  </div>
+                )}
+              </>
             ) : (
               <>
                 <div className="grid size-9 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">

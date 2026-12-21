@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ChevronDown, ChevronRight, RefreshCw } from "lucide-react";
+import { Activity, ChevronDown, ChevronRight, GitFork, ListTree, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -54,6 +54,105 @@ function nodeTerritory(node: HierarchyNode) {
 
 function employeeTerritory(employee?: EmployeeRecord | null) {
   return [employee?.territory_name, employee?.zone_name, employee?.region_name].filter(Boolean).join(" • ") || "Unassigned";
+}
+
+const LEVEL_STYLES = [
+  { border: "border-t-4 border-t-indigo-500", badge: "bg-indigo-50 text-indigo-700" },
+  { border: "border-t-4 border-t-sky-500", badge: "bg-sky-50 text-sky-700" },
+  { border: "border-t-4 border-t-emerald-500", badge: "bg-emerald-50 text-emerald-700" },
+  { border: "border-t-4 border-t-violet-500", badge: "bg-violet-50 text-violet-700" },
+];
+
+function HierarchyFlowNode({
+  node,
+  expanded,
+  selectedId,
+  onToggle,
+  onSelect,
+  level = 0,
+}: {
+  node: HierarchyNode;
+  expanded: Set<string>;
+  selectedId?: string;
+  onToggle: (userId: string) => void;
+  onSelect: (userId: string) => void;
+  level?: number;
+}) {
+  const isExpanded = expanded.has(node.user_id);
+  const isSelected = selectedId === node.user_id;
+  const hasChildren = node.children.length > 0;
+  const style = LEVEL_STYLES[Math.min(level, LEVEL_STYLES.length - 1)];
+
+  return (
+    <div className="flex flex-col items-center">
+      <div
+        className={`relative w-52 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:shadow-md ${style.border} ${
+          isSelected ? "ring-2 ring-indigo-500 border-indigo-300 bg-indigo-50/30" : "border-slate-200"
+        }`}
+      >
+        <button type="button" onClick={() => onSelect(node.user_id)} className="w-full text-left">
+          <div className="flex items-start justify-between gap-2">
+            <p className="truncate text-sm font-bold text-slate-900">{node.full_name}</p>
+            <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${node.account_active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+              {node.account_active ? "Active" : "Inactive"}
+            </span>
+          </div>
+          <p className="mt-1 truncate text-xs font-medium text-slate-600">
+            {node.designation_name || node.role_name || "Employee"}
+          </p>
+          <p className="mt-0.5 truncate text-[11px] text-slate-400">{nodeTerritory(node)}</p>
+          <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px]">
+            <span className={`rounded-md px-1.5 py-0.5 font-semibold ${style.badge}`}>
+              {node.direct_report_count} direct · {node.total_descendant_count} team
+            </span>
+            {node.employee_code ? <span className="font-mono text-slate-400">{node.employee_code}</span> : null}
+          </div>
+        </button>
+        {hasChildren && (
+          <button
+            type="button"
+            onClick={() => onToggle(node.user_id)}
+            title={isExpanded ? "Collapse team" : "Expand team"}
+            className="absolute -bottom-3 left-1/2 z-10 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600"
+          >
+            {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+        )}
+      </div>
+
+      {isExpanded && hasChildren && (
+        <div className="flex flex-col items-center">
+          <div className="h-6 w-0.5 bg-slate-300" />
+          <div className="relative flex items-start justify-center gap-5">
+            {node.children.map((child, idx) => (
+              <div key={child.user_id} className="relative flex flex-col items-center pt-5">
+                <div className="absolute top-0 left-1/2 h-5 w-0.5 -translate-x-1/2 bg-slate-300" />
+                {node.children.length > 1 && (
+                  <div
+                    className={`absolute top-0 h-0.5 bg-slate-300 ${
+                      idx === 0
+                        ? "left-1/2 right-0"
+                        : idx === node.children.length - 1
+                          ? "left-0 right-1/2"
+                          : "left-0 right-0"
+                    }`}
+                  />
+                )}
+                <HierarchyFlowNode
+                  node={child}
+                  expanded={expanded}
+                  selectedId={selectedId}
+                  onToggle={onToggle}
+                  onSelect={onSelect}
+                  level={level + 1}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 function HierarchyTreeNode({
@@ -149,6 +248,7 @@ export function HierarchyWorkspace({
   const [filters, setFilters] = useState<Record<string, string | boolean | undefined>>({});
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selectedUserId, setSelectedUserId] = useState(initialUserId);
+  const [viewMode, setViewMode] = useState<"flowchart" | "list">("flowchart");
   const hierarchy = useQuery({
     queryKey: ["workforce-hierarchy", filters],
     queryFn: () => workforceApi.getHierarchy(filters),
@@ -253,6 +353,22 @@ export function HierarchyWorkspace({
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("flowchart")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "flowchart" ? "bg-white text-indigo-600 shadow-sm" : "text-slate-600"}`}
+                >
+                  <GitFork size={13} /> Flow Chart
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("list")}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "list" ? "bg-white text-indigo-600 shadow-sm" : "text-slate-600"}`}
+                >
+                  <ListTree size={13} /> List
+                </button>
+              </div>
               <Button variant="secondary" onClick={() => setExpanded(new Set(flattenIds(hierarchy.data?.items ?? [])))}>
                 Expand All
               </Button>
@@ -319,25 +435,49 @@ export function HierarchyWorkspace({
           {!hierarchy.isLoading && !hierarchy.isError && !hierarchy.data?.items.length ? (
             <div className="rounded-2xl border border-slate-100 bg-slate-50 p-6 text-sm text-slate-500">No hierarchy nodes matched these filters.</div>
           ) : null}
-          <div className="space-y-2">
-            {(hierarchy.data?.items ?? []).map((node) => (
-              <HierarchyTreeNode
-                key={node.user_id}
-                node={node}
-                expanded={expanded}
-                selectedId={selectedUserId}
-                onToggle={(userId) =>
-                  setExpanded((current) => {
-                    const next = new Set(current);
-                    if (next.has(userId)) next.delete(userId);
-                    else next.add(userId);
-                    return next;
-                  })
-                }
-                onSelect={setSelectedUserId}
-              />
-            ))}
-          </div>
+          {viewMode === "flowchart" ? (
+            <div className="overflow-x-auto rounded-2xl border border-slate-100 bg-slate-50/70 p-5">
+              <div className="inline-flex min-w-full flex-wrap items-start justify-center gap-8">
+                {(hierarchy.data?.items ?? []).map((node) => (
+                  <HierarchyFlowNode
+                    key={node.user_id}
+                    node={node}
+                    expanded={expanded}
+                    selectedId={selectedUserId}
+                    onToggle={(userId) =>
+                      setExpanded((current) => {
+                        const next = new Set(current);
+                        if (next.has(userId)) next.delete(userId);
+                        else next.add(userId);
+                        return next;
+                      })
+                    }
+                    onSelect={setSelectedUserId}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {(hierarchy.data?.items ?? []).map((node) => (
+                <HierarchyTreeNode
+                  key={node.user_id}
+                  node={node}
+                  expanded={expanded}
+                  selectedId={selectedUserId}
+                  onToggle={(userId) =>
+                    setExpanded((current) => {
+                      const next = new Set(current);
+                      if (next.has(userId)) next.delete(userId);
+                      else next.add(userId);
+                      return next;
+                    })
+                  }
+                  onSelect={setSelectedUserId}
+                />
+              ))}
+            </div>
+          )}
         </div>
       </Card>
 

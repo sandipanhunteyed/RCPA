@@ -3,13 +3,12 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { QRCodeSVG } from "qrcode.react";
-import { Copy, Download, ExternalLink, Palette, QrCode, Search, Trash2, UserCheck, Users } from "lucide-react";
+import { Copy, Download, ExternalLink, Palette, QrCode, Search, Trash2, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { api, getToken, pageUrl } from "@/lib/api";
 import { useAuthStore } from "@/stores/authStore";
-import type { Page } from "@/types/master";
 
 type CampaignOption = { id: string; title: string; product_id?: string | null; status: string };
 
@@ -52,16 +51,6 @@ type PatientLeadRow = {
   submitted_at: string;
 };
 
-type DoctorAssignmentRow = {
-  user_id: string;
-  user_name: string;
-  role_code?: string | null;
-  doctor_ids: string[];
-  doctor_names: string[];
-};
-
-type DoctorOption = { id: string; name: string };
-
 const DEFAULT_FORM_CONFIG: Required<FormConfig> = {
   header_title: "DOREMAX",
   program_badge: "Patient Benefit Program",
@@ -79,14 +68,12 @@ const DEFAULT_FORM_CONFIG: Required<FormConfig> = {
 export function CampaignQrPanel() {
   const qc = useQueryClient();
   const userRole = (useAuthStore((s) => s.user)?.role || "").toLowerCase();
-  const canAssignDoctors = userRole === "admin" || userRole === "super_admin" || userRole === "manager";
+  const isAdmin = userRole === "admin" || userRole === "super_admin";
   const [campaignId, setCampaignId] = useState("");
   const [activeQr, setActiveQr] = useState<CampaignQrRow | null>(null);
   const [customizingQr, setCustomizingQr] = useState<CampaignQrRow | null>(null);
   const [formDraft, setFormDraft] = useState<Required<FormConfig>>(DEFAULT_FORM_CONFIG);
   const [leadSearch, setLeadSearch] = useState("");
-  const [selectedUserId, setSelectedUserId] = useState("");
-  const [assignedDocIds, setAssignedDocIds] = useState<string[]>([]);
 
   const campaignsQ = useQuery({
     queryKey: ["campaigns", "qr-panel"],
@@ -99,30 +86,6 @@ export function CampaignQrPanel() {
   const leadsQ = useQuery({
     queryKey: ["campaign-patient-leads", leadSearch],
     queryFn: () => api<PatientLeadRow[]>(pageUrl("/campaigns/patient-leads", { search: leadSearch || undefined })),
-  });
-  const doctorsQ = useQuery({
-    queryKey: ["doctors", "qr-assign"],
-    queryFn: () => api<Page<DoctorOption>>(pageUrl("/doctors", { size: 300 })),
-    enabled: canAssignDoctors,
-  });
-  const assignmentsQ = useQuery({
-    queryKey: ["campaign-doctor-assignments"],
-    queryFn: () => api<DoctorAssignmentRow[]>("/campaigns/doctor-assignments"),
-    enabled: canAssignDoctors,
-  });
-
-  const saveDoctorAssignments = useMutation({
-    mutationFn: () =>
-      api<DoctorAssignmentRow>(`/campaigns/doctor-assignments/${selectedUserId}`, {
-        method: "PUT",
-        body: JSON.stringify({ doctor_ids: assignedDocIds }),
-      }),
-    onSuccess: (res) => {
-      qc.invalidateQueries({ queryKey: ["campaign-doctor-assignments"] });
-      qc.invalidateQueries({ queryKey: ["campaign-patient-leads"] });
-      toast({ title: `Assigned ${res.doctor_ids.length} doctor(s) to ${res.user_name}`, tone: "success" });
-    },
-    onError: (e) => toast({ title: "Assignment failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   const generateQr = useMutation({
@@ -406,90 +369,14 @@ export function CampaignQrPanel() {
         </Card>
       ) : null}
 
-      {canAssignDoctors ? (
-        <Card className="p-5">
-          <div className="mb-3">
-            <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
-              <UserCheck size={17} className="text-brand-600" /> Assign Doctors to MR / ABM / Manager (Patient Lead Access)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Each MR, ABM, or Manager will only see patient leads for their assigned doctors (managers also see their team&apos;s assigned doctors). Admins see all leads.
-            </p>
-          </div>
-          <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Select Employee (MR / ABM / Manager)</label>
-              <select
-                value={selectedUserId}
-                onChange={(e) => {
-                  const uid = e.target.value;
-                  setSelectedUserId(uid);
-                  const existing = (assignmentsQ.data ?? []).find((a) => a.user_id === uid);
-                  setAssignedDocIds(existing?.doctor_ids ?? []);
-                }}
-                className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
-              >
-                <option value="">Choose employee...</option>
-                {(assignmentsQ.data ?? []).map((a) => (
-                  <option key={a.user_id} value={a.user_id}>
-                    {a.user_name} ({a.doctor_ids.length} doctors)
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <span className="text-xs font-semibold text-slate-600">Select Doctors ({assignedDocIds.length} selected)</span>
-              <div className="mt-1.5 flex max-h-36 flex-wrap gap-2 overflow-y-auto rounded-lg border border-slate-200 p-2.5">
-                {(doctorsQ.data?.items ?? []).map((d) => {
-                  const checked = assignedDocIds.includes(d.id);
-                  return (
-                    <label
-                      key={d.id}
-                      className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
-                        checked ? "border-brand-600 bg-brand-50 text-brand-700" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        disabled={!selectedUserId}
-                        onChange={() =>
-                          setAssignedDocIds((prev) =>
-                            prev.includes(d.id) ? prev.filter((id) => id !== d.id) : [...prev, d.id]
-                          )
-                        }
-                        className="h-3.5 w-3.5 accent-brand-600"
-                      />
-                      {d.name}
-                    </label>
-                  );
-                })}
-                {(doctorsQ.data?.items ?? []).length === 0 ? (
-                  <span className="text-xs text-slate-400">No doctors found.</span>
-                ) : null}
-              </div>
-              <div className="mt-3 flex justify-end">
-                <Button
-                  size="sm"
-                  disabled={!selectedUserId || saveDoctorAssignments.isPending}
-                  onClick={() => saveDoctorAssignments.mutate()}
-                >
-                  {saveDoctorAssignments.isPending ? "Saving..." : "Save Doctor Assignment"}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </Card>
-      ) : null}
-
       <Card className="p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="flex items-center gap-2 text-base font-semibold text-slate-900">
               <Users size={17} className="text-brand-600" /> Patient Details ({leadsQ.data?.length ?? 0})
             </h2>
-            {!canAssignDoctors ? (
-              <p className="text-xs text-slate-500">Showing patient leads for your assigned doctors only.</p>
+            {!isAdmin ? (
+              <p className="text-xs text-slate-500">Showing patient leads for doctors in your assigned Zone, HQ &amp; team.</p>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2">

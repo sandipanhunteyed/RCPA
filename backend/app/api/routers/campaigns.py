@@ -25,8 +25,10 @@ from app.models.campaign import (
     CampaignStatus,
     UserDoctorAssignment,
 )
-from app.models.master import Doctor, Product
+from app.models.doctor_practice import DoctorPracticeLocation
+from app.models.master import Doctor, Product, Territory
 from app.models.user import Company, RoleCode, User
+from app.models.workforce import EmployeeTerritoryAssignment
 from app.schemas.campaign import (
     CampaignCreate,
     CampaignEventResponse,
@@ -513,17 +515,92 @@ async def _get_subordinate_user_ids(db: AsyncSession, root_user: User) -> set[uu
 
 async def _get_scoped_assigned_doctors(db: AsyncSession, user: User) -> tuple[set[uuid.UUID], set[str]]:
     scoped_user_ids = await _get_subordinate_user_ids(db, user)
-    doc_ids = set(
-        (
+
+    # 1) Gather Territory, Region, Zone from User + subordinates + EmployeeTerritoryAssignment
+    user_geo_rows = (
+        await db.execute(
+            select(User.territory_id, User.region_id, User.zone_id).where(
+                User.company_id == user.company_id,
+                User.id.in_(scoped_user_ids),
+            )
+        )
+    ).all()
+    territory_ids: set[uuid.UUID] = set()
+    region_ids: set[uuid.UUID] = set()
+    zone_ids: set[uuid.UUID] = set()
+    for tid, rid, zid in user_geo_rows:
+        if tid:
+            territory_ids.add(tid)
+        if rid:
+            region_ids.add(rid)
+        if zid:
+            zone_ids.add(zid)
+
+    extra_tids = (
+        await db.scalars(
+            select(EmployeeTerritoryAssignment.territory_id).where(
+                EmployeeTerritoryAssignment.company_id == user.company_id,
+                EmployeeTerritoryAssignment.user_id.in_(scoped_user_ids),
+                EmployeeTerritoryAssignment.is_active.is_(True),
+                EmployeeTerritoryAssignment.territory_id.is_not(None),
+            )
+        )
+    ).all()
+    territory_ids.update(t for t in extra_tids if t)
+
+    # 2) Expand Zone & Region -> Territory IDs
+    if region_ids or zone_ids:
+        t_conds = []
+        if region_ids:
+            t_conds.append(Territory.region_id.in_(region_ids))
+        if zone_ids:
+            t_conds.append(Territory.zone_id.in_(zone_ids))
+        geo_tids = (
             await db.scalars(
-                select(UserDoctorAssignment.doctor_id).where(
-                    UserDoctorAssignment.company_id == user.company_id,
-                    UserDoctorAssignment.user_id.in_(scoped_user_ids),
-                    UserDoctorAssignment.is_active.is_(True),
+                select(Territory.id).where(
+                    Territory.company_id == user.company_id,
+                    Territory.is_deleted.is_(False),
+                    or_(*t_conds),
                 )
             )
         ).all()
-    )
+        territory_ids.update(geo_tids)
+
+    # 3) Gather Doctors in those Territories + Practice Locations + explicit UserDoctorAssignment
+    doc_ids: set[uuid.UUID] = set()
+    if territory_ids:
+        terr_doc_ids = (
+            await db.scalars(
+                select(Doctor.id).where(
+                    Doctor.company_id == user.company_id,
+                    Doctor.is_deleted.is_(False),
+                    Doctor.territory_id.in_(territory_ids),
+                )
+            )
+        ).all()
+        doc_ids.update(terr_doc_ids)
+
+        loc_doc_ids = (
+            await db.scalars(
+                select(DoctorPracticeLocation.doctor_id).where(
+                    DoctorPracticeLocation.company_id == user.company_id,
+                    DoctorPracticeLocation.territory_id.in_(territory_ids),
+                )
+            )
+        ).all()
+        doc_ids.update(loc_doc_ids)
+
+    explicit_doc_ids = (
+        await db.scalars(
+            select(UserDoctorAssignment.doctor_id).where(
+                UserDoctorAssignment.company_id == user.company_id,
+                UserDoctorAssignment.user_id.in_(scoped_user_ids),
+                UserDoctorAssignment.is_active.is_(True),
+            )
+        )
+    ).all()
+    doc_ids.update(explicit_doc_ids)
+
     if not doc_ids:
         return set(), set()
     doc_names_raw = (

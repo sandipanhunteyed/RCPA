@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Bell, BellRing } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -75,6 +76,17 @@ export default function MrTargetsPage() {
     queryKey: ["mr-targets", activePeriod],
     queryFn: () => api<TargetRow[]>(`/mr-targets?month=${activePeriod}`),
   });
+  const autoRemind = useQuery({
+    queryKey: ["mr-targets-auto-remind"],
+    queryFn: () => api<{ enabled: boolean; frequency: "daily" | "weekly" | "monthly"; last_run_at: string | null; last_sent_count: number }>("/mr-targets/auto-remind"),
+    enabled: isManagerOrAdmin,
+  });
+  const [autoFreq, setAutoFreq] = useState<"daily" | "weekly" | "monthly">("weekly");
+  useEffect(() => {
+    if (autoRemind.data?.frequency) {
+      setAutoFreq(autoRemind.data.frequency);
+    }
+  }, [autoRemind.data?.frequency]);
   const currentPrice = useQuery({
     queryKey: ["product-price-current", productId],
     queryFn: () => api<CurrentPrice | null>(`/product-prices/current?product_id=${productId}`),
@@ -157,6 +169,41 @@ export default function MrTargetsPage() {
       toast({ title: "Synced received quantities from orders", tone: "success" });
     },
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const sendReminder = useMutation({
+    mutationFn: (id: string) =>
+      api<{ sent: boolean; recipient_name: string; message: string }>(`/mr-targets/${id}/remind`, { method: "POST" }),
+    onSuccess: (res) => {
+      toast({
+        title: `Reminder sent to ${res.recipient_name}`,
+        description: res.message,
+        tone: "success",
+      });
+    },
+    onError: (e) => toast({ title: "Reminder failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const saveAutoRemind = useMutation({
+    mutationFn: (vars: { enabled: boolean; sendNow: boolean }) =>
+      api<{ enabled: boolean; frequency: string; last_sent_count: number }>("/mr-targets/auto-remind", {
+        method: "POST",
+        body: JSON.stringify({
+          month: activePeriod,
+          enabled: vars.enabled,
+          frequency: autoFreq,
+          send_now: vars.sendNow,
+        }),
+      }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ["mr-targets-auto-remind"] });
+      toast({
+        title: res.enabled ? `Automatic reminders enabled (${res.frequency})` : "Automatic reminders turned off",
+        description: res.enabled ? `Notified ${res.last_sent_count} incomplete target(s) for ${activePeriod}.` : undefined,
+        tone: "success",
+      });
+    },
+    onError: (e) => toast({ title: "Auto-reminder failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   return (
@@ -246,6 +293,58 @@ export default function MrTargetsPage() {
         </Card>
         )}
 
+        {isManagerOrAdmin && (
+        <Card className="p-4 border-indigo-100 bg-indigo-50/40">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 rounded-lg bg-indigo-100 p-2 text-indigo-700">
+                <BellRing size={18} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">Automatic Target Reminders</h2>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${autoRemind.data?.enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
+                    {autoRemind.data?.enabled ? `ON (${autoRemind.data.frequency})` : "OFF"}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600">
+                  Automatically remind MRs who have pending target quantity or amount left to complete for {activePeriod}.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={autoFreq}
+                onChange={(e) => setAutoFreq(e.target.value as "daily" | "weekly" | "monthly")}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium"
+              >
+                <option value="daily">Daily</option>
+                <option value="weekly">Weekly</option>
+                <option value="monthly">Monthly</option>
+              </select>
+              <Button
+                size="sm"
+                onClick={() => saveAutoRemind.mutate({ enabled: true, sendNow: true })}
+                disabled={saveAutoRemind.isPending}
+              >
+                <Bell size={14} className="mr-1" />
+                {saveAutoRemind.isPending ? "Sending..." : autoRemind.data?.enabled ? "Send Now & Update" : "Enable & Send Auto Reminders"}
+              </Button>
+              {autoRemind.data?.enabled && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => saveAutoRemind.mutate({ enabled: false, sendNow: false })}
+                  disabled={saveAutoRemind.isPending}
+                >
+                  Turn Off
+                </Button>
+              )}
+            </div>
+          </div>
+        </Card>
+        )}
+
         <Card className="p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <input
@@ -267,6 +366,7 @@ export default function MrTargetsPage() {
                   <th className="py-2 pr-3">Achievement %</th>
                   <th className="py-2 pr-3">Target Amt</th>
                   <th className="py-2 pr-3">Achieved Amt</th>
+                  <th className="py-2 pr-3">Remaining</th>
                   {isManagerOrAdmin && <th className="py-2 text-right">Actions</th>}
                 </tr>
               </thead>
@@ -284,6 +384,8 @@ export default function MrTargetsPage() {
                   .map((t) => {
                   const tq = Number(t.target_quantity || 0);
                   const rq = Number(t.received_quantity || 0);
+                  const remQty = Math.max(0, tq - rq);
+                  const remAmt = Math.max(0, Number(t.target_amount || 0) - Number(t.achieved_amount || 0));
                   const pct = tq > 0 ? ((rq / tq) * 100).toFixed(1) : "0.0";
                   return (
                     <tr key={t.id} className="border-b">
@@ -294,8 +396,26 @@ export default function MrTargetsPage() {
                       <td className="py-2 pr-3">{pct}%</td>
                       <td className="py-2 pr-3">Rs. {t.target_amount}</td>
                       <td className="py-2 pr-3">Rs. {t.achieved_amount}</td>
+                      <td className="py-2 pr-3 text-xs">
+                        {remQty <= 0 && remAmt <= 0 ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">Completed</span>
+                        ) : (
+                          <span className="text-amber-700 font-medium">
+                            {remQty > 0 ? `${remQty.toFixed(0)} qty` : ""}{remQty > 0 && remAmt > 0 ? " / " : ""}{remAmt > 0 ? `Rs. ${remAmt.toFixed(0)}` : ""}
+                          </span>
+                        )}
+                      </td>
                       {isManagerOrAdmin && (
                         <td className="py-2 text-right space-x-2 whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={sendReminder.isPending}
+                            onClick={() => sendReminder.mutate(t.id)}
+                          >
+                            <Bell size={13} className="mr-1" />
+                            Remind
+                          </Button>
                           <Button
                             size="sm"
                             variant="secondary"
@@ -328,7 +448,7 @@ export default function MrTargetsPage() {
                   );
                 })}
                 {(targets.data ?? []).length === 0 && (
-                  <tr><td colSpan={isManagerOrAdmin ? 8 : 7} className="py-6 text-center text-muted-foreground">No targets for {activePeriod}.</td></tr>
+                  <tr><td colSpan={isManagerOrAdmin ? 9 : 8} className="py-6 text-center text-muted-foreground">No targets for {activePeriod}.</td></tr>
                 )}
               </tbody>
             </table>

@@ -17,8 +17,13 @@ from app.models.audit import AuditLog
 from app.models.commercial import MrTarget, PartyMonthlyBill, StockLedgerTransaction, StockStatement, StockStatementItem
 from app.models.master import Product, Retailer
 from app.models.order import Order, OrderItem, OrderStatus
-from app.models.user import User
+from app.models.reminder import ReminderAssignmentType, ReminderCategory, ReminderPriority, ReminderStatus
+from app.models.user import Company, User
+from app.schemas.notification import NotificationCreate
+from app.schemas.reminder import ReminderAssignmentIn, ReminderCreate
+from app.services.notification_service import notification_service
 from app.services.product_price_service import get_active_price
+from app.services.reminder_service import create_reminder
 from app.schemas.commercial import (
     MrTargetCreate,
     MrTargetRead,
@@ -591,6 +596,168 @@ async def sync_mr_targets_received(
     )
     await _sync_targets_from_orders(db, user.company_id, targets)
     return targets
+
+
+class MrTargetAutoRemindConfig(BaseModel):
+    month: str | None = None
+    enabled: bool = True
+    frequency: Literal["daily", "weekly", "monthly"] = "weekly"
+    send_now: bool = True
+
+
+def _build_target_reminder_content(row: MrTarget, product_name: str) -> tuple[str, str, Decimal, Decimal]:
+    tq = Decimal(row.target_quantity or 0)
+    rq = Decimal(row.received_quantity or 0)
+    rem_qty = max(Decimal("0"), tq - rq)
+    ta = Decimal(row.target_amount or 0)
+    aa = Decimal(row.achieved_amount or 0)
+    rem_amt = max(Decimal("0"), ta - aa)
+    if tq > 0:
+        pct = (rq / tq * Decimal("100")).quantize(Decimal("0.1"))
+    elif ta > 0:
+        pct = (aa / ta * Decimal("100")).quantize(Decimal("0.1"))
+    else:
+        pct = Decimal("0.0")
+    title = f"Target Reminder: {product_name} ({row.target_month})"
+    message = (
+        f"Period: {row.target_month} | Product: {product_name}\n"
+        f"Target Qty: {tq:.2f} | Received: {rq:.2f} | Remaining to Complete: {rem_qty:.2f}\n"
+        f"Target Amt: Rs. {ta:.2f} | Achieved: Rs. {aa:.2f} | Remaining Amt: Rs. {rem_amt:.2f} ({pct}% achieved)"
+    )
+    return title, message, rem_qty, rem_amt
+
+
+async def _dispatch_target_reminder(
+    db: AsyncSession,
+    *,
+    sender: User,
+    target: MrTarget,
+    product_name: str,
+    recurrence_rule: str | None = None,
+) -> tuple[uuid.UUID, str]:
+    title, message, _, _ = _build_target_reminder_content(target, product_name)
+    now = utcnow()
+    reminder = await create_reminder(
+        db,
+        sender,
+        ReminderCreate(
+            title=title[:180],
+            description=message,
+            category=ReminderCategory.PRODUCT,
+            priority=ReminderPriority.HIGH,
+            start_at=now,
+            due_at=now + timedelta(days=1),
+            recurrence_rule=recurrence_rule,
+            status=ReminderStatus.ACTIVE,
+            action_url="/mr-targets",
+            delivery_channels=["in_app"],
+            assignments=[ReminderAssignmentIn(assignment_type=ReminderAssignmentType.USER, user_id=target.user_id)],
+        ),
+    )
+    notif = await notification_service.create_notification(
+        db,
+        company_id=sender.company_id,
+        payload=NotificationCreate(
+            recipient_user_id=target.user_id,
+            type="reminder_assigned",
+            title=title[:180],
+            message=message,
+            severity="warning",
+            entity_type="mr_target",
+            entity_id=target.id,
+            action_url="/mr-targets",
+        ),
+    )
+    await notification_service.enqueue_channels(db, company_id=sender.company_id, notification=notif, user_id=target.user_id)
+    await db.commit()
+    return reminder.id, message
+
+
+@router.post("/mr-targets/{target_id}/remind")
+async def send_mr_target_reminder(
+    target_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> dict:
+    row = await db.scalar(select(MrTarget).where(MrTarget.id == target_id, MrTarget.company_id == user.company_id))
+    if not row:
+        raise HTTPException(404, "Target not found")
+    mr_user = await db.scalar(select(User).where(User.id == row.user_id, User.company_id == user.company_id))
+    if not mr_user:
+        raise HTTPException(404, "Target employee not found")
+    product_name = "All Products"
+    if row.product_id:
+        prod = await db.scalar(select(Product).where(Product.id == row.product_id, Product.company_id == user.company_id))
+        if prod:
+            product_name = prod.name
+    reminder_id, message = await _dispatch_target_reminder(db, sender=user, target=row, product_name=product_name)
+    return {
+        "sent": True,
+        "reminder_id": str(reminder_id),
+        "recipient_name": mr_user.name,
+        "message": message,
+    }
+
+
+@router.get("/mr-targets/auto-remind")
+async def get_mr_target_auto_remind(
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> dict:
+    company = await db.scalar(select(Company).where(Company.id == user.company_id))
+    flags = dict(company.feature_flags or {}) if company else {}
+    cfg = dict(flags.get("mr_target_auto_remind") or {})
+    return {
+        "enabled": bool(cfg.get("enabled", False)),
+        "frequency": cfg.get("frequency", "weekly"),
+        "last_run_at": cfg.get("last_run_at"),
+        "last_sent_count": int(cfg.get("last_sent_count", 0)),
+    }
+
+
+@router.post("/mr-targets/auto-remind")
+async def configure_mr_target_auto_remind(
+    payload: MrTargetAutoRemindConfig,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> dict:
+    company = await db.scalar(select(Company).where(Company.id == user.company_id))
+    if not company:
+        raise HTTPException(404, "Company not found")
+    sent_count = 0
+    if payload.enabled and payload.send_now and payload.month:
+        _period_bounds(payload.month)
+        targets = list(
+            (
+                await db.scalars(
+                    select(MrTarget).where(MrTarget.company_id == user.company_id, MrTarget.target_month == payload.month)
+                )
+            ).all()
+        )
+        prod_ids = [t.product_id for t in targets if t.product_id]
+        prod_map = (
+            {p.id: p.name for p in (await db.scalars(select(Product).where(Product.id.in_(prod_ids)))).all()}
+            if prod_ids
+            else {}
+        )
+        rule = payload.frequency.upper()
+        for t in targets:
+            prod_name = prod_map.get(t.product_id, "All Products") if t.product_id else "All Products"
+            _, _, rem_qty, rem_amt = _build_target_reminder_content(t, prod_name)
+            if rem_qty > 0 or rem_amt > 0:
+                await _dispatch_target_reminder(db, sender=user, target=t, product_name=prod_name, recurrence_rule=rule)
+                sent_count += 1
+
+    flags = dict(company.feature_flags or {})
+    flags["mr_target_auto_remind"] = {
+        "enabled": payload.enabled,
+        "frequency": payload.frequency,
+        "last_run_at": utcnow().isoformat() if (payload.enabled and payload.send_now) else (flags.get("mr_target_auto_remind") or {}).get("last_run_at"),
+        "last_sent_count": sent_count if (payload.enabled and payload.send_now) else int((flags.get("mr_target_auto_remind") or {}).get("last_sent_count", 0)),
+    }
+    company.feature_flags = flags
+    await db.commit()
+    return flags["mr_target_auto_remind"]
 
 
 @router.get("/stock-statements", response_model=list[StockStatementRead])

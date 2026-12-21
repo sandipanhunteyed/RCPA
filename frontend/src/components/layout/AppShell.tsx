@@ -331,17 +331,19 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         <div className={`flex shrink-0 items-center ${desktopCollapsed ? "flex-col gap-2" : "justify-between gap-2"}`}>
           <Link
             href="/admin/dashboard"
-            className={`flex min-w-0 flex-1 items-center rounded-lg text-white ${desktopCollapsed ? "justify-center p-2" : "gap-3 px-3 py-2.5"}`}
+            className={`flex min-w-0 flex-1 items-center rounded-lg text-white ${desktopCollapsed ? "justify-center p-1.5" : "gap-2.5 px-2.5 py-2"}`}
             style={{ backgroundColor: company.data?.primary_color || "#2563EB" }}
           >
             {company.data?.logo_url ? (
-              <img
-                src={company.data.logo_url}
-                alt={company.data.name}
-                className="size-8 shrink-0 rounded-md bg-white object-contain p-0.5"
-              />
+              <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-white shadow-sm ${desktopCollapsed ? "h-9 w-9 p-0.5" : "h-10 min-w-[44px] max-w-[84px] px-1.5 py-1"}`}>
+                <img
+                  src={company.data.logo_url}
+                  alt={company.data.name}
+                  className="h-full w-auto max-w-full object-contain"
+                />
+              </div>
             ) : (
-              <div className="grid size-8 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">
+              <div className="grid size-9 shrink-0 place-items-center rounded-md bg-white/15 text-sm font-bold">
                 {(company.data?.name || "R").slice(0, 1).toUpperCase()}
               </div>
             )}

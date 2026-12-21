@@ -89,6 +89,51 @@ async def create_doctor_camp(
     return camp
 
 
+@router.patch("/doctor-camps/{camp_id}", response_model=DoctorCampRead)
+async def update_doctor_camp(
+    camp_id: uuid.UUID,
+    data: DoctorCampCreate,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> DoctorCamp:
+    camp = await db.scalar(select(DoctorCamp).where(DoctorCamp.id == camp_id, DoctorCamp.company_id == user.company_id))
+    if not camp:
+        raise HTTPException(404, "OPD Camp not found")
+    doctor_name = data.doctor_name.strip()
+    if data.doctor_id:
+        doc = await db.scalar(select(Doctor).where(Doctor.id == data.doctor_id, Doctor.company_id == user.company_id))
+        if doc:
+            doctor_name = doc.name
+    camp.doctor_id = data.doctor_id
+    camp.doctor_name = doctor_name
+    camp.camp_date = data.camp_date
+    camp.venue = data.venue.strip()
+    camp.start_time = data.start_time.strip()
+    camp.end_time = data.end_time.strip()
+    camp.patients_attended = data.patients_attended
+    camp.prescriptions_generated = data.prescriptions_generated
+    camp.business_generated_pts = data.business_generated_pts
+    camp.pob_amount = data.pob_amount
+    camp.notes = data.notes
+    await db.commit()
+    await db.refresh(camp)
+    return camp
+
+
+@router.delete("/doctor-camps/{camp_id}")
+async def delete_doctor_camp(
+    camp_id: uuid.UUID,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    camp = await db.scalar(select(DoctorCamp).where(DoctorCamp.id == camp_id, DoctorCamp.company_id == user.company_id))
+    if not camp:
+        raise HTTPException(404, "OPD Camp not found")
+    await db.delete(camp)
+    await db.commit()
+    return {"deleted": True}
+
+
 @router.get("/doctor-calls", response_model=list[DoctorCallRead])
 async def list_doctor_calls(
     doctor_id: uuid.UUID | None = Query(default=None),

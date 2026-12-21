@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, Plus, Stethoscope, Trash2 } from "lucide-react";
+import { MapPin, Pencil, Plus, Stethoscope, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -53,6 +53,28 @@ export default function DoctorVisitsPage() {
   const [remarks, setRemarks] = useState("");
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  function startEdit(v: DoctorVisitRow) {
+    setEditingId(v.id);
+    setDoctorId(v.doctor_id);
+    setVisitDate(v.visit_date);
+    setSelectedProduct(v.products_detailed?.[0]?.name ?? "");
+    setSampleName(v.samples_given?.[0]?.name ?? "");
+    setSampleQty(String(v.samples_given?.[0]?.qty ?? 1));
+    setPobAmount(String(v.pob_amount ?? 0));
+    setNextFollowUp(v.next_follow_up_date ?? "");
+    setRemarks(v.remarks ?? "");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setSampleName("");
+    setSampleQty("1");
+    setPobAmount("0");
+    setNextFollowUp("");
+    setRemarks("");
+  }
 
   const territories = useQuery({ queryKey: ["territories", "dv"], queryFn: () => api<PageType<Territory>>("/territories?page=1&size=200") });
   const beats = useQuery({ queryKey: ["beats", "dv"], queryFn: () => api<PageType<Beat>>("/beats?page=1&size=300") });
@@ -124,6 +146,16 @@ export default function DoctorVisitsPage() {
         next_follow_up_date: nextFollowUp || null,
         remarks: remarks || null,
       };
+      if (editingId) {
+        await api(`/doctor-visits/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        toast({ title: "Doctor visit updated", tone: "success" });
+        await qc.invalidateQueries({ queryKey: ["doctor-visits"] });
+        cancelEdit();
+        return;
+      }
       const res = await submitWithOfflineSupport("/doctor-visits", payload, `Doctor Visit (${visitDate})`);
       if (res.synced) {
         toast({ title: "Doctor visit submitted", tone: "success" });
@@ -250,9 +282,16 @@ export default function DoctorVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Call Remarks</label>
               <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Doctor feedback & commitment..." className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
-            <Button type="submit" className="w-full" disabled={submitting}>
-              <Plus size={15} /> {submitting ? "Saving..." : "Submit Doctor Visit"}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1" disabled={submitting}>
+                <Plus size={15} /> {submitting ? "Saving..." : editingId ? "Update Doctor Visit" : "Submit Doctor Visit"}
+              </Button>
+              {editingId && (
+                <Button type="button" variant="secondary" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+              )}
+            </div>
           </form>
         </Card>
 
@@ -288,9 +327,14 @@ export default function DoctorVisitsPage() {
                     </td>
                     <td className="py-2.5 pr-3"><Badge tone="green">{v.status}</Badge></td>
                     <td className="py-2.5 text-right">
-                      <button type="button" onClick={() => void handleDelete(v.id)} className="rounded p-1 text-rose-600 hover:bg-rose-50">
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => startEdit(v)} title="Edit" className="rounded p-1 text-blue-600 hover:bg-blue-50">
+                          <Pencil size={15} />
+                        </button>
+                        <button type="button" onClick={() => void handleDelete(v.id)} title="Delete" className="rounded p-1 text-rose-600 hover:bg-rose-50">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

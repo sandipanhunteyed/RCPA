@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Pencil, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -12,6 +13,7 @@ import type { Page } from "@/types/master";
 type CampRow = {
   id: string;
   camp_date: string;
+  doctor_id?: string | null;
   doctor_name: string;
   venue: string;
   start_time: string;
@@ -20,6 +22,7 @@ type CampRow = {
   prescriptions_generated: number;
   business_generated_pts: string | number;
   pob_amount: string | number;
+  prescription_items?: { product_name?: string }[];
   created_by_name: string | null;
 };
 
@@ -39,6 +42,32 @@ export default function CampsPage() {
   const [pob, setPob] = useState("0");
   const [rxTrackedProducts, setRxTrackedProducts] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  function startEdit(c: CampRow) {
+    setEditingId(c.id);
+    setCampDate(c.camp_date);
+    setDoctorId(c.doctor_id ?? "");
+    setDoctorName(c.doctor_name);
+    setVenue(c.venue);
+    setStartTime(c.start_time);
+    setEndTime(c.end_time);
+    setPatients(String(c.patients_attended ?? 0));
+    setPrescriptions(String(c.prescriptions_generated ?? 0));
+    setPts(String(c.business_generated_pts ?? 0));
+    setPob(String(c.pob_amount ?? 0));
+    setRxTrackedProducts((c.prescription_items ?? []).map((x) => x.product_name ?? "").filter(Boolean).join(", "));
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setVenue("");
+    setPatients("0");
+    setPrescriptions("0");
+    setPts("0");
+    setPob("0");
+    setRxTrackedProducts("");
+  }
 
   const doctors = useQuery({
     queryKey: ["doctors-camp-select"],
@@ -59,35 +88,42 @@ export default function CampsPage() {
   }, []);
 
   const createCamp = useMutation({
-    mutationFn: () =>
-      api("/doctor-camps", {
-        method: "POST",
-        body: JSON.stringify({
-          camp_date: campDate,
-          doctor_id: doctorId || null,
-          doctor_name: doctorName,
-          venue,
-          start_time: startTime,
-          end_time: endTime,
-          patients_attended: Number(patients || 0),
-          prescriptions_generated: Number(prescriptions || 0),
-          business_generated_pts: Number(pts || 0),
-          pob_amount: Number(pob || 0),
-          prescription_items: rxTrackedProducts
-            ? rxTrackedProducts.split(",").map((s) => ({ product_name: s.trim() })).filter((x) => x.product_name)
-            : [],
-        }),
-      }),
+    mutationFn: () => {
+      const body = JSON.stringify({
+        camp_date: campDate,
+        doctor_id: doctorId || null,
+        doctor_name: doctorName,
+        venue,
+        start_time: startTime,
+        end_time: endTime,
+        patients_attended: Number(patients || 0),
+        prescriptions_generated: Number(prescriptions || 0),
+        business_generated_pts: Number(pts || 0),
+        pob_amount: Number(pob || 0),
+        prescription_items: rxTrackedProducts
+          ? rxTrackedProducts.split(",").map((s) => ({ product_name: s.trim() })).filter((x) => x.product_name)
+          : [],
+      });
+      return editingId
+        ? api(`/doctor-camps/${editingId}`, { method: "PATCH", body })
+        : api("/doctor-camps", { method: "POST", body });
+    },
     onSuccess: () => {
+      const wasEditing = Boolean(editingId);
       qc.invalidateQueries({ queryKey: ["doctor-camps"] });
-      setVenue("");
-      setPatients("0");
-      setPrescriptions("0");
-      setPts("0");
-      setPob("0");
-      toast({ title: "Camp details saved", tone: "success" });
+      resetForm();
+      toast({ title: wasEditing ? "Camp details updated" : "Camp details saved", tone: "success" });
     },
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  const deleteCamp = useMutation({
+    mutationFn: (id: string) => api(`/doctor-camps/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["doctor-camps"] });
+      toast({ title: "Camp deleted", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Delete failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   return (
@@ -127,10 +163,15 @@ export default function CampsPage() {
             <label className="text-sm">8. Business Generated (PTS) Rs.<input type="number" value={pts} onChange={(e) => setPts(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
             <label className="text-sm">9. POB Amount from Chemist Rs.<input type="number" value={pob} onChange={(e) => setPob(e.target.value)} className="mt-1 w-full rounded border px-2 py-1" /></label>
             <label className="text-sm sm:col-span-2">10. Prescriptions Tracked (Products, comma-separated)<input value={rxTrackedProducts} onChange={(e) => setRxTrackedProducts(e.target.value)} placeholder="e.g. Absoliv, Doremax, Xendef 12" className="mt-1 w-full rounded border px-2 py-1" /></label>
-            <div className="flex items-end">
+            <div className="flex items-end gap-2">
               <Button onClick={() => createCamp.mutate()} disabled={!doctorName || !venue || createCamp.isPending}>
-                Save Camp
+                {createCamp.isPending ? "Saving..." : editingId ? "Update Camp" : "Save Camp"}
               </Button>
+              {editingId && (
+                <Button type="button" variant="secondary" onClick={resetForm}>
+                  Cancel
+                </Button>
+              )}
             </div>
           </div>
         </Card>
@@ -156,7 +197,8 @@ export default function CampsPage() {
                   <th className="py-2 pr-3">Patients</th>
                   <th className="py-2 pr-3">Rx</th>
                   <th className="py-2 pr-3">Business (PTS)</th>
-                  <th className="py-2">POB (Rs.)</th>
+                  <th className="py-2 pr-3">POB (Rs.)</th>
+                  <th className="py-2 text-right">Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -179,11 +221,21 @@ export default function CampsPage() {
                     <td className="py-2 pr-3">{c.patients_attended}</td>
                     <td className="py-2 pr-3">{c.prescriptions_generated}</td>
                     <td className="py-2 pr-3">Rs. {c.business_generated_pts}</td>
-                    <td className="py-2">Rs. {c.pob_amount}</td>
+                    <td className="py-2 pr-3">Rs. {c.pob_amount}</td>
+                    <td className="py-2 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => startEdit(c)} title="Edit" className="rounded p-1 text-blue-600 hover:bg-blue-50">
+                          <Pencil size={15} />
+                        </button>
+                        <button type="button" onClick={() => deleteCamp.mutate(c.id)} title="Delete" className="rounded p-1 text-rose-600 hover:bg-rose-50">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
                 {(camps.data ?? []).length === 0 && (
-                  <tr><td colSpan={8} className="py-6 text-center text-muted-foreground">No camps recorded yet.</td></tr>
+                  <tr><td colSpan={9} className="py-6 text-center text-muted-foreground">No camps recorded yet.</td></tr>
                 )}
               </tbody>
             </table>

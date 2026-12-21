@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Briefcase, MapPin, Plus, Trash2 } from "lucide-react";
+import { Briefcase, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
@@ -42,6 +42,25 @@ export default function StockistVisitsPage() {
   const [remarks, setRemarks] = useState("");
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  function startEdit(v: StockistVisitRow) {
+    setEditingId(v.id);
+    setStockistId(v.stockist_id);
+    setVisitDate(v.visit_date);
+    setPrimaryOrder(String(v.primary_order_amount ?? 0));
+    setPaymentCollected(String(v.payment_collected ?? 0));
+    setOutstanding(String(v.outstanding_amount ?? 0));
+    setRemarks(v.remarks ?? "");
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setPrimaryOrder("0");
+    setPaymentCollected("0");
+    setOutstanding("0");
+    setRemarks("");
+  }
 
   const stockists = useQuery({ queryKey: ["retailers", "stockist-visits"], queryFn: () => api<PageType<Retailer>>("/retailers/stockists?page=1&size=200") });
   const visits = useQuery({ queryKey: ["stockist-visits"], queryFn: () => api<StockistVisitRow[]>("/stockist-visits") });
@@ -64,20 +83,31 @@ export default function StockistVisitsPage() {
     }
     setSubmitting(true);
     try {
+      const payload = {
+        stockist_id: stockistId,
+        visit_date: visitDate,
+        status: "submitted",
+        check_in_latitude: gps?.lat ?? null,
+        check_in_longitude: gps?.lng ?? null,
+        pob_amount: Number(primaryOrder || 0),
+        primary_order_amount: Number(primaryOrder || 0),
+        payment_collected: Number(paymentCollected || 0),
+        outstanding_amount: Number(outstanding || 0),
+        remarks: remarks || null,
+      };
+      if (editingId) {
+        await api(`/stockist-visits/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+        toast({ title: "Stockist visit updated", tone: "success" });
+        await qc.invalidateQueries({ queryKey: ["stockist-visits"] });
+        cancelEdit();
+        return;
+      }
       const res = await submitWithOfflineSupport(
         "/stockist-visits",
-        {
-          stockist_id: stockistId,
-          visit_date: visitDate,
-          status: "submitted",
-          check_in_latitude: gps?.lat ?? null,
-          check_in_longitude: gps?.lng ?? null,
-          pob_amount: Number(primaryOrder || 0),
-          primary_order_amount: Number(primaryOrder || 0),
-          payment_collected: Number(paymentCollected || 0),
-          outstanding_amount: Number(outstanding || 0),
-          remarks: remarks || null,
-        },
+        payload,
         `Stockist Visit (${visitDate})`,
       );
       if (res.synced) {
@@ -153,9 +183,16 @@ export default function StockistVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Stock & Dispatch Remarks</label>
               <textarea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Stock shortages, expiry return notes, dispatch details..." className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
-            <Button type="submit" className="w-full" disabled={submitting}>
-              <Plus size={15} /> {submitting ? "Saving..." : "Submit Stockist Visit"}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1" disabled={submitting}>
+                <Plus size={15} /> {submitting ? "Saving..." : editingId ? "Update Stockist Visit" : "Submit Stockist Visit"}
+              </Button>
+              {editingId && (
+                <Button type="button" variant="secondary" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+              )}
+            </div>
           </form>
         </Card>
 
@@ -188,9 +225,14 @@ export default function StockistVisitsPage() {
                     </td>
                     <td className="py-2.5 pr-3"><Badge tone="green">{v.status}</Badge></td>
                     <td className="py-2.5 text-right">
-                      <button type="button" onClick={() => void handleDelete(v.id)} className="rounded p-1 text-rose-600 hover:bg-rose-50">
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => startEdit(v)} title="Edit" className="rounded p-1 text-blue-600 hover:bg-blue-50">
+                          <Pencil size={15} />
+                        </button>
+                        <button type="button" onClick={() => void handleDelete(v.id)} title="Delete" className="rounded p-1 text-rose-600 hover:bg-rose-50">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -577,6 +577,32 @@ async def create_meeting(
     return _serialize_meeting(meeting)
 
 
+@router.patch("/meetings/{meeting_id}")
+async def update_meeting(
+    meeting_id: uuid.UUID,
+    data: dict,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict:
+    meeting = await db.get(FieldMeeting, meeting_id)
+    if not meeting or meeting.company_id != user.company_id:
+        raise HTTPException(404, "Meeting not found")
+    for field in ("meeting_type", "title", "start_time", "end_time", "venue", "agenda", "outcome", "status"):
+        if field in data:
+            setattr(meeting, field, data[field])
+    if "meeting_date" in data and data["meeting_date"]:
+        meeting.meeting_date = date.fromisoformat(str(data["meeting_date"]))
+    if "doctor_id" in data:
+        meeting.doctor_id = uuid.UUID(str(data["doctor_id"])) if data["doctor_id"] else None
+    if "attendees_count" in data:
+        meeting.attendees_count = int(data["attendees_count"] or 0)
+    if "expenses_amount" in data:
+        meeting.expenses_amount = Decimal(str(data["expenses_amount"] or 0))
+    await db.commit()
+    await db.refresh(meeting)
+    return _serialize_meeting(meeting)
+
+
 @router.delete("/meetings/{meeting_id}")
 async def delete_meeting(
     meeting_id: uuid.UUID,

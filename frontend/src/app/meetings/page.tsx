@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Trash2, Users } from "lucide-react";
+import { Pencil, Plus, Trash2, Users } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -34,6 +34,7 @@ type MeetingRow = {
 
 export default function MeetingsPage() {
   const qc = useQueryClient();
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [meetingType, setMeetingType] = useState("Cycle Meeting");
   const [title, setTitle] = useState("");
   const [meetingDate, setMeetingDate] = useState(() => new Date().toISOString().slice(0, 10));
@@ -48,13 +49,41 @@ export default function MeetingsPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const doctors = useQuery({ queryKey: ["doctors", "meetings"], queryFn: () => api<PageType<Doctor>>("/doctors?page=1&size=200") });
-  const meetings = useQuery({ queryKey: ["meetings"], queryFn: () => api<MeetingRow[]>("/meetings") });
+  const meetings = useQuery({
+    queryKey: ["meetings"],
+    queryFn: async () => {
+      const all = await api<MeetingRow[]>("/meetings");
+      return all.filter((m) => m.meeting_type !== "Training");
+    },
+  });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const dId = new URLSearchParams(window.location.search).get("doctor_id");
     if (dId) setDoctorId(dId);
   }, []);
+
+  function resetForm() {
+    setEditingId(null);
+    setTitle("");
+    setVenue("");
+    setAgenda("");
+    setOutcome("");
+  }
+
+  function startEdit(m: MeetingRow) {
+    setEditingId(m.id);
+    setMeetingType(m.meeting_type || "Cycle Meeting");
+    setTitle(m.title);
+    setMeetingDate(m.meeting_date);
+    setStartTime(m.start_time || "10:00");
+    setEndTime(m.end_time || "11:30");
+    setVenue(m.venue || "");
+    setAttendeesCount(String(m.attendees_count ?? 0));
+    setExpenses(String(m.expenses_amount ?? 0));
+    setAgenda(m.agenda || "");
+    setOutcome(m.outcome || "");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -64,34 +93,34 @@ export default function MeetingsPage() {
     }
     setSubmitting(true);
     try {
-      const res = await submitWithOfflineSupport(
-        "/meetings",
-        {
-          meeting_type: meetingType,
-          title: title.trim(),
-          meeting_date: meetingDate,
-          start_time: startTime || null,
-          end_time: endTime || null,
-          venue: venue.trim() || null,
-          doctor_id: doctorId || null,
-          attendees_count: Number(attendeesCount || 0),
-          expenses_amount: Number(expenses || 0),
-          agenda: agenda.trim() || null,
-          outcome: outcome.trim() || null,
-          status: "completed",
-        },
-        `Meeting: ${title.trim()}`,
-      );
-      if (res.synced) {
-        toast({ title: "Meeting logged", tone: "success" });
+      const payload = {
+        meeting_type: meetingType,
+        title: title.trim(),
+        meeting_date: meetingDate,
+        start_time: startTime || null,
+        end_time: endTime || null,
+        venue: venue.trim() || null,
+        doctor_id: doctorId || null,
+        attendees_count: Number(attendeesCount || 0),
+        expenses_amount: Number(expenses || 0),
+        agenda: agenda.trim() || null,
+        outcome: outcome.trim() || null,
+        status: "completed",
+      };
+      if (editingId) {
+        await api(`/meetings/${editingId}`, { method: "PATCH", body: JSON.stringify(payload) });
+        toast({ title: "Meeting updated", tone: "success" });
         await qc.invalidateQueries({ queryKey: ["meetings"] });
       } else {
-        toast({ title: "Saved offline — will auto-sync when online", tone: "success" });
+        const res = await submitWithOfflineSupport("/meetings", payload, `Meeting: ${title.trim()}`);
+        if (res.synced) {
+          toast({ title: "Meeting logged", tone: "success" });
+          await qc.invalidateQueries({ queryKey: ["meetings"] });
+        } else {
+          toast({ title: "Saved offline — will auto-sync when online", tone: "success" });
+        }
       }
-      setTitle("");
-      setVenue("");
-      setAgenda("");
-      setOutcome("");
+      resetForm();
     } catch (err) {
       toast({ title: err instanceof Error ? err.message : "Failed to log meeting", tone: "error" });
     } finally {
@@ -115,7 +144,7 @@ export default function MeetingsPage() {
       <div className="grid gap-6 lg:grid-cols-[400px_1fr]">
         <Card className="p-5">
           <h2 className="mb-4 flex items-center gap-2 text-base font-bold text-slate-900">
-            <Users size={17} className="text-brand-600" /> Log Meeting
+            <Users size={17} className="text-brand-600" /> {editingId ? "Edit Meeting" : "Log Meeting"}
           </h2>
           <form onSubmit={handleSubmit} className="space-y-3">
             <div>
@@ -127,7 +156,6 @@ export default function MeetingsPage() {
                 <option value="Team / ABM Meeting">Team / ABM Meeting</option>
                 <option value="RTM">RTM</option>
                 <option value="Stockist Meeting">Stockist Meeting</option>
-                <option value="Training">Training</option>
               </select>
             </div>
             <div>
@@ -181,9 +209,16 @@ export default function MeetingsPage() {
               <label className="text-xs font-semibold text-slate-600">Outcome / Action Items</label>
               <textarea rows={2} value={outcome} onChange={(e) => setOutcome(e.target.value)} placeholder="Commitments & follow-ups..." className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
-            <Button type="submit" className="w-full" disabled={submitting}>
-              <Plus size={15} /> {submitting ? "Saving..." : "Save Meeting"}
-            </Button>
+            <div className="flex gap-2">
+              <Button type="submit" className="flex-1" disabled={submitting}>
+                <Plus size={15} /> {submitting ? "Saving..." : editingId ? "Update Meeting" : "Save Meeting"}
+              </Button>
+              {editingId && (
+                <Button type="button" variant="secondary" onClick={resetForm}>
+                  Cancel
+                </Button>
+              )}
+            </div>
           </form>
         </Card>
 
@@ -214,9 +249,14 @@ export default function MeetingsPage() {
                     <td className="py-2.5 pr-3 font-medium">{m.attendees_count}</td>
                     <td className="py-2.5 pr-3 text-xs font-semibold">Rs. {Number(m.expenses_amount || 0).toFixed(2)}</td>
                     <td className="py-2.5 text-right">
-                      <button type="button" onClick={() => void handleDelete(m.id)} className="rounded p-1 text-rose-600 hover:bg-rose-50">
-                        <Trash2 size={15} />
-                      </button>
+                      <div className="inline-flex items-center gap-1">
+                        <button type="button" onClick={() => startEdit(m)} className="rounded p-1 text-brand-600 hover:bg-brand-50" aria-label="Edit Meeting">
+                          <Pencil size={15} />
+                        </button>
+                        <button type="button" onClick={() => void handleDelete(m.id)} className="rounded p-1 text-rose-600 hover:bg-rose-50" aria-label="Delete Meeting">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

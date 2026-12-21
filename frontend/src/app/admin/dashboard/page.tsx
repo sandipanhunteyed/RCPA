@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { motion } from "framer-motion";
 import {
   ClipboardCheck,
   Clock,
@@ -42,30 +43,30 @@ function ChartShell({ title, subtitle, children }: { title: string; subtitle: st
 }
 
 const ADMIN_LINKS = [
-  { href: "/doctors", label: "Doctors", icon: Stethoscope },
-  { href: "/visits", label: "Visits", icon: MapPin },
-  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck },
-  { href: "/meetings", label: "Meetings", icon: FileText },
-  { href: "/doctor-brf", label: "Doctor BRF", icon: FileText },
-  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck },
-  { href: "/party-billing", label: "Party Billing", icon: Receipt },
-  { href: "/mr-targets", label: "MR Targets", icon: Target },
-  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet },
-  { href: "/reports", label: "Reports", icon: MapPin },
-  { href: "/admin/attendance", label: "Attendance Lock", icon: Clock },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100" },
+  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100" },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100" },
+  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100" },
+  { href: "/doctor-brf", label: "Doctor BRF", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100" },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100" },
+  { href: "/party-billing", label: "Party Billing", icon: Receipt, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100" },
+  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100" },
+  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100" },
+  { href: "/reports", label: "Reports", icon: MapPin, tone: "bg-blue-50 text-blue-600 group-hover:bg-blue-100" },
+  { href: "/admin/attendance", label: "Attendance Lock", icon: Clock, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100" },
 ];
 
 const MR_LINKS = [
-  { href: "/attendance", label: "My Attendance", icon: Clock },
-  { href: "/visits", label: "Visits", icon: MapPin },
-  { href: "/nearby", label: "Nearby Locations", icon: MapPin },
-  { href: "/doctors", label: "Doctors", icon: Stethoscope },
-  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck },
-  { href: "/meetings", label: "Meetings", icon: FileText },
-  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck },
-  { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt },
-  { href: "/leave-requests", label: "Leave Requests", icon: FileText },
-  { href: "/mr-targets", label: "MR Targets", icon: Target },
+  { href: "/attendance", label: "My Attendance", icon: Clock, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100" },
+  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100" },
+  { href: "/nearby", label: "Nearby Locations", icon: MapPin, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100" },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100" },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100" },
+  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100" },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100" },
+  { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100" },
+  { href: "/leave-requests", label: "Leave Requests", icon: FileText, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100" },
+  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100" },
 ];
 
 export default function DashboardPage() {
@@ -138,32 +139,44 @@ export default function DashboardPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <PageHeader
-          title={isFieldStaff ? "MR Field Dashboard" : "RCPA Operations Dashboard"}
-          description={
-            isFieldStaff
-              ? "Your daily attendance, retailer visits, doctor calls, TA claims, and monthly targets."
-              : "Complete field force, doctor operations, attendance lock, party billing, targets, and RCPA analytics."
-          }
-          meta={<p className="text-xs font-black uppercase tracking-[0.18em] text-slate-400">{isFieldStaff ? "Field Workspace" : "Command Centre"}</p>}
-          actions={
-            lockInfo.data && (
-              <Link
-                href={isFieldStaff ? "/attendance" : "/admin/attendance"}
-                className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
-                  lockInfo.data.is_currently_locked
-                    ? "border-amber-200 bg-amber-50 text-amber-800"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-800"
-                }`}
-              >
-                {lockInfo.data.is_currently_locked ? <Lock size={14} /> : <Unlock size={14} />}
-                <span>
-                  Attendance {lockInfo.data.is_currently_locked ? "Locked" : "Open"} (Cutoff {lockInfo.data.attendance_lock_time} IST)
-                </span>
-              </Link>
-            )
-          }
-        />
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          className="rounded-2xl border border-indigo-100/80 bg-gradient-to-r from-indigo-50/70 via-white to-sky-50/70 p-5 shadow-sm"
+        >
+          <PageHeader
+            title={isFieldStaff ? "MR Field Dashboard" : "RCPA Operations Dashboard"}
+            description={
+              isFieldStaff
+                ? "Your daily attendance, retailer visits, doctor calls, TA claims, and monthly targets."
+                : "Complete field force, doctor operations, attendance lock, party billing, targets, and RCPA analytics."
+            }
+            meta={
+              <p className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-indigo-600">
+                <span className="inline-block size-2 animate-pulse rounded-full bg-emerald-500" />
+                {isFieldStaff ? "Field Workspace" : "Command Centre"}
+              </p>
+            }
+            actions={
+              lockInfo.data && (
+                <Link
+                  href={isFieldStaff ? "/attendance" : "/admin/attendance"}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold shadow-sm transition hover:scale-[1.02] ${
+                    lockInfo.data.is_currently_locked
+                      ? "border-amber-200 bg-amber-50 text-amber-800"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-800"
+                  }`}
+                >
+                  {lockInfo.data.is_currently_locked ? <Lock size={14} /> : <Unlock size={14} />}
+                  <span>
+                    Attendance {lockInfo.data.is_currently_locked ? "Locked" : "Open"} (Cutoff {lockInfo.data.attendance_lock_time} IST)
+                  </span>
+                </Link>
+              )
+            }
+          />
+        </motion.div>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard
@@ -171,6 +184,8 @@ export default function DashboardPage() {
             value={`${calls.data?.length ?? 0} / ${camps.data?.length ?? 0}`}
             helper={`${(camps.data ?? []).reduce((a, c) => a + (c.patients_attended || 0), 0)} camp patients attended`}
             icon={Stethoscope}
+            accent="indigo"
+            delay={0.04}
           />
           {isFieldStaff ? (
             <StatCard
@@ -178,6 +193,8 @@ export default function DashboardPage() {
               value={`Rs. ${(taClaims.data ?? []).reduce((s, c) => s + Number(c.total_amount || 0), 0).toFixed(0)}`}
               helper={`${(taClaims.data ?? []).filter((c) => c.status === "pending").length} pending approval`}
               icon={Receipt}
+              accent="amber"
+              delay={0.09}
             />
           ) : (
             <StatCard
@@ -185,6 +202,8 @@ export default function DashboardPage() {
               value={pendingGeotags + pendingBrfs}
               helper={`${pendingGeotags} geotags · ${pendingBrfs} doctor BRFs`}
               icon={ClipboardCheck}
+              accent="amber"
+              delay={0.09}
             />
           )}
           {isFieldStaff ? (
@@ -193,6 +212,8 @@ export default function DashboardPage() {
               value={`${lockInfo.data?.attendance_lock_time ?? "10:30"} IST`}
               helper={lockInfo.data?.is_currently_locked ? "Locked — contact manager" : "Open for punch-in"}
               icon={Clock}
+              accent="emerald"
+              delay={0.14}
             />
           ) : (
             <StatCard
@@ -200,6 +221,8 @@ export default function DashboardPage() {
               value={`Rs. ${totalBilling.toLocaleString("en-IN", { maximumFractionDigits: 0 })}`}
               helper={`${bills.data?.length ?? 0} monthly party bills`}
               icon={Receipt}
+              accent="emerald"
+              delay={0.14}
             />
           )}
           <StatCard
@@ -207,50 +230,84 @@ export default function DashboardPage() {
             value={`${targetPct}%`}
             helper={`${totalReceivedQty} / ${totalTargetQty} units received`}
             icon={Target}
+            accent="violet"
+            delay={0.19}
           />
         </div>
 
-        <Card className="p-4">
-          <div className="mb-3 text-xs font-black uppercase tracking-wider text-slate-400">Quick Access</div>
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
-            {(isFieldStaff ? MR_LINKS : ADMIN_LINKS).map((item) => {
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-200/80 bg-white/70 p-3 text-center text-xs font-semibold text-slate-700 transition hover:border-brand-300 hover:bg-brand-50/50 hover:text-brand-800"
-                >
-                  <Icon size={17} />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            })}
-          </div>
-        </Card>
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+        >
+          <Card className="p-4">
+            <div className="mb-3 text-xs font-black uppercase tracking-wider text-slate-400">Quick Access</div>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
+              {(isFieldStaff ? MR_LINKS : ADMIN_LINKS).map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <motion.div
+                    key={item.href}
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.25, delay: 0.24 + idx * 0.025 }}
+                    whileHover={{ y: -3, scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                  >
+                    <Link
+                      href={item.href}
+                      className="group flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white p-3 text-center text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
+                    >
+                      <span className={`grid size-9 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110 ${item.tone}`}>
+                        <Icon size={17} />
+                      </span>
+                      <span>{item.label}</span>
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </Card>
+        </motion.div>
 
         {(isAdmin || isManager) && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className="grid gap-4 lg:grid-cols-2"
+          >
             <AttendanceOverview user={authUser.data} />
             <OrdersOverview user={authUser.data} />
-          </div>
+          </motion.div>
         )}
 
         {isAdmin && (
-          <div className="grid gap-4 lg:grid-cols-2">
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.4, ease: [0.22, 1, 0.36, 1] }}
+            className="grid gap-4 lg:grid-cols-2"
+          >
             <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
               <TeamPerformanceChart data={team.data ?? []} />
             </ChartShell>
             <ChartShell title="Product RCPA Progress" subtitle="Recorded RCPA activity by product.">
               <ProductProgressChart data={product.data ?? []} />
             </ChartShell>
-          </div>
+          </motion.div>
         )}
 
         {isManager && !isAdmin && (
-          <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
-            <TeamPerformanceChart data={team.data ?? []} />
-          </ChartShell>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <ChartShell title="Team Performance" subtitle="Field staff submission volume and coverage.">
+              <TeamPerformanceChart data={team.data ?? []} />
+            </ChartShell>
+          </motion.div>
         )}
       </div>
     </AppShell>

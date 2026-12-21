@@ -1714,13 +1714,13 @@ async def _doctor_camps_report(db: AsyncSession, user: User, filters: dict[str, 
     rows = [
         {
             "camp_date": c.camp_date.isoformat(),
-            "doctor_name": c.camp_doctor_name,
+            "doctor_name": c.doctor_name,
             "venue": c.venue,
             "start_time": c.start_time or "-",
             "end_time": c.end_time or "-",
             "patients": c.patients_attended,
             "prescriptions": c.prescriptions_generated,
-            "business_pts": float(c.business_pts or 0),
+            "business_pts": float(c.business_generated_pts or 0),
             "pob_amount": float(c.pob_amount or 0),
         }
         for c in items

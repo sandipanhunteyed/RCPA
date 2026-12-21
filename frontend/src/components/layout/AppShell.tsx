@@ -331,11 +331,17 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
         <div className={`flex shrink-0 items-center ${desktopCollapsed ? "flex-col gap-2" : "justify-between gap-2"}`}>
           <Link
             href="/admin/dashboard"
-            className={`flex min-w-0 flex-1 items-center rounded-lg text-white ${desktopCollapsed ? "justify-center p-1.5" : "gap-2.5 px-2.5 py-2"}`}
+            className={`flex min-w-0 flex-1 rounded-lg text-white ${
+              desktopCollapsed
+                ? "items-center justify-center p-1.5"
+                : company.data?.logo_url
+                  ? "flex-col items-start gap-1.5 px-2.5 py-2"
+                  : "items-center gap-2.5 px-2.5 py-2"
+            }`}
             style={{ backgroundColor: company.data?.primary_color || "#2563EB" }}
           >
             {company.data?.logo_url ? (
-              <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-white shadow-sm ${desktopCollapsed ? "h-9 w-9 p-0.5" : "h-10 min-w-[44px] max-w-[84px] px-1.5 py-1"}`}>
+              <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-md bg-white shadow-sm ${desktopCollapsed ? "h-9 w-9 p-0.5" : "h-10 w-full px-2 py-1"}`}>
                 <img
                   src={company.data.logo_url}
                   alt={company.data.name}
@@ -348,7 +354,7 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
               </div>
             )}
             {!desktopCollapsed && (
-              <div className="min-w-0">
+              <div className="w-full min-w-0">
                 <p className="truncate text-sm font-bold tracking-wide">{company.data?.name || "RCPA CRM"}</p>
                 <p className="truncate text-[11px] text-white/80">{company.data?.brand_tagline || "Field survey suite"}</p>
               </div>

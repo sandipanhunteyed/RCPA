@@ -1179,7 +1179,11 @@ async def list_retailers_live_inventory(
         rid_str = str(r.id)
         stmt_bucket = stmt_items_by_ret.get(r.id, {})
         for p in products:
+            oq = qty_by_prod.get(p.id, Decimal("0.00"))
+            ov = val_by_prod.get(p.id, Decimal("0.00"))
             rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
+            if rate <= Decimal("0.00") and oq > Decimal("0.00"):
+                rate = (ov / oq).quantize(Decimal("0.01"))
             comp_curr = p.current_stock if p.current_stock is not None else Decimal("0.00")
             reord = p.reorder_level if p.reorder_level is not None else Decimal("10.00")
             pid_str = str(p.id)
@@ -1193,10 +1197,8 @@ async def list_retailers_live_inventory(
             elif pname_key in stmt_bucket:
                 p_stock = stmt_bucket[pname_key]
             else:
-                p_stock = Decimal("0.00")
-            st = "out_of_stock" if p_stock <= Decimal("0.00") else ("low_stock" if p_stock <= reord else "in_stock")
-            oq = qty_by_prod.get(p.id, Decimal("0.00"))
-            ov = val_by_prod.get(p.id, Decimal("0.00"))
+                p_stock = oq
+            st = "out_of_stock" if p_stock <= Decimal("0.00") else ("low_stock" if p_stock < reord else "in_stock")
             tot_qty += oq
             tot_val += ov
             rows.append(

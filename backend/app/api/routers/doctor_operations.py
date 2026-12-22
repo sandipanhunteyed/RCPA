@@ -10,6 +10,7 @@ from app.core.security import utcnow
 from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
 from app.models.master import Doctor
 from app.models.user import User
+from app.services.audit_service import audit
 from app.services.hierarchy_snapshot_service import build_hierarchy_snapshot
 from app.services.notification_service import notification_service
 from app.schemas.doctor_operations import (
@@ -87,6 +88,8 @@ async def create_doctor_camp(
     db.add(camp)
     await db.commit()
     await db.refresh(camp)
+    await audit(db, user.company_id, user.id, "doctor_camp", camp.id, "create", after={"doctor_name": camp.doctor_name, "venue": camp.venue, "patients_attended": camp.patients_attended})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,
@@ -232,6 +235,8 @@ async def create_doctor_brf(
     db.add(brf)
     await db.commit()
     await db.refresh(brf)
+    await audit(db, user.company_id, user.id, "doctor_brf", brf.id, "create", after={"purpose": brf.purpose, "requested_amount": str(brf.requested_amount), "status": brf.status})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,
@@ -266,6 +271,8 @@ async def review_doctor_brf(
     brf.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(brf)
+    await audit(db, user.company_id, user.id, "doctor_brf", brf.id, f"review_{brf.status}", after={"status": brf.status, "actual_business": str(brf.actual_business)})
+    await db.commit()
     await notification_service.safe_notify_user(
         db,
         company_id=user.company_id,

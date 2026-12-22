@@ -11,6 +11,7 @@ from app.api.deps import current_user, db_session, require_module
 from app.core.security import utcnow
 from app.models.ta_expense import TaExpense
 from app.models.user import RoleCode, User
+from app.services.audit_service import audit
 from app.services.notification_service import notification_service
 
 router = APIRouter(tags=["ta-expenses"], dependencies=[Depends(require_module("ta_expenses"))])
@@ -126,6 +127,8 @@ async def create_ta_expense(
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    await audit(db, user.company_id, user.id, "ta_expense", row.id, "create", after={"claim_date": str(row.claim_date), "total_amount": str(row.total_amount), "status": row.status})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,
@@ -157,6 +160,8 @@ async def approve_ta_expense(
     row.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(row)
+    await audit(db, user.company_id, user.id, "ta_expense", row.id, "approve", after={"status": "approved", "total_amount": str(row.total_amount)})
+    await db.commit()
     await notification_service.safe_notify_user(
         db,
         company_id=user.company_id,
@@ -188,6 +193,8 @@ async def reject_ta_expense(
     row.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(row)
+    await audit(db, user.company_id, user.id, "ta_expense", row.id, "reject", after={"status": "rejected", "total_amount": str(row.total_amount)})
+    await db.commit()
     await notification_service.safe_notify_user(
         db,
         company_id=user.company_id,

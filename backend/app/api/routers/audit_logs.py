@@ -93,11 +93,12 @@ async def list_route(
     date_to: date | None = None,
     ip_address: str | None = None,
     request_id: str | None = None,
+    exclude_refresh: bool = False,
     sort: str = "-occurred_at",
     db: AsyncSession = Depends(db_session),
     user: User = Depends(require_permissions("audit_logs.view")),
 ) -> AuditLogPage:
-    items, total, pages = await list_audit_logs(db, user=user, page=page, size=size, search=search, actor_user_id=actor_user_id, actor_email=actor_email, module=module, action=action, entity_type=entity_type, entity_id=entity_id, status=status, date_from=date_from, date_to=date_to, ip_address=ip_address, request_id=request_id, sort=sort)
+    items, total, pages = await list_audit_logs(db, user=user, page=page, size=size, search=search, actor_user_id=actor_user_id, actor_email=actor_email, module=module, action=action, entity_type=entity_type, entity_id=entity_id, status=status, date_from=date_from, date_to=date_to, ip_address=ip_address, request_id=request_id, exclude_refresh=exclude_refresh, sort=sort)
     return AuditLogPage(items=items, page=page, size=size, total=total, pages=pages)
 
 

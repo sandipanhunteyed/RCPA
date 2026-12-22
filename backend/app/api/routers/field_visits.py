@@ -15,6 +15,7 @@ from app.models.field_visits import DoctorVisit, FieldMeeting, StockistVisit
 from app.models.master import Doctor, Retailer
 from app.models.user import User
 from app.models.visit_template import VisitTemplate, VisitTemplateVersion
+from app.services.audit_service import audit
 from app.services.hierarchy_snapshot_service import build_hierarchy_snapshot, get_visible_user_ids
 from app.services.notification_service import notification_service
 
@@ -238,6 +239,8 @@ async def create_doctor_visit(
     db.add(visit)
     await db.commit()
     await db.refresh(visit)
+    await audit(db, user.company_id, user.id, "doctor_visit", visit.id, "create", after={"visit_reference": visit.visit_reference, "visit_date": str(visit.visit_date), "pob_amount": str(visit.pob_amount)})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,
@@ -439,6 +442,8 @@ async def create_stockist_visit(
     db.add(visit)
     await db.commit()
     await db.refresh(visit)
+    await audit(db, user.company_id, user.id, "stockist_visit", visit.id, "create", after={"visit_reference": visit.visit_reference, "visit_date": str(visit.visit_date), "primary_order_amount": str(visit.primary_order_amount)})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,
@@ -599,6 +604,8 @@ async def create_meeting(
     db.add(meeting)
     await db.commit()
     await db.refresh(meeting)
+    await audit(db, user.company_id, user.id, "field_meeting", meeting.id, "create", after={"meeting_type": meeting.meeting_type, "title": meeting.title, "meeting_date": str(meeting.meeting_date)})
+    await db.commit()
     await notification_service.safe_notify_managers(
         db,
         company_id=user.company_id,

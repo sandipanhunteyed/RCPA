@@ -54,6 +54,22 @@ MODULE_ALIASES = {
     "reminder": "reminders",
     "report": "reports",
     "notification": "notifications",
+    "tour_plan": "tour_plans",
+    "tour_plan_day": "tour_plans",
+    "doctor_visit": "visits",
+    "stockist_visit": "visits",
+    "retailer_visit": "visits",
+    "field_meeting": "visits",
+    "doctor_camp": "camps",
+    "doctor_brf": "brf",
+    "ta_expense": "ta_expenses",
+    "mr_target": "targets",
+    "inventory": "inventory",
+    "stock_ledger": "inventory",
+    "party_bill": "billing",
+    "campaign": "campaigns",
+    "order": "orders",
+    "employee": "users",
 }
 ACTION_ALIASES = {
     ("auth_session", "login"): "auth.login",
@@ -335,8 +351,10 @@ async def audit(
     )
 
 
-def _apply_filters(stmt: Select, *, company_id: uuid.UUID, search: str | None = None, actor_user_id: uuid.UUID | None = None, actor_email: str | None = None, module: str | None = None, action: str | None = None, entity_type: str | None = None, entity_id: uuid.UUID | None = None, status: str | None = None, date_from: date | None = None, date_to: date | None = None, ip_address: str | None = None, request_id: str | None = None) -> Select:
+def _apply_filters(stmt: Select, *, company_id: uuid.UUID, search: str | None = None, actor_user_id: uuid.UUID | None = None, actor_email: str | None = None, module: str | None = None, action: str | None = None, entity_type: str | None = None, entity_id: uuid.UUID | None = None, status: str | None = None, date_from: date | None = None, date_to: date | None = None, ip_address: str | None = None, request_id: str | None = None, exclude_refresh: bool = False) -> Select:
     stmt = stmt.where(AuditLog.company_id == company_id)
+    if exclude_refresh:
+        stmt = stmt.where(~AuditLog.action.in_(["auth.refresh_rotated", "auth.refresh_invalid", "refresh_rotate", "refresh_invalid"]))
     if actor_user_id:
         stmt = stmt.where(AuditLog.actor_id == actor_user_id)
     if actor_email:
@@ -403,11 +421,12 @@ async def list_audit_logs(
     date_to: date | None = None,
     ip_address: str | None = None,
     request_id: str | None = None,
+    exclude_refresh: bool = False,
     sort: str = "-occurred_at",
 ) -> tuple[list[AuditLogListItem], int, int]:
     can_view_sensitive = "audit_logs.view_sensitive" in {permission.code for permission in user.role.permissions}
     stmt = select(AuditLog).options()
-    stmt = _apply_filters(stmt, company_id=user.company_id, search=search, actor_user_id=actor_user_id, actor_email=actor_email, module=module, action=action, entity_type=entity_type, entity_id=entity_id, status=status, date_from=date_from, date_to=date_to, ip_address=ip_address, request_id=request_id)
+    stmt = _apply_filters(stmt, company_id=user.company_id, search=search, actor_user_id=actor_user_id, actor_email=actor_email, module=module, action=action, entity_type=entity_type, entity_id=entity_id, status=status, date_from=date_from, date_to=date_to, ip_address=ip_address, request_id=request_id, exclude_refresh=exclude_refresh)
     count_stmt = select(func.count()).select_from(stmt.subquery())
     total = int((await db.scalar(count_stmt)) or 0)
     sort_field = SORT_FIELDS.get(sort.lstrip("-"), AuditLog.occurred_at)

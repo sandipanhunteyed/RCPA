@@ -74,7 +74,8 @@ export function StockLedgerOcrPanel() {
   const products = useQuery({ queryKey: ["products", "ledger"], queryFn: () => api<PageType<Product>>("/products?page=1&size=200") });
   const ledger = useQuery({
     queryKey: ["stock-ledger", retailerId],
-    queryFn: () => api<{ summary: LedgerSummary[] }>(`/stock-ledger${retailerId ? `?retailer_id=${retailerId}` : ""}`),
+    queryFn: () => api<{ summary: LedgerSummary[] }>(`/stock-ledger?retailer_id=${retailerId}`),
+    enabled: Boolean(retailerId),
   });
 
   const selectedParty = useMemo(
@@ -89,6 +90,7 @@ export function StockLedgerOcrPanel() {
   }, [products.data?.items]);
 
   const sheetRows = useMemo(() => {
+    if (!retailerId) return [];
     return (ledger.data?.summary ?? []).map((s) => {
       const p = productMeta.get(s.product_name.toLowerCase());
       const pack = (p as { pack?: string; unit_of_measure?: string } | undefined)?.pack || (p as { unit_of_measure?: string } | undefined)?.unit_of_measure || "10'S";
@@ -537,7 +539,7 @@ export function StockLedgerOcrPanel() {
 
       <form onSubmit={addManualEntry} className="mb-5 grid gap-2.5 sm:grid-cols-6 print:hidden">
         <select value={retailerId} onChange={(e) => setRetailerId(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs">
-          <option value="">All / Select Stockist</option>
+          <option value="">Select Stockist...</option>
           {(retailers.data?.items ?? []).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
         </select>
         <select value={productId} onChange={(e) => setProductId(e.target.value)} className="rounded-lg border border-slate-200 px-2.5 py-2 text-xs">
@@ -572,7 +574,7 @@ export function StockLedgerOcrPanel() {
           </div>
         </div>
         <div className="text-right font-mono text-[11px] text-slate-700">
-          <div className="font-bold uppercase">{selectedParty?.name || "ALL STOCKISTS / AGENCY"}</div>
+          <div className="font-bold uppercase">{selectedParty?.name || "SELECT A STOCKIST"}</div>
           {selectedParty?.address && <div>{selectedParty.address}</div>}
           {selectedParty?.phone && <div>Phone : {selectedParty.phone}</div>}
           {selectedParty?.gst && <div>GSTIN : {selectedParty.gst}</div>}
@@ -617,7 +619,11 @@ export function StockLedgerOcrPanel() {
               </tr>
             ))}
             {sheetRows.length === 0 && (
-              <tr><td colSpan={13} className="py-6 text-center font-sans text-xs text-slate-500">No stock ledger entries yet.</td></tr>
+              <tr>
+                <td colSpan={13} className="py-6 text-center font-sans text-xs text-slate-500">
+                  {retailerId ? "No stock ledger entries yet." : "Select a Stockist above to view their Stock & Sales Analysis."}
+                </td>
+              </tr>
             )}
           </tbody>
           {sheetRows.length > 0 && (

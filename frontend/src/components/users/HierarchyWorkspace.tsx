@@ -57,10 +57,10 @@ function employeeTerritory(employee?: EmployeeRecord | null) {
 }
 
 const LEVEL_STYLES = [
-  { border: "border-t-4 border-t-indigo-500", badge: "bg-indigo-50 text-indigo-700" },
+  { border: "border-t-4 border-t-indigo-500", badge: "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300" },
   { border: "border-t-4 border-t-sky-500", badge: "bg-sky-50 text-sky-700" },
   { border: "border-t-4 border-t-emerald-500", badge: "bg-emerald-50 text-emerald-700" },
-  { border: "border-t-4 border-t-violet-500", badge: "bg-violet-50 text-violet-700" },
+  { border: "border-t-4 border-t-violet-500", badge: "bg-violet-50 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300" },
 ];
 
 function HierarchyFlowNode({
@@ -86,8 +86,8 @@ function HierarchyFlowNode({
   return (
     <div className="flex flex-col items-center">
       <div
-        className={`relative w-52 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:shadow-md ${style.border} ${
-          isSelected ? "ring-2 ring-indigo-500 border-indigo-300 bg-indigo-50/30" : "border-slate-200"
+        className={`relative w-52 rounded-xl border bg-white p-3 text-left shadow-sm transition hover:shadow-md dark:bg-slate-100 ${style.border} ${
+          isSelected ? "ring-2 ring-indigo-500 border-indigo-300 bg-indigo-50/30 dark:bg-indigo-500/15" : "border-slate-200 dark:border-slate-300"
         }`}
       >
         <button type="button" onClick={() => onSelect(node.user_id)} className="w-full text-left">
@@ -113,7 +113,7 @@ function HierarchyFlowNode({
             type="button"
             onClick={() => onToggle(node.user_id)}
             title={isExpanded ? "Collapse team" : "Expand team"}
-            className="absolute -bottom-3 left-1/2 z-10 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600"
+            className="absolute -bottom-3 left-1/2 z-10 flex h-6 w-6 -translate-x-1/2 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 shadow-sm hover:border-indigo-300 hover:text-indigo-600 dark:border-slate-300 dark:bg-slate-100"
           >
             {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
@@ -357,14 +357,14 @@ export function HierarchyWorkspace({
                 <button
                   type="button"
                   onClick={() => setViewMode("flowchart")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "flowchart" ? "bg-white text-indigo-600 shadow-sm" : "text-slate-600"}`}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "flowchart" ? "bg-white text-indigo-600 shadow-sm dark:bg-slate-100 dark:text-indigo-300" : "text-slate-600"}`}
                 >
                   <GitFork size={13} /> Flow Chart
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "list" ? "bg-white text-indigo-600 shadow-sm" : "text-slate-600"}`}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 transition ${viewMode === "list" ? "bg-white text-indigo-600 shadow-sm dark:bg-slate-100 dark:text-indigo-300" : "text-slate-600"}`}
                 >
                   <ListTree size={13} /> List
                 </button>

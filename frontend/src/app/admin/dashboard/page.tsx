@@ -43,30 +43,30 @@ function ChartShell({ title, subtitle, children }: { title: string; subtitle: st
 }
 
 const ADMIN_LINKS = [
-  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100" },
-  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100" },
-  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100" },
-  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100" },
-  { href: "/doctor-brf", label: "Doctor BRF", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100" },
-  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100" },
-  { href: "/party-billing", label: "Party Billing", icon: Receipt, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100" },
-  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100" },
-  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100" },
-  { href: "/reports", label: "Reports", icon: MapPin, tone: "bg-blue-50 text-blue-600 group-hover:bg-blue-100" },
-  { href: "/admin/attendance", label: "Attendance Lock", icon: Clock, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100" },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-300 dark:group-hover:bg-indigo-500/30" },
+  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100 dark:bg-sky-500/20 dark:text-sky-300 dark:group-hover:bg-sky-500/30" },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-300 dark:group-hover:bg-emerald-500/30" },
+  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100 dark:bg-violet-500/20 dark:text-violet-300 dark:group-hover:bg-violet-500/30" },
+  { href: "/doctor-brf", label: "Doctor BRF", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100 dark:bg-amber-500/20 dark:text-amber-300 dark:group-hover:bg-amber-500/30" },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100 dark:bg-rose-500/20 dark:text-rose-300 dark:group-hover:bg-rose-500/30" },
+  { href: "/party-billing", label: "Party Billing", icon: Receipt, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100 dark:bg-teal-500/20 dark:text-teal-300 dark:group-hover:bg-teal-500/30" },
+  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100 dark:bg-fuchsia-500/20 dark:text-fuchsia-300 dark:group-hover:bg-fuchsia-500/30" },
+  { href: "/stock-statement", label: "SSS (Stock & Sales)", icon: FileSpreadsheet, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100 dark:bg-cyan-500/20 dark:text-cyan-300 dark:group-hover:bg-cyan-500/30" },
+  { href: "/reports", label: "Reports", icon: MapPin, tone: "bg-blue-50 text-blue-600 group-hover:bg-blue-100 dark:bg-blue-500/20 dark:text-blue-300 dark:group-hover:bg-blue-500/30" },
+  { href: "/admin/attendance", label: "Attendance Lock", icon: Clock, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100 dark:bg-orange-500/20 dark:text-orange-300 dark:group-hover:bg-orange-500/30" },
 ];
 
 const MR_LINKS = [
-  { href: "/attendance", label: "My Attendance", icon: Clock, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100" },
-  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100" },
-  { href: "/nearby", label: "Nearby Locations", icon: MapPin, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100" },
-  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100" },
-  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100" },
-  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100" },
-  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100" },
-  { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100" },
-  { href: "/leave-requests", label: "Leave Requests", icon: FileText, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100" },
-  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100" },
+  { href: "/attendance", label: "My Attendance", icon: Clock, tone: "bg-emerald-50 text-emerald-600 group-hover:bg-emerald-100 dark:bg-emerald-500/20 dark:text-emerald-300 dark:group-hover:bg-emerald-500/30" },
+  { href: "/visits", label: "Visits", icon: MapPin, tone: "bg-sky-50 text-sky-600 group-hover:bg-sky-100 dark:bg-sky-500/20 dark:text-sky-300 dark:group-hover:bg-sky-500/30" },
+  { href: "/nearby", label: "Nearby Locations", icon: MapPin, tone: "bg-teal-50 text-teal-600 group-hover:bg-teal-100 dark:bg-teal-500/20 dark:text-teal-300 dark:group-hover:bg-teal-500/30" },
+  { href: "/doctors", label: "Doctors", icon: Stethoscope, tone: "bg-indigo-50 text-indigo-600 group-hover:bg-indigo-100 dark:bg-indigo-500/20 dark:text-indigo-300 dark:group-hover:bg-indigo-500/30" },
+  { href: "/camps", label: "OPD Camps", icon: ClipboardCheck, tone: "bg-violet-50 text-violet-600 group-hover:bg-violet-100 dark:bg-violet-500/20 dark:text-violet-300 dark:group-hover:bg-violet-500/30" },
+  { href: "/meetings", label: "Meetings", icon: FileText, tone: "bg-amber-50 text-amber-600 group-hover:bg-amber-100 dark:bg-amber-500/20 dark:text-amber-300 dark:group-hover:bg-amber-500/30" },
+  { href: "/campaign-qr", label: "Campaign QR", icon: ClipboardCheck, tone: "bg-rose-50 text-rose-600 group-hover:bg-rose-100 dark:bg-rose-500/20 dark:text-rose-300 dark:group-hover:bg-rose-500/30" },
+  { href: "/ta-expenses", label: "TA / Expenses", icon: Receipt, tone: "bg-orange-50 text-orange-600 group-hover:bg-orange-100 dark:bg-orange-500/20 dark:text-orange-300 dark:group-hover:bg-orange-500/30" },
+  { href: "/leave-requests", label: "Leave Requests", icon: FileText, tone: "bg-cyan-50 text-cyan-600 group-hover:bg-cyan-100 dark:bg-cyan-500/20 dark:text-cyan-300 dark:group-hover:bg-cyan-500/30" },
+  { href: "/mr-targets", label: "MR Targets", icon: Target, tone: "bg-fuchsia-50 text-fuchsia-600 group-hover:bg-fuchsia-100 dark:bg-fuchsia-500/20 dark:text-fuchsia-300 dark:group-hover:bg-fuchsia-500/30" },
 ];
 
 export default function DashboardPage() {
@@ -143,7 +143,7 @@ export default function DashboardPage() {
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="rounded-2xl border border-indigo-100/80 bg-gradient-to-r from-indigo-50/70 via-white to-sky-50/70 p-5 shadow-sm"
+          className="rounded-2xl border border-brand-200/70 bg-gradient-to-r from-brand-50/80 via-white to-sky-50/80 p-5 shadow-sm dark:border-slate-300 dark:from-brand-50/40 dark:via-slate-100 dark:to-sky-50/40 dark:shadow-none"
         >
           <PageHeader
             title={isFieldStaff ? "MR Field Dashboard" : "RCPA Operations Dashboard"}
@@ -153,7 +153,7 @@ export default function DashboardPage() {
                 : "Complete field force, doctor operations, attendance lock, party billing, targets, and RCPA analytics."
             }
             meta={
-              <p className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-indigo-600">
+              <p className="inline-flex items-center gap-2 text-xs font-black uppercase tracking-[0.18em] text-brand-600 dark:text-brand-700">
                 <span className="inline-block size-2 animate-pulse rounded-full bg-emerald-500" />
                 {isFieldStaff ? "Field Workspace" : "Command Centre"}
               </p>
@@ -256,7 +256,7 @@ export default function DashboardPage() {
                   >
                     <Link
                       href={item.href}
-                      className="group flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white p-3 text-center text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:shadow-md"
+                      className="group flex h-full flex-col items-center justify-center gap-2 rounded-xl border border-slate-200/80 bg-white p-3 text-center text-xs font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:shadow-md dark:border-slate-300 dark:bg-slate-50 dark:text-slate-800 dark:hover:border-brand-400"
                     >
                       <span className={`grid size-9 place-items-center rounded-xl transition-transform duration-200 group-hover:scale-110 ${item.tone}`}>
                         <Icon size={17} />

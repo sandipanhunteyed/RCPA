@@ -335,8 +335,8 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
             className={`flex min-w-0 flex-1 items-center rounded-xl transition ${
               company.data?.logo_url
                 ? desktopCollapsed
-                  ? "justify-center border border-slate-200 bg-white p-1.5 shadow-sm"
-                  : "gap-2.5 border border-slate-200 bg-white px-2.5 py-2 shadow-sm hover:border-slate-300"
+                  ? "justify-center border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-300 dark:bg-slate-100"
+                  : "gap-2.5 border border-slate-200 bg-white px-2.5 py-2 shadow-sm hover:border-slate-300 dark:border-slate-300 dark:bg-slate-100"
                 : desktopCollapsed
                   ? "justify-center p-1.5 text-white"
                   : "gap-2.5 px-2.5 py-2 text-white"
@@ -349,11 +349,13 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
           >
             {company.data?.logo_url ? (
               <>
-                <img
-                  src={company.data.logo_url}
-                  alt={company.data.name}
-                  className={desktopCollapsed ? "h-8 w-8 shrink-0 object-contain" : "h-9 w-16 shrink-0 object-contain"}
-                />
+                <div className={`flex shrink-0 items-center justify-center rounded-md bg-white ${desktopCollapsed ? "h-8 w-8 p-0.5" : "h-9 w-16 px-1 py-0.5"}`}>
+                  <img
+                    src={company.data.logo_url}
+                    alt={company.data.name}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
                 {!desktopCollapsed && (
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold tracking-tight text-slate-900">{company.data?.name || "RCPA CRM"}</p>

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1617,73 +1617,152 @@ async def confirm_ocr_stock_ledger(
     return {"saved_count": saved}
 
 
+_OCR_SKIP_RE = re.compile(
+    r"(?:ITEM\s+DESCRIPTION|OPENING\s+STOCK|STOCK\s*&\s*SALES|QUANTITY|VALUE\s+IN\s+RS|GSTIN|E-?MAIL|PHONE\s*:|REORDER\s*:|TOTAL\s+STOCK|PURCHASE\s+RETURN|CLOSING\s+STOCK|^[-=_.\s]+$)",
+    re.IGNORECASE,
+)
+_PACK_TOKEN_RE = re.compile(
+    r"\b(\d+\s*['’`]?[Ss]|\d+\s*(?:GM|ML|MG|MCG|KG|LTR|G|L)\b|TUBE|BOTTLE|STRIP|VIAL|JAR|BOX|SYP)\b",
+    re.IGNORECASE,
+)
+_PARTY_HINT_RE = re.compile(
+    r"\b(AGENCY|AGENCIES|PHARMACY|MEDICAL|MEDICO|DISTRIBUTOR|DISTRIBUTORS|TRADERS|ENTERPRISE|CHEMIST|STORES|PHARMA)\b",
+    re.IGNORECASE,
+)
+
+
+def _match_product(line_lower: str, name_part_lower: str, products: list[Product]) -> Product | None:
+    for p in products:
+        pn = p.name.strip().lower()
+        if pn and (pn in line_lower or pn in name_part_lower):
+            return p
+    # Token / prefix match (e.g. "DOREMAX TAB" -> "Doremax", "ABSOLIV TAB" -> "Absoliv")
+    tokens = [t for t in re.split(r"[^a-z0-9]+", name_part_lower) if len(t) >= 4]
+    for p in products:
+        p_tokens = [t for t in re.split(r"[^a-z0-9]+", p.name.strip().lower()) if len(t) >= 4]
+        if p_tokens and any(pt == t or (len(pt) >= 5 and t.startswith(pt[:5])) for pt in p_tokens for t in tokens):
+            return p
+    return None
+
+
 @router.post("/stock-statements/ocr-extract")
 async def extract_stockist_stock_ocr(
-    file: UploadFile = File(...),
+    file: UploadFile | None = File(default=None),
+    raw_text: str | None = Form(default=None),
     db: AsyncSession = Depends(db_session),
     user: User = Depends(current_user),
 ) -> dict:
-    """Extract stock rows from uploaded image/invoice for Admin review (never auto-posted)."""
-    content = await file.read()
-    extracted_text = ""
-    ocr_engine = "fallback"
+    """Extract stock rows from uploaded image/sheet for Admin review (never auto-posted)."""
+    extracted_text = (raw_text or "").strip()
+    ocr_engine = "tesseract-js" if extracted_text else "fallback"
+    filename = file.filename if file else "uploaded-sheet"
 
-    try:
-        from PIL import Image  # type: ignore
-        import pytesseract  # type: ignore
+    if not extracted_text and file is not None:
+        content = await file.read()
+        if filename.lower().endswith((".xlsx", ".xlsm")):
+            try:
+                import openpyxl  # type: ignore
 
-        img = Image.open(io.BytesIO(content))
-        extracted_text = pytesseract.image_to_string(img)
-        ocr_engine = "tesseract"
-    except Exception:
-        # If Tesseract binary is unavailable, decode plain text if CSV/TXT or expose empty template for review
-        try:
-            decoded = content.decode("utf-8", errors="ignore")
-            if sum(c.isprintable() for c in decoded[:200]) > 150:
-                extracted_text = decoded
-                ocr_engine = "text"
-        except Exception:
-            extracted_text = ""
+                wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+                ws = wb.active
+                lines = []
+                for row in ws.iter_rows(values_only=True):
+                    vals = [str(c).strip() for c in row if c is not None and str(c).strip() != ""]
+                    if vals:
+                        lines.append(" ".join(vals))
+                extracted_text = "\n".join(lines)
+                ocr_engine = "openpyxl"
+            except Exception:
+                extracted_text = ""
+        if not extracted_text:
+            try:
+                from PIL import Image  # type: ignore
+                import pytesseract  # type: ignore
+
+                img = Image.open(io.BytesIO(content))
+                extracted_text = pytesseract.image_to_string(img)
+                ocr_engine = "tesseract"
+            except Exception:
+                try:
+                    decoded = content.decode("utf-8", errors="ignore")
+                    if sum(c.isprintable() for c in decoded[:200]) > 150:
+                        extracted_text = decoded
+                        ocr_engine = "text"
+                except Exception:
+                    extracted_text = ""
 
     products = list(
         (await db.scalars(select(Product).where(Product.company_id == user.company_id, Product.is_deleted.is_(False)))).all()
     )
+    detected_party_name: str | None = None
     preview_rows: list[dict] = []
+
     for line in extracted_text.splitlines():
-        clean = line.strip()
-        if not clean:
+        clean = re.sub(r"\s+", " ", line).strip()
+        if len(clean) < 3:
             continue
+        if not detected_party_name and _PARTY_HINT_RE.search(clean) and not _PACK_TOKEN_RE.search(clean):
+            detected_party_name = re.sub(r"\([^)]*\)", "", clean).strip(" :-|")
+        if _OCR_SKIP_RE.search(clean):
+            continue
+
+        # Split item name + optional pack from trailing numeric columns
+        pack_match = _PACK_TOKEN_RE.search(clean)
+        num_tokens = re.findall(r"(?<!\d)-|\b\d+(?:\.\d+)?\b", clean[pack_match.end():] if pack_match else clean)
+        # Keep only numeric values (treat '-' column placeholders as 0)
+        col_nums = [0.0 if x == "-" else float(x) for x in num_tokens]
+        name_part = clean[: pack_match.start()].strip() if pack_match else re.sub(r"\b\d+(?:\.\d+)?\b.*$", "", clean).strip()
+        name_part = re.sub(r"^[\d.)\s-]+", "", name_part).strip()
         lower = clean.lower()
-        matched_prod = next((p for p in products if p.name.lower() in lower), None)
-        if not matched_prod:
+        matched_prod = _match_product(lower, name_part.lower(), products)
+
+        if not matched_prod and not (pack_match and len(col_nums) >= 3 and len(name_part) >= 3):
             continue
-        nums = [float(x) for x in re.findall(r"\b\d+(?:\.\d+)?\b", clean)]
+
+        display_name = matched_prod.name if matched_prod else name_part
+        pack_val = (
+            pack_match.group(0).upper()
+            if pack_match
+            else (getattr(matched_prod, "pack", None) or getattr(matched_prod, "unit_of_measure", None) or "10'S" if matched_prod else "10'S")
+        )
         batch_match = re.search(r"\b[A-Z]{1,4}\d{2,6}[A-Z0-9]*\b", clean)
+
+        # Standard 11-col Stock & Sales Analysis order:
+        # 0:Opening, 1:Purchases, 2:SaleRet, 3:ReplIn, 4:TotalStock, 5:Sales, 6:PurRet, 7:ReplOut, 8:Closing, 9:ReOrder, 10:Scrap
+        opening = col_nums[0] if len(col_nums) >= 1 else 0
+        purchases = col_nums[1] if len(col_nums) >= 2 else 0
+        sale_ret = col_nums[2] if len(col_nums) >= 3 else 0
+        repl_in = col_nums[3] if len(col_nums) >= 4 else 0
+        sales = col_nums[5] if len(col_nums) >= 6 else (col_nums[1] if len(col_nums) == 2 else 0)
+        pur_ret = col_nums[6] if len(col_nums) >= 7 else 0
+        repl_out = col_nums[7] if len(col_nums) >= 8 else 0
+        scrap = col_nums[10] if len(col_nums) >= 11 else 0
+
         preview_rows.append({
             "raw_line": clean,
-            "product_id": str(matched_prod.id),
-            "product_name": matched_prod.name,
-            "pack_size": getattr(matched_prod, "pack", None) or getattr(matched_prod, "unit_of_measure", None) or "10'S",
+            "product_id": str(matched_prod.id) if matched_prod else None,
+            "product_name": display_name,
+            "pack_size": pack_val,
             "batch_number": batch_match.group(0) if batch_match else "",
-            "opening_stock": nums[0] if len(nums) >= 1 else 0,
-            "purchases": nums[1] if len(nums) >= 2 else 0,
-            "sale_return": nums[2] if len(nums) >= 3 else 0,
-            "repl_in": nums[3] if len(nums) >= 4 else 0,
-            "sales": nums[5] if len(nums) >= 6 else (nums[1] if len(nums) == 2 else 0),
-            "purchase_return": nums[6] if len(nums) >= 7 else 0,
-            "repl_out": nums[7] if len(nums) >= 8 else 0,
-            "scrap_qty": nums[10] if len(nums) >= 11 else 0,
+            "opening_stock": opening,
+            "purchases": purchases,
+            "sale_return": sale_ret,
+            "repl_in": repl_in,
+            "sales": sales,
+            "purchase_return": pur_ret,
+            "repl_out": repl_out,
+            "scrap_qty": scrap,
             "transaction_type": "opening",
-            "quantity": nums[-1] if nums else 0,
-            "unit_rate": float(matched_prod.current_pts or matched_prod.current_ptr or 0),
-            "confidence": "high" if nums else "review",
+            "quantity": col_nums[-1] if col_nums else 0,
+            "unit_rate": float(matched_prod.current_pts or matched_prod.current_ptr or 0) if matched_prod else 0.0,
+            "confidence": "high" if matched_prod and col_nums else "review",
         })
 
     if not preview_rows:
         # Provide top company products as editable draft rows when image OCR yields no text lines
         for p in products[:10]:
             preview_rows.append({
-                "raw_line": file.filename or "Uploaded stock sheet",
+                "raw_line": filename,
                 "product_id": str(p.id),
                 "product_name": p.name,
                 "pack_size": getattr(p, "pack", None) or getattr(p, "unit_of_measure", None) or "10'S",
@@ -1703,9 +1782,10 @@ async def extract_stockist_stock_ocr(
             })
 
     return {
-        "filename": file.filename,
+        "filename": filename,
         "ocr_engine": ocr_engine,
-        "raw_text": extracted_text[:2000],
+        "detected_party_name": detected_party_name,
+        "raw_text": extracted_text[:4000],
         "requires_review": True,
         "items": preview_rows,
     }

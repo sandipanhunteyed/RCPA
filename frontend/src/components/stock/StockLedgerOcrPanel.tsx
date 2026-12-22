@@ -59,6 +59,7 @@ export function StockLedgerOcrPanel() {
 
   const [ocrPreview, setOcrPreview] = useState<OcrPreviewRow[] | null>(null);
   const [ocrEngine, setOcrEngine] = useState("");
+  const [ocrScanning, setOcrScanning] = useState(false);
 
   const retailers = useQuery({ queryKey: ["retailers", "ledger"], queryFn: () => api<PageType<Retailer>>("/retailers?page=1&size=200") });
   const products = useQuery({ queryKey: ["products", "ledger"], queryFn: () => api<PageType<Product>>("/products?page=1&size=200") });
@@ -163,25 +164,101 @@ export function StockLedgerOcrPanel() {
     await qc.invalidateQueries({ queryKey: ["stock-ledger"] });
   }
 
+  async function extractImageTextWithAutoRotate(file: File): Promise<string> {
+    if (!file.type.startsWith("image/")) return "";
+    const { createWorker } = await import("tesseract.js");
+    const imgUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = reject;
+        el.src = imgUrl;
+      });
+      const renderRotated = (deg: number): HTMLCanvasElement => {
+        const canvas = document.createElement("canvas");
+        const swap = deg === 90 || deg === 270;
+        const maxDim = 1800;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        canvas.width = swap ? h : w;
+        canvas.height = swap ? w : h;
+        const ctx = canvas.getContext("2d")!;
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((deg * Math.PI) / 180);
+        ctx.drawImage(img, -w / 2, -h / 2, w, h);
+        return canvas;
+      };
+      const worker = await createWorker("eng");
+      try {
+        let bestText = "";
+        let bestScore = -1;
+        for (const deg of [0, 270, 90, 180]) {
+          const canvas = renderRotated(deg);
+          const { data } = await worker.recognize(canvas);
+          const txt = (data.text || "").trim();
+          const packHits = (txt.match(/\b(\d+\s*['’]?[sS]|\d+\s*(?:GM|ML)|TUBE|BOTTLE)\b/gi) || []).length;
+          const wordHits = (txt.match(/[A-Za-z]{3,}/g) || []).length;
+          const score = packHits * 25 + wordHits + (data.confidence || 0) * 0.5;
+          if (score > bestScore) {
+            bestScore = score;
+            bestText = txt;
+          }
+          // Stop early if 0 deg already clearly extracted a stock table
+          if (deg === 0 && packHits >= 3 && wordHits >= 15) break;
+        }
+        return bestText;
+      } finally {
+        await worker.terminate();
+      }
+    } finally {
+      URL.revokeObjectURL(imgUrl);
+    }
+  }
+
   async function handleOcrUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const fd = new FormData();
-    fd.append("file", file);
-    const token = getToken();
-    const res = await fetch("/api/stock-statements/ocr-extract", {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: fd,
-    });
-    if (!res.ok) {
-      toast({ title: "OCR extraction failed", tone: "error" });
-      return;
+    setOcrScanning(true);
+    try {
+      let extractedText = "";
+      if (file.type.startsWith("image/")) {
+        toast({ title: "Scanning stock sheet image (auto-checking orientation)...", tone: "info" });
+        try {
+          extractedText = await extractImageTextWithAutoRotate(file);
+        } catch {
+          extractedText = "";
+        }
+      }
+      const fd = new FormData();
+      fd.append("file", file);
+      if (extractedText) {
+        fd.append("raw_text", extractedText);
+      }
+      const token = getToken();
+      const res = await fetch("/api/stock-statements/ocr-extract", {
+        method: "POST",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        body: fd,
+      });
+      if (!res.ok) {
+        toast({ title: "OCR extraction failed", tone: "error" });
+        return;
+      }
+      const json = await res.json();
+      setOcrEngine(json.ocr_engine);
+      setOcrPreview(json.items || []);
+      if (json.detected_party_name && !retailerId) {
+        const needle = String(json.detected_party_name).toLowerCase();
+        const found = (retailers.data?.items ?? []).find((r) => r.name.toLowerCase().includes(needle) || needle.includes(r.name.toLowerCase()));
+        if (found) setRetailerId(found.id);
+      }
+      toast({ title: `Extracted ${json.items?.length ?? 0} row(s) — review & edit before confirming`, tone: "success" });
+    } finally {
+      setOcrScanning(false);
+      e.target.value = "";
     }
-    const json = await res.json();
-    setOcrEngine(json.ocr_engine);
-    setOcrPreview(json.items || []);
-    toast({ title: "OCR extracted — review & edit Stock & Sales Analysis rows before confirming", tone: "success" });
   }
 
   async function confirmOcr() {
@@ -219,6 +296,8 @@ export function StockLedgerOcrPanel() {
     toast({ title: `Posted ${res.saved_count} verified OCR stock record(s)`, tone: "success" });
     setOcrPreview(null);
     await qc.invalidateQueries({ queryKey: ["stock-ledger"] });
+    await qc.invalidateQueries({ queryKey: ["retailers-live-stock"] });
+    await qc.invalidateQueries({ queryKey: ["company-inventory"] });
   }
 
   return (
@@ -233,9 +312,9 @@ export function StockLedgerOcrPanel() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-brand-600 bg-white px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50">
-            <Camera size={14} /> Upload Stock Sheet Image (OCR)
-            <input type="file" accept="image/*,.csv,.txt" className="hidden" onChange={handleOcrUpload} />
+          <label className={`inline-flex cursor-pointer items-center gap-2 rounded-lg border border-brand-600 bg-white px-3 py-2 text-xs font-semibold text-brand-700 hover:bg-brand-50 ${ocrScanning ? "opacity-60 pointer-events-none" : ""}`}>
+            <Camera size={14} /> {ocrScanning ? "Scanning Image..." : "Upload Stock Sheet Image (OCR)"}
+            <input type="file" accept="image/*,.csv,.txt,.xlsx" className="hidden" onChange={handleOcrUpload} disabled={ocrScanning} />
           </label>
           <Button variant="secondary" size="sm" onClick={() => window.print()}>
             <Printer size={14} /> Print Statement

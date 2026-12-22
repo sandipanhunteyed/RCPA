@@ -25,6 +25,7 @@ type LedgerSummary = {
   transfers_net: number;
   adjustments: number;
   closing_stock: number;
+  unit_rate?: number;
 };
 
 type OcrPreviewRow = {
@@ -91,7 +92,7 @@ export function StockLedgerOcrPanel() {
     return (ledger.data?.summary ?? []).map((s) => {
       const p = productMeta.get(s.product_name.toLowerCase());
       const pack = (p as { pack?: string; unit_of_measure?: string } | undefined)?.pack || (p as { unit_of_measure?: string } | undefined)?.unit_of_measure || "10'S";
-      const rate = Number(p?.current_pts ?? p?.current_ptr ?? 0);
+      const rate = Number(p?.current_pts ?? p?.current_ptr ?? s.unit_rate ?? 0);
       const saleRet = s.returns;
       const replIn = Math.max(0, s.transfers_net);
       const totalStock = s.opening + s.purchases + saleRet + replIn;

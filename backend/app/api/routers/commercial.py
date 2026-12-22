@@ -1539,8 +1539,79 @@ async def list_stock_ledger(
     if transaction_type:
         stmt = stmt.where(StockLedgerTransaction.transaction_type == transaction_type)
     rows = list((await db.scalars(stmt.order_by(desc(StockLedgerTransaction.transaction_date), desc(StockLedgerTransaction.created_at)).limit(400))).all())
+    summary = _compute_ledger_summary(rows)
+
+    # Also include non-cancelled party orders as purchases when no manual purchase entry exists for that party+product
+    if not transaction_type or transaction_type == "purchase":
+        ord_stmt = select(Order).where(Order.company_id == user.company_id, Order.status != OrderStatus.CANCELLED)
+        if retailer_id:
+            ord_stmt = ord_stmt.where(Order.retailer_id == retailer_id)
+        else:
+            ord_stmt = ord_stmt.where(Order.retailer_id.is_not(None))
+        orders = list((await db.scalars(ord_stmt)).all())
+        prod_ids = {it.product_id for o in orders for it in o.items if it.product_id}
+        prod_map = (
+            {p.id: p for p in (await db.scalars(select(Product).where(Product.id.in_(list(prod_ids))))).all()}
+            if prod_ids
+            else {}
+        )
+        summary_by_key: dict[tuple[str, str], dict] = {}
+        for b in summary:
+            summary_by_key[(b.get("retailer_id") or "company", (b.get("product_name") or "").strip().lower())] = b
+
+        order_qty_by_key: dict[tuple[str, str], dict] = {}
+        for o in orders:
+            if not o.retailer_id:
+                continue
+            rid_s = str(o.retailer_id)
+            for it in o.items:
+                p = prod_map.get(it.product_id) if it.product_id else None
+                pname = p.name if p else (getattr(it, "product_name", None) or "Item")
+                k = (rid_s, pname.strip().lower())
+                entry = order_qty_by_key.setdefault(
+                    k,
+                    {
+                        "retailer_id": rid_s,
+                        "product_id": str(it.product_id) if it.product_id else None,
+                        "product_name": pname,
+                        "qty": 0.0,
+                        "rate": float(it.unit_price or 0),
+                    },
+                )
+                entry["qty"] += float(it.quantity or 0)
+                if not entry["rate"] and it.unit_price:
+                    entry["rate"] = float(it.unit_price)
+
+        for k, odata in order_qty_by_key.items():
+            if odata["qty"] <= 0:
+                continue
+            existing = summary_by_key.get(k)
+            if existing is None:
+                summary.append({
+                    "retailer_id": odata["retailer_id"],
+                    "product_id": odata["product_id"],
+                    "product_name": odata["product_name"],
+                    "batch_number": None,
+                    "opening": 0.0,
+                    "purchases": round(odata["qty"], 2),
+                    "sales": 0.0,
+                    "returns": 0.0,
+                    "expiry": 0.0,
+                    "damaged": 0.0,
+                    "transfers_net": 0.0,
+                    "adjustments": 0.0,
+                    "closing_stock": round(odata["qty"], 2),
+                    "unit_rate": odata["rate"],
+                })
+            elif existing["purchases"] == 0:
+                existing["purchases"] = round(odata["qty"], 2)
+                existing["closing_stock"] = round(
+                    existing["opening"] + existing["purchases"] - existing["sales"] + existing["adjustments"], 2
+                )
+                existing["unit_rate"] = existing.get("unit_rate") or odata["rate"]
+
     return {
-        "summary": _compute_ledger_summary(rows),
+        "summary": summary,
         "transactions": [
             {
                 "id": str(r.id),

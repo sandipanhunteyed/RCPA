@@ -94,6 +94,21 @@ async def _generate_bills_for_month(db: AsyncSession, company_id: uuid.UUID, bil
         ).all()
     }
 
+    existing_bill_ids = [b.id for b in existing_bills.values()]
+    edited_bill_ids: set[uuid.UUID] = set()
+    if existing_bill_ids:
+        edited_rows = (
+            await db.scalars(
+                select(AuditLog.entity_id).where(
+                    AuditLog.company_id == company_id,
+                    AuditLog.entity_type == "party_bill",
+                    AuditLog.entity_id.in_(existing_bill_ids),
+                    AuditLog.action == "bill_edited",
+                )
+            )
+        ).all()
+        edited_bill_ids = {eid for eid in edited_rows if eid is not None}
+
     now = utcnow()
     seq = len(existing_bills) + 1
     for retailer_id, party_orders in grouped.items():
@@ -113,6 +128,9 @@ async def _generate_bills_for_month(db: AsyncSession, company_id: uuid.UUID, bil
             )
             seq += 1
             db.add(bill)
+        if bill.id is not None and bill.id in edited_bill_ids:
+            bill.orders_count = len(party_orders)
+            continue
         bill.orders_count = len(party_orders)
         bill.subtotal_amount = subtotal
         bill.discount_amount = discount
@@ -276,10 +294,33 @@ async def get_party_bill_statements(
             grand_total += o_tot
 
         mb = monthly_bills_by_ret.get(ret_id)
-        paid = mb.paid_amount if (mb and mb.paid_amount is not None) else Decimal("0.00")
-        balance = max(Decimal("0.00"), grand_total - paid)
-        bill_no = mb.bill_number if mb else f"BILL-{cycle_tag}-{idx:04d}"
-        status = mb.status if mb else "generated"
+        is_edited = False
+        if mb:
+            is_edited = (
+                await db.scalar(
+                    select(AuditLog.id)
+                    .where(
+                        AuditLog.company_id == user.company_id,
+                        AuditLog.entity_type == "party_bill",
+                        AuditLog.entity_id == mb.id,
+                        AuditLog.action == "bill_edited",
+                    )
+                    .limit(1)
+                )
+            ) is not None
+        if mb and is_edited:
+            discount = mb.discount_amount if mb.discount_amount is not None else discount
+            tax = mb.tax_amount if mb.tax_amount is not None else tax
+            grand_total = mb.total_amount if mb.total_amount is not None else grand_total
+            paid = mb.paid_amount if mb.paid_amount is not None else Decimal("0.00")
+            balance = mb.balance_amount if mb.balance_amount is not None else max(Decimal("0.00"), grand_total - paid)
+            bill_no = mb.bill_number
+            status = mb.status
+        else:
+            paid = mb.paid_amount if (mb and mb.paid_amount is not None) else Decimal("0.00")
+            balance = max(Decimal("0.00"), grand_total - paid)
+            bill_no = mb.bill_number if mb else f"BILL-{cycle_tag}-{idx:04d}"
+            status = mb.status if mb else "generated"
 
         # Cross-check against the party's latest stock statement
         latest_stmt = await db.scalar(
@@ -442,6 +483,77 @@ async def record_party_bill_payment(
                 "notes": data.notes,
                 "paid_at": utcnow().isoformat(),
                 "recorded_by": user.name,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(bill)
+    return bill
+
+
+class PartyBillUpdateRequest(BaseModel):
+    bill_number: str | None = Field(default=None, max_length=60)
+    discount_amount: Decimal | None = Field(default=None, ge=0)
+    tax_amount: Decimal | None = Field(default=None, ge=0)
+    total_amount: Decimal | None = Field(default=None, ge=0)
+    paid_amount: Decimal | None = Field(default=None, ge=0)
+    status: Literal["generated", "partial", "paid"] | None = None
+    notes: str | None = None
+
+
+@router.patch("/party-bills/{bill_id}", response_model=PartyMonthlyBillRead)
+async def update_party_bill(
+    bill_id: uuid.UUID,
+    data: PartyBillUpdateRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(require_permissions("attendance.manage")),
+) -> PartyMonthlyBill:
+    role_code = user.role.code if getattr(user, "role", None) else None
+    if role_code not in {"admin", "super_admin"}:
+        raise HTTPException(403, "Only admins can edit party bills")
+    bill = await db.scalar(
+        select(PartyMonthlyBill).where(PartyMonthlyBill.id == bill_id, PartyMonthlyBill.company_id == user.company_id)
+    )
+    if not bill:
+        raise HTTPException(404, "Bill not found")
+    if data.bill_number is not None and data.bill_number.strip():
+        bill.bill_number = data.bill_number.strip()
+    if data.discount_amount is not None:
+        bill.discount_amount = data.discount_amount
+    if data.tax_amount is not None:
+        bill.tax_amount = data.tax_amount
+    if data.total_amount is not None:
+        bill.total_amount = data.total_amount
+    if data.paid_amount is not None:
+        bill.paid_amount = data.paid_amount
+    if data.notes is not None:
+        bill.notes = data.notes
+    bill.balance_amount = max(Decimal("0.00"), (bill.total_amount or Decimal("0.00")) - (bill.paid_amount or Decimal("0.00")))
+    if data.status is not None:
+        bill.status = data.status
+    elif bill.balance_amount == 0 and (bill.total_amount or Decimal("0.00")) > 0:
+        bill.status = "paid"
+    elif (bill.paid_amount or Decimal("0.00")) > 0:
+        bill.status = "partial"
+    else:
+        bill.status = "generated"
+    db.add(
+        AuditLog(
+            company_id=user.company_id,
+            actor_id=user.id,
+            entity_type="party_bill",
+            entity_id=bill.id,
+            action="bill_edited",
+            after={
+                "bill_number": bill.bill_number,
+                "discount_amount": str(bill.discount_amount),
+                "tax_amount": str(bill.tax_amount),
+                "total_amount": str(bill.total_amount),
+                "paid_amount": str(bill.paid_amount),
+                "balance_amount": str(bill.balance_amount),
+                "status": bill.status,
+                "notes": bill.notes,
+                "edited_by": user.name,
             },
         )
     )

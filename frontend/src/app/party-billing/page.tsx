@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Download, Eye, Printer } from "lucide-react";
+import { ArrowRight, Download, Eye, Pencil, Printer } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -81,11 +81,20 @@ export default function PartyBillingPage() {
   const [selectedBill, setSelectedBill] = useState<BillStatement | null>(null);
   const [payingBillId, setPayingBillId] = useState<string | null>(null);
   const [payAmount, setPayAmount] = useState("");
+  const [editingBill, setEditingBill] = useState<BillStatement | null>(null);
+  const [editBillNumber, setEditBillNumber] = useState("");
+  const [editDiscount, setEditDiscount] = useState("0");
+  const [editTax, setEditTax] = useState("0");
+  const [editTotal, setEditTotal] = useState("0");
+  const [editPaid, setEditPaid] = useState("0");
+  const [editStatus, setEditStatus] = useState<"generated" | "partial" | "paid">("generated");
+  const [editNotes, setEditNotes] = useState("");
   const [enforceStock, setEnforceStock] = useState(false);
   const [dueFilter, setDueFilter] = useState<"all" | "due" | "partial" | "paid">("all");
   const [billSearch, setBillSearch] = useState("");
 
   const authUser = useQuery({ queryKey: ["me"], queryFn: me });
+  const isAdmin = authUser.data?.role === "admin" || authUser.data?.role === "super_admin";
   const company = useQuery({
     queryKey: ["company", authUser.data?.company_id],
     queryFn: () => api<CompanyInfo>(`/companies/${authUser.data!.company_id}`),
@@ -115,6 +124,41 @@ export default function PartyBillingPage() {
       toast({ title: "Payment recorded", tone: "success" });
     },
     onError: (e) => toast({ title: "Failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+  });
+
+  function startEditBill(b: BillStatement) {
+    setEditingBill(b);
+    setEditBillNumber(b.bill_number);
+    setEditDiscount(String(Number(b.discount_amount || 0)));
+    setEditTax(String(Number(b.tax_amount || 0)));
+    setEditTotal(String(Number(b.total_amount || 0)));
+    setEditPaid(String(Number(b.paid_amount || 0)));
+    const st = b.status === "paid" || b.status === "partial" ? b.status : "generated";
+    setEditStatus(st);
+    setEditNotes("");
+  }
+
+  const updateBill = useMutation({
+    mutationFn: () =>
+      api(`/party-bills/${editingBill!.bill_id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          bill_number: editBillNumber.trim() || undefined,
+          discount_amount: Number(editDiscount || 0),
+          tax_amount: Number(editTax || 0),
+          total_amount: Number(editTotal || 0),
+          paid_amount: Number(editPaid || 0),
+          status: editStatus,
+          notes: editNotes.trim() || undefined,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["party-bill-statements"] });
+      setEditingBill(null);
+      setSelectedBill(null);
+      toast({ title: "Party bill updated", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Update failed", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   const filteredBills = (statements.data ?? []).filter((b) => {
@@ -247,6 +291,108 @@ export default function PartyBillingPage() {
           </div>
         )}
 
+        {isAdmin && editingBill && (
+          <Card className="border-brand-200 p-4 print:hidden">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900">Edit Party Bill — {editingBill.retailer_name}</h2>
+                <p className="text-xs text-slate-500">
+                  Live Balance Due:{" "}
+                  <span className="font-semibold text-rose-700">
+                    Rs. {Math.max(0, Number(editTotal || 0) - Number(editPaid || 0)).toFixed(2)}
+                  </span>
+                </p>
+              </div>
+              <Button size="sm" variant="ghost" onClick={() => setEditingBill(null)}>
+                Cancel
+              </Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <label className="text-xs font-semibold text-slate-600">
+                Bill Number
+                <input
+                  value={editBillNumber}
+                  onChange={(e) => setEditBillNumber(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Discount (Rs.)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editDiscount}
+                  onChange={(e) => setEditDiscount(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Tax (Rs.)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editTax}
+                  onChange={(e) => setEditTax(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Total Amount (Rs.)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editTotal}
+                  onChange={(e) => setEditTotal(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Paid Amount (Rs.)
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editPaid}
+                  onChange={(e) => setEditPaid(e.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-xs font-semibold text-slate-600">
+                Status
+                <select
+                  value={editStatus}
+                  onChange={(e) => setEditStatus(e.target.value as "generated" | "partial" | "paid")}
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                >
+                  <option value="generated">Generated / Due</option>
+                  <option value="partial">Partial Due</option>
+                  <option value="paid">Paid</option>
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600 sm:col-span-2 lg:col-span-3">
+                Notes (Optional)
+                <input
+                  value={editNotes}
+                  onChange={(e) => setEditNotes(e.target.value)}
+                  placeholder="Reason for adjustment or correction..."
+                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
+                />
+              </label>
+            </div>
+            <div className="mt-3 flex items-center gap-2">
+              <Button size="sm" onClick={() => updateBill.mutate()} disabled={updateBill.isPending}>
+                {updateBill.isPending ? "Saving..." : "Save Changes"}
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => setEditingBill(null)}>
+                Cancel
+              </Button>
+            </div>
+          </Card>
+        )}
+
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900 print:hidden">
           <div className="flex flex-wrap items-center gap-2 font-medium">
             <Link href="/stock-statement" className="rounded bg-white px-2 py-0.5 border border-blue-200 hover:bg-blue-100">
@@ -363,6 +509,11 @@ export default function PartyBillingPage() {
                         <Button size="sm" variant="secondary" onClick={() => setSelectedBill(b)}>
                           <Eye size={13} /> View Bill
                         </Button>
+                        {isAdmin && b.bill_id && (
+                          <Button size="sm" variant="secondary" onClick={() => startEditBill(b)}>
+                            <Pencil size={13} /> Edit
+                          </Button>
+                        )}
                         {b.bill_id && Number(b.balance_amount) > 0 && (
                           payingBillId === b.bill_id ? (
                             <div className="flex items-center gap-1">
@@ -390,7 +541,7 @@ export default function PartyBillingPage() {
                 ))}
                 {(statements.data ?? []).length === 0 && (
                   <tr>
-                    <td colSpan={9} className="py-6 text-center text-slate-500">
+                    <td colSpan={10} className="py-6 text-center text-slate-500">
                       No orders found for {cycle === "monthly" ? month : `period ending ${anchorDate}`}. Pick another date/month or create orders from Retailer Visits.
                     </td>
                   </tr>

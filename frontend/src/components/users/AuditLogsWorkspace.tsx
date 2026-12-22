@@ -39,6 +39,7 @@ const defaultFilters: AuditFilters = {
 };
 
 const moduleLabels: Record<string, string> = {
+  navigation: "Navigation & Clicks",
   authentication: "Authentication",
   users: "Users & Employees",
   roles: "Roles & Permissions",

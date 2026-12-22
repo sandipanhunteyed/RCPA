@@ -308,6 +308,9 @@ async def record_event(
     )
     db.add(log)
     await db.flush()
+    active_req = request or get_current_request()
+    if active_req is not None:
+        active_req.state.audit_logged = True
     return log
 
 

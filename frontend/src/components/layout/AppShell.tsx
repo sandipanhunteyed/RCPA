@@ -251,6 +251,53 @@ function AppShellInner({ children }: { children: React.ReactNode }) {
     void requestLiveGps();
   }, [user]);
 
+  const lastTrackedPathRef = useRef<string>("");
+  useEffect(() => {
+    if (!user || !path) return;
+    if (lastTrackedPathRef.current === path) return;
+    lastTrackedPathRef.current = path;
+    void api("/audit-logs/client-event", {
+      method: "POST",
+      body: JSON.stringify({
+        module: "navigation",
+        action: "page.viewed",
+        entity_label: path,
+        description: `Opened page ${path}`,
+        route: path,
+      }),
+    }).catch(() => undefined);
+  }, [user, path]);
+
+  useEffect(() => {
+    if (!user) return;
+    let lastClickKey = "";
+    let lastClickAt = 0;
+    const onDocClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const el = target?.closest("button, a") as HTMLElement | null;
+      if (!el) return;
+      const rawLabel = (el.getAttribute("aria-label") || el.innerText || "").replace(/\s+/g, " ").trim();
+      if (!rawLabel || rawLabel.length > 100) return;
+      const key = `${path}::${rawLabel}`;
+      const now = Date.now();
+      if (key === lastClickKey && now - lastClickAt < 500) return;
+      lastClickKey = key;
+      lastClickAt = now;
+      void api("/audit-logs/client-event", {
+        method: "POST",
+        body: JSON.stringify({
+          module: "navigation",
+          action: "ui.click",
+          entity_label: rawLabel.slice(0, 120),
+          description: `Clicked "${rawLabel.slice(0, 80)}" on ${path}`,
+          route: path,
+        }),
+      }).catch(() => undefined);
+    };
+    document.addEventListener("click", onDocClick, { capture: true });
+    return () => document.removeEventListener("click", onDocClick, { capture: true });
+  }, [user, path]);
+
   useLayoutEffect(() => {
     if (auth.isLoading) return;
     const el = navScrollRef.current;

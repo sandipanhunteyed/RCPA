@@ -24,8 +24,11 @@ from app.api.routers import ta_expenses
 from app.api.routers import tour_plans
 from app.api.routers import visit_templates
 from app.core.config import settings
+from app.core.database import get_db
 from app.core.exceptions import register_exception_handlers
 from app.core.request_context import reset_current_request, set_current_request
+from app.core.security import decode_token_payload
+from app.services.audit_service import audit
 
 app = FastAPI(title=settings.app_name, version="1.0.0", openapi_url="/api/openapi.json", docs_url="/api/docs")
 app.add_middleware(
@@ -38,11 +41,80 @@ app.add_middleware(
 register_exception_handlers(app)
 
 
+def _infer_audit_module(path: str) -> tuple[str, str]:
+    clean = path.removeprefix("/api/").strip("/")
+    seg = clean.split("/")[0] if clean else "system"
+    mapping = {
+        "orders": ("order", "orders"),
+        "party-bills": ("party_bill", "billing"),
+        "mr-targets": ("mr_target", "targets"),
+        "inventory": ("inventory", "inventory"),
+        "stock-ledger": ("stock_ledger", "inventory"),
+        "stock-statements": ("stock_ledger", "inventory"),
+        "doctor-visits": ("doctor_visit", "visits"),
+        "stockist-visits": ("stockist_visit", "visits"),
+        "retailer-visits": ("retailer_visit", "visits"),
+        "meetings": ("field_meeting", "visits"),
+        "doctor-camps": ("doctor_camp", "camps"),
+        "doctor-brfs": ("doctor_brf", "brf"),
+        "doctor-calls": ("doctor_visit", "visits"),
+        "ta-expenses": ("ta_expense", "ta_expenses"),
+        "tour-plans": ("tour_plan", "tour_plans"),
+        "campaigns": ("campaign", "campaigns"),
+        "attendance": ("attendance", "attendance"),
+        "leaves": ("leave", "leave"),
+        "users": ("users", "users"),
+        "roles": ("roles", "roles"),
+        "companies": ("companies", "masters"),
+    }
+    if seg in mapping:
+        return mapping[seg]
+    return (seg.replace("-", "_"), seg.replace("-", "_"))
+
+
 @app.middleware("http")
 async def request_context_middleware(request: Request, call_next):
     token = set_current_request(request)
     try:
         response = await call_next(request)
+        path = request.url.path
+        should_auto_audit = (
+            path.startswith("/api/")
+            and not path.startswith("/api/auth/refresh")
+            and not path.startswith("/api/audit-logs")
+            and (request.method in {"POST", "PUT", "PATCH", "DELETE"} or "/export." in path)
+            and not getattr(request.state, "audit_logged", False)
+        )
+        if should_auto_audit:
+            auth_hdr = request.headers.get("authorization") or ""
+            if auth_hdr.lower().startswith("bearer "):
+                payload = decode_token_payload(auth_hdr.split(" ", 1)[1].strip())
+                if payload and payload.get("sub") and payload.get("company_id"):
+                    try:
+                        import uuid as _uuid
+                        uid = _uuid.UUID(str(payload["sub"]))
+                        cid = _uuid.UUID(str(payload["company_id"]))
+                        entity_type, mod = _infer_audit_module(path)
+                        st = "success" if response.status_code < 400 else ("denied" if response.status_code in (401, 403) else "failed")
+                        async for db in get_db():
+                            await audit(
+                                db,
+                                cid,
+                                uid,
+                                entity_type,
+                                None,
+                                f"{request.method.lower()}.{entity_type}",
+                                after={"path": path, "status_code": response.status_code},
+                                request=request,
+                                entity_label=path,
+                                description=f"{request.method} {path} (HTTP {response.status_code})",
+                                status=st,
+                                module=mod,
+                            )
+                            await db.commit()
+                            break
+                    except Exception:
+                        pass
     finally:
         reset_current_request(token)
     response.headers.setdefault("X-Request-ID", request.state.request_id)

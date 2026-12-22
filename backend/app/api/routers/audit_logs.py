@@ -5,14 +5,15 @@ import io
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import db_session, require_permissions
+from app.api.deps import current_user, db_session, require_permissions
 from app.models.user import User
 from app.schemas.audit import AuditLogDetail, AuditLogPage, AuditLogSummary
-from app.services.audit_service import export_audit_logs, get_audit_log, get_audit_summary, list_audit_logs
+from app.services.audit_service import audit, export_audit_logs, get_audit_log, get_audit_summary, list_audit_logs
 from app.services.export_service import xlsx_table_response
 
 router = APIRouter(prefix="/audit-logs", tags=["audit-logs"])
@@ -112,3 +113,35 @@ async def detail_route(
     if not item:
         raise HTTPException(404, "Audit log not found")
     return item
+
+
+class ClientAuditEventIn(BaseModel):
+    module: str = Field(default="navigation", max_length=60)
+    action: str = Field(min_length=1, max_length=80)
+    entity_label: str | None = Field(default=None, max_length=180)
+    description: str | None = Field(default=None, max_length=500)
+    route: str | None = Field(default=None, max_length=255)
+
+
+@router.post("/client-event")
+async def record_client_audit_event(
+    data: ClientAuditEventIn,
+    request: Request,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> dict[str, bool]:
+    await audit(
+        db,
+        user.company_id,
+        user.id,
+        "ui_activity",
+        None,
+        data.action,
+        after={"route": data.route, "label": data.entity_label},
+        request=request,
+        entity_label=data.entity_label,
+        description=data.description,
+        module=data.module,
+    )
+    await db.commit()
+    return {"ok": True}

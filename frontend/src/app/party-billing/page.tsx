@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Download, Eye, Pencil, Printer } from "lucide-react";
+import { ArrowRight, Download, Eye, Pencil, Printer, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -127,6 +127,7 @@ export default function PartyBillingPage() {
   });
 
   function startEditBill(b: BillStatement) {
+    setPayingBillId(null);
     setEditingBill(b);
     setEditBillNumber(b.bill_number);
     setEditDiscount(String(Number(b.discount_amount || 0)));
@@ -292,105 +293,113 @@ export default function PartyBillingPage() {
         )}
 
         {isAdmin && editingBill && (
-          <Card className="border-brand-200 p-4 print:hidden">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-bold text-slate-900">Edit Party Bill — {editingBill.retailer_name}</h2>
-                <p className="text-xs text-slate-500">
-                  Live Balance Due:{" "}
-                  <span className="font-semibold text-rose-700">
-                    Rs. {Math.max(0, Number(editTotal || 0) - Number(editPaid || 0)).toFixed(2)}
-                  </span>
-                </p>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm print:hidden"
+            onClick={() => setEditingBill(null)}
+          >
+            <Card
+              className="w-full max-w-xl border-brand-200 p-5 shadow-2xl dark:border-slate-300"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Edit Party Bill — {editingBill.retailer_name}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Live Balance Due:{" "}
+                    <span className="font-semibold text-rose-700">
+                      Rs. {Math.max(0, Number(editTotal || 0) - Number(editPaid || 0)).toFixed(2)}
+                    </span>
+                  </p>
+                </div>
+                <Button size="sm" variant="ghost" type="button" onClick={() => setEditingBill(null)} aria-label="Close">
+                  <X size={16} />
+                </Button>
               </div>
-              <Button size="sm" variant="ghost" onClick={() => setEditingBill(null)}>
-                Cancel
-              </Button>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <label className="text-xs font-semibold text-slate-600">
-                Bill Number
-                <input
-                  value={editBillNumber}
-                  onChange={(e) => setEditBillNumber(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Discount (Rs.)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editDiscount}
-                  onChange={(e) => setEditDiscount(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Tax (Rs.)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editTax}
-                  onChange={(e) => setEditTax(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Total Amount (Rs.)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editTotal}
-                  onChange={(e) => setEditTotal(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Paid Amount (Rs.)
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={editPaid}
-                  onChange={(e) => setEditPaid(e.target.value)}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-              <label className="text-xs font-semibold text-slate-600">
-                Status
-                <select
-                  value={editStatus}
-                  onChange={(e) => setEditStatus(e.target.value as "generated" | "partial" | "paid")}
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                >
-                  <option value="generated">Generated / Due</option>
-                  <option value="partial">Partial Due</option>
-                  <option value="paid">Paid</option>
-                </select>
-              </label>
-              <label className="text-xs font-semibold text-slate-600 sm:col-span-2 lg:col-span-3">
-                Notes (Optional)
-                <input
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  placeholder="Reason for adjustment or correction..."
-                  className="mt-1 w-full rounded border border-slate-200 px-2.5 py-1.5 text-sm font-normal"
-                />
-              </label>
-            </div>
-            <div className="mt-3 flex items-center gap-2">
-              <Button size="sm" onClick={() => updateBill.mutate()} disabled={updateBill.isPending}>
-                {updateBill.isPending ? "Saving..." : "Save Changes"}
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => setEditingBill(null)}>
-                Cancel
-              </Button>
-            </div>
-          </Card>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
+                  Bill Number
+                  <input
+                    value={editBillNumber}
+                    onChange={(e) => setEditBillNumber(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Discount (Rs.)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editDiscount}
+                    onChange={(e) => setEditDiscount(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Tax (Rs.)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editTax}
+                    onChange={(e) => setEditTax(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Total Amount (Rs.)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editTotal}
+                    onChange={(e) => setEditTotal(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Paid Amount (Rs.)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editPaid}
+                    onChange={(e) => setEditPaid(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
+                  Status
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as "generated" | "partial" | "paid")}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  >
+                    <option value="generated">Generated / Due</option>
+                    <option value="partial">Partial Due</option>
+                    <option value="paid">Paid</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold text-slate-600 sm:col-span-2">
+                  Notes (Optional)
+                  <input
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Reason for adjustment or correction..."
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <Button size="sm" variant="secondary" type="button" onClick={() => setEditingBill(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" type="button" onClick={() => updateBill.mutate()} disabled={updateBill.isPending}>
+                  {updateBill.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </Card>
+          </div>
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900 print:hidden">
@@ -510,7 +519,7 @@ export default function PartyBillingPage() {
                           <Eye size={13} /> View Bill
                         </Button>
                         {isAdmin && b.bill_id && (
-                          <Button size="sm" variant="secondary" onClick={() => startEditBill(b)}>
+                          <Button size="sm" variant="secondary" type="button" onClick={() => startEditBill(b)}>
                             <Pencil size={13} /> Edit
                           </Button>
                         )}

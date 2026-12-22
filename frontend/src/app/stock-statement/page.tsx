@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Download, PackagePlus, Printer, Upload } from "lucide-react";
+import { ArrowRight, Download, PackagePlus, Pencil, Printer, Upload, X } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { MasterImportDialog } from "@/components/masters/MasterImportDialog";
 import { StockLedgerOcrPanel } from "@/components/stock/StockLedgerOcrPanel";
@@ -270,6 +270,39 @@ export default function StockStatementPage() {
 
   const [viewMode, setViewMode] = useState<"inventory" | "statements">("inventory");
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [editingInv, setEditingInv] = useState<InventoryRow | null>(null);
+  const [editOpening, setEditOpening] = useState("0");
+  const [editPurchased, setEditPurchased] = useState("0");
+  const [editCurrent, setEditCurrent] = useState("0");
+  const [editReorder, setEditReorder] = useState("10");
+
+  function startEditInventory(inv: InventoryRow) {
+    setEditingInv(inv);
+    setEditOpening(String(Number(inv.opening_stock || 0)));
+    setEditPurchased(String(Number(inv.purchased_stock || 0)));
+    setEditCurrent(String(Number(inv.current_stock || 0)));
+    setEditReorder(String(Number(inv.reorder_level || 0)));
+  }
+
+  const updateInventory = useMutation({
+    mutationFn: () =>
+      api(`/inventory/${editingInv!.product_id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          opening_stock: Number(editOpening || 0),
+          purchased_stock: Number(editPurchased || 0),
+          current_stock: Number(editCurrent || 0),
+          reorder_level: Number(editReorder || 0),
+        }),
+      }),
+    onSuccess: () => {
+      toast({ title: "Inventory updated", tone: "success" });
+      setEditingInv(null);
+      qc.invalidateQueries({ queryKey: ["company-inventory"] });
+      qc.invalidateQueries({ queryKey: ["party-bill-statements"] });
+    },
+    onError: (e) => toast({ title: "Update failed", description: e instanceof Error ? e.message : "Could not update stock", tone: "error" }),
+  });
 
   const inventoryQ = useQuery({
     queryKey: ["company-inventory", periodFrom, periodTo],
@@ -356,6 +389,82 @@ export default function StockStatementPage() {
           </div>
         </div>
 
+        {editingInv && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm print:hidden"
+            onClick={() => setEditingInv(null)}
+          >
+            <Card
+              className="w-full max-w-md border-brand-200 p-5 shadow-2xl dark:border-slate-300"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mb-4 flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-bold text-slate-900">Edit Inventory — {editingInv.name}</h2>
+                  <p className="mt-0.5 text-xs text-slate-500">Update opening, stock in, available stock, and reorder level.</p>
+                </div>
+                <Button size="sm" variant="ghost" type="button" onClick={() => setEditingInv(null)} aria-label="Close">
+                  <X size={16} />
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs font-semibold text-slate-600">
+                  Opening Stock
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editOpening}
+                    onChange={(e) => setEditOpening(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Stock In (Purchased)
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editPurchased}
+                    onChange={(e) => setEditPurchased(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Available Stock
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editCurrent}
+                    onChange={(e) => setEditCurrent(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+                <label className="text-xs font-semibold text-slate-600">
+                  Reorder Level
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editReorder}
+                    onChange={(e) => setEditReorder(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-normal text-slate-900 dark:border-slate-300 dark:bg-slate-50"
+                  />
+                </label>
+              </div>
+              <div className="mt-4 flex items-center justify-end gap-2">
+                <Button size="sm" variant="secondary" type="button" onClick={() => setEditingInv(null)}>
+                  Cancel
+                </Button>
+                <Button size="sm" type="button" onClick={() => updateInventory.mutate()} disabled={updateInventory.isPending}>
+                  {updateInventory.isPending ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </Card>
+          </div>
+        )}
+
         {viewMode === "inventory" && (
           <Card className="p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3 print:hidden">
@@ -381,7 +490,7 @@ export default function StockStatementPage() {
                     <th className="px-3 py-2 text-right">Available Stock</th>
                     <th className="px-3 py-2 text-right">Value (Rs.)</th>
                     <th className="px-3 py-2 text-center">Status</th>
-                    <th className="px-3 py-2 text-left print:hidden">Add Stock In</th>
+                    <th className="px-3 py-2 text-left print:hidden">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -433,6 +542,14 @@ export default function StockStatementPage() {
                               onClick={() => adjustInventory.mutate({ product_id: inv.product_id, action: "stock_in", quantity: Number(draft) })}
                             >
                               <PackagePlus size={13} /> + Stock In
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              type="button"
+                              onClick={() => startEditInventory(inv)}
+                            >
+                              <Pencil size={13} /> Edit
                             </Button>
                           </div>
                         </td>

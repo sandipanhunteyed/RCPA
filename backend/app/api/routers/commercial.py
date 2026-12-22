@@ -506,7 +506,7 @@ async def update_party_bill(
     bill_id: uuid.UUID,
     data: PartyBillUpdateRequest,
     db: AsyncSession = Depends(db_session),
-    user: User = Depends(require_permissions("attendance.manage")),
+    user: User = Depends(require_permissions("orders.view")),
 ) -> PartyMonthlyBill:
     role_code = user.role.code if getattr(user, "role", None) else None
     if role_code not in {"admin", "super_admin"}:
@@ -1310,6 +1310,58 @@ async def adjust_inventory(
     elif data.action == "set_reorder":
         p.reorder_level = max(Decimal("0.00"), qty)
 
+    await db.commit()
+    await db.refresh(p)
+    rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
+    curr = p.current_stock or Decimal("0.00")
+    reord = p.reorder_level or Decimal("10.00")
+    st = "out_of_stock" if curr <= Decimal("0.00") else ("low_stock" if curr <= reord else "in_stock")
+    return InventoryItemRead(
+        product_id=p.id,
+        name=p.name,
+        sku=p.sku,
+        pack=getattr(p, "pack", None) or getattr(p, "unit_of_measure", None),
+        unit_rate=rate,
+        opening_stock=p.opening_stock or Decimal("0.00"),
+        purchased_stock=p.purchased_stock or Decimal("0.00"),
+        sold_qty=Decimal("0.00"),
+        current_stock=curr,
+        reorder_level=reord,
+        stock_value=(curr * rate).quantize(Decimal("0.01")),
+        stock_status=st,
+    )
+
+
+class InventoryUpdateRequest(BaseModel):
+    opening_stock: Decimal | None = Field(default=None, ge=0)
+    purchased_stock: Decimal | None = Field(default=None, ge=0)
+    current_stock: Decimal | None = Field(default=None, ge=0)
+    reorder_level: Decimal | None = Field(default=None, ge=0)
+
+
+@router.patch("/inventory/{product_id}", response_model=InventoryItemRead)
+async def update_inventory(
+    product_id: uuid.UUID,
+    data: InventoryUpdateRequest,
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> InventoryItemRead:
+    role_code = user.role.code if getattr(user, "role", None) else None
+    if role_code not in {"admin", "super_admin", "manager"}:
+        raise HTTPException(403, "Only admins/managers can edit inventory")
+    p = await db.scalar(
+        select(Product).where(Product.id == product_id, Product.company_id == user.company_id, Product.is_deleted.is_(False))
+    )
+    if not p:
+        raise HTTPException(404, "Product not found")
+    if data.opening_stock is not None:
+        p.opening_stock = max(Decimal("0.00"), data.opening_stock)
+    if data.purchased_stock is not None:
+        p.purchased_stock = max(Decimal("0.00"), data.purchased_stock)
+    if data.current_stock is not None:
+        p.current_stock = max(Decimal("0.00"), data.current_stock)
+    if data.reorder_level is not None:
+        p.reorder_level = max(Decimal("0.00"), data.reorder_level)
     await db.commit()
     await db.refresh(p)
     rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")

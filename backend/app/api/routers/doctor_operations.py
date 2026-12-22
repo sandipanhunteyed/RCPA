@@ -11,6 +11,7 @@ from app.models.doctor_operations import DoctorBrf, DoctorCall, DoctorCamp
 from app.models.master import Doctor
 from app.models.user import User
 from app.services.hierarchy_snapshot_service import build_hierarchy_snapshot
+from app.services.notification_service import notification_service
 from app.schemas.doctor_operations import (
     DoctorBrfCreate,
     DoctorBrfRead,
@@ -86,6 +87,18 @@ async def create_doctor_camp(
     db.add(camp)
     await db.commit()
     await db.refresh(camp)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="opd_camp_logged",
+        title=f"OPD Camp logged by {user.name}",
+        message=f"{user.name} logged OPD Camp with {camp.doctor_name} at {camp.venue} ({camp.patients_attended} patients).",
+        severity="info",
+        entity_type="doctor_camp",
+        entity_id=camp.id,
+        action_url="/camps",
+    )
     return camp
 
 
@@ -219,6 +232,18 @@ async def create_doctor_brf(
     db.add(brf)
     await db.commit()
     await db.refresh(brf)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="doctor_brf_submitted",
+        title=f"Doctor BRF submitted by {user.name}",
+        message=f"{user.name} submitted Doctor BRF for Rs. {brf.requested_amount} ({brf.purpose}).",
+        severity="info",
+        entity_type="doctor_brf",
+        entity_id=brf.id,
+        action_url="/doctor-brf",
+    )
     return brf
 
 
@@ -241,4 +266,16 @@ async def review_doctor_brf(
     brf.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(brf)
+    await notification_service.safe_notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=brf.user_id,
+        type=f"doctor_brf_{brf.status}",
+        title=f"Doctor BRF {brf.status.replace('_', ' ').title()}",
+        message=f"Your Doctor BRF ({brf.purpose}) was marked {brf.status} by {user.name}.",
+        severity="success" if brf.status == "approved" else "warning",
+        entity_type="doctor_brf",
+        entity_id=brf.id,
+        action_url="/doctor-brf",
+    )
     return brf

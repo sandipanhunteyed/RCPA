@@ -11,6 +11,7 @@ from app.api.deps import current_user, db_session, require_module
 from app.core.security import utcnow
 from app.models.ta_expense import TaExpense
 from app.models.user import RoleCode, User
+from app.services.notification_service import notification_service
 
 router = APIRouter(tags=["ta-expenses"], dependencies=[Depends(require_module("ta_expenses"))])
 
@@ -125,6 +126,18 @@ async def create_ta_expense(
     db.add(row)
     await db.commit()
     await db.refresh(row)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="ta_expense_submitted",
+        title=f"TA / Expense claim by {user.name}",
+        message=f"{user.name} submitted TA/Expense claim for Rs. {row.total_amount} on {row.claim_date}.",
+        severity="info",
+        entity_type="ta_expense",
+        entity_id=row.id,
+        action_url="/ta-approvals",
+    )
     return _to_read(row)
 
 
@@ -144,6 +157,18 @@ async def approve_ta_expense(
     row.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(row)
+    await notification_service.safe_notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=row.user_id,
+        type="ta_expense_approved",
+        title="TA / Expense Claim Approved",
+        message=f"Your TA/Expense claim for Rs. {row.total_amount} ({row.claim_date}) was approved by {user.name}.",
+        severity="success",
+        entity_type="ta_expense",
+        entity_id=row.id,
+        action_url="/ta-expenses",
+    )
     return _to_read(row)
 
 
@@ -163,4 +188,16 @@ async def reject_ta_expense(
     row.reviewed_at = utcnow()
     await db.commit()
     await db.refresh(row)
+    await notification_service.safe_notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=row.user_id,
+        type="ta_expense_rejected",
+        title="TA / Expense Claim Rejected",
+        message=f"Your TA/Expense claim for Rs. {row.total_amount} ({row.claim_date}) was rejected by {user.name}.",
+        severity="warning",
+        entity_type="ta_expense",
+        entity_id=row.id,
+        action_url="/ta-expenses",
+    )
     return _to_read(row)

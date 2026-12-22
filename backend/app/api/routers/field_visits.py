@@ -16,6 +16,7 @@ from app.models.master import Doctor, Retailer
 from app.models.user import User
 from app.models.visit_template import VisitTemplate, VisitTemplateVersion
 from app.services.hierarchy_snapshot_service import build_hierarchy_snapshot, get_visible_user_ids
+from app.services.notification_service import notification_service
 
 router = APIRouter(tags=["field-visits"])
 
@@ -237,6 +238,18 @@ async def create_doctor_visit(
     db.add(visit)
     await db.commit()
     await db.refresh(visit)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="doctor_visit_submitted",
+        title=f"Doctor Visit by {user.name}",
+        message=f"{user.name} submitted Doctor Visit ({visit.visit_reference}) on {visit.visit_date}.",
+        severity="info",
+        entity_type="doctor_visit",
+        entity_id=visit.id,
+        action_url="/submitted-visits",
+    )
     return _serialize_doctor_visit(visit)
 
 
@@ -426,6 +439,18 @@ async def create_stockist_visit(
     db.add(visit)
     await db.commit()
     await db.refresh(visit)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="stockist_visit_submitted",
+        title=f"Stockist Visit by {user.name}",
+        message=f"{user.name} submitted Stockist Visit ({visit.visit_reference}) on {visit.visit_date}.",
+        severity="info",
+        entity_type="stockist_visit",
+        entity_id=visit.id,
+        action_url="/submitted-visits",
+    )
     return _serialize_stockist_visit(visit)
 
 
@@ -574,6 +599,18 @@ async def create_meeting(
     db.add(meeting)
     await db.commit()
     await db.refresh(meeting)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="meeting_logged",
+        title=f"{meeting.meeting_type} logged by {user.name}",
+        message=f"{user.name} logged {meeting.meeting_type}: {meeting.title} on {meeting.meeting_date}.",
+        severity="info",
+        entity_type="field_meeting",
+        entity_id=meeting.id,
+        action_url="/training" if meeting.meeting_type == "Training" else "/meetings",
+    )
     return _serialize_meeting(meeting)
 
 

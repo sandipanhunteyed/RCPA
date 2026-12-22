@@ -76,13 +76,17 @@ class NotificationService:
         return sent
 
     async def notify_managers_for_company(self, db: AsyncSession, *, company_id: uuid.UUID, subject_user: User, payload_builder) -> list[Notification]:
-        recipients: list[User] = []
+        recipients_by_id: dict[uuid.UUID, User] = {}
         if subject_user.manager_id:
             manager = await db.get(User, subject_user.manager_id)
             if manager and manager.company_id == company_id and manager.is_active and not manager.is_deleted:
-                recipients = [manager]
-        if not recipients:
-            recipients = list((await db.scalars(select(User).join(Role, User.role_id == Role.id).where(User.company_id == company_id, User.is_active.is_(True), User.is_deleted.is_(False), Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value])))).all())
+                recipients_by_id[manager.id] = manager
+        admins = list((await db.scalars(select(User).join(Role, User.role_id == Role.id).where(User.company_id == company_id, User.is_active.is_(True), User.is_deleted.is_(False), Role.code.in_([RoleCode.ADMIN.value, RoleCode.SUPER_ADMIN.value])))).all())
+        for admin in admins:
+            recipients_by_id[admin.id] = admin
+        recipients = list(recipients_by_id.values())
+        if len(recipients) > 1:
+            recipients = [u for u in recipients if u.id != subject_user.id]
         sent: list[Notification] = []
         for user in recipients:
             payload = payload_builder(user)
@@ -90,6 +94,66 @@ class NotificationService:
             if result:
                 sent.append(result)
         return sent
+
+    async def safe_notify_managers(
+        self,
+        db: AsyncSession,
+        *,
+        company_id: uuid.UUID,
+        subject_user: User,
+        type: str,
+        title: str,
+        message: str,
+        severity: str = "info",
+        entity_type: str | None = None,
+        entity_id: uuid.UUID | None = None,
+        action_url: str | None = None,
+    ) -> list[Notification]:
+        return await self.notify_managers_for_company(
+            db,
+            company_id=company_id,
+            subject_user=subject_user,
+            payload_builder=lambda recipient: NotificationCreate(
+                recipient_user_id=recipient.id,
+                type=type,
+                title=title[:180],
+                message=message,
+                severity=severity,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                action_url=action_url,
+            ),
+        )
+
+    async def safe_notify_user(
+        self,
+        db: AsyncSession,
+        *,
+        company_id: uuid.UUID,
+        recipient_user_id: uuid.UUID,
+        type: str,
+        title: str,
+        message: str,
+        severity: str = "info",
+        entity_type: str | None = None,
+        entity_id: uuid.UUID | None = None,
+        action_url: str | None = None,
+    ) -> Notification | None:
+        return await self.notify_user(
+            db,
+            company_id=company_id,
+            recipient_user_id=recipient_user_id,
+            payload=NotificationCreate(
+                recipient_user_id=recipient_user_id,
+                type=type,
+                title=title[:180],
+                message=message,
+                severity=severity,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                action_url=action_url,
+            ),
+        )
 
     async def mark_read(self, db: AsyncSession, *, company_id: uuid.UUID, user_id: uuid.UUID, notification_id: uuid.UUID) -> Notification | None:
         notification = await notification_repo.get_notification(db, company_id=company_id, user_id=user_id, notification_id=notification_id)

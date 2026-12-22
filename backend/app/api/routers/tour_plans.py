@@ -14,6 +14,7 @@ from app.models.tour_plan import MonthlyTourPlan, TourPlanDay
 from app.models.user import RoleCode, User
 from app.services.audit_service import audit
 from app.services.hierarchy_snapshot_service import get_visible_user_ids
+from app.services.notification_service import notification_service
 
 
 async def _require_tour_plan_module(user: User = Depends(current_user)) -> User:
@@ -250,6 +251,18 @@ async def submit_tour_plan(plan_id: uuid.UUID, db: AsyncSession = Depends(db_ses
     await audit(db, user.company_id, user.id, "tour_plan", plan.id, "tour_plan.submitted")
     await db.commit()
     await db.refresh(plan)
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="tour_plan_submitted",
+        title=f"MTP submitted by {user.name}",
+        message=f"{user.name} submitted Monthly Tour Plan for {plan.plan_month}.",
+        severity="info",
+        entity_type="tour_plan",
+        entity_id=plan.id,
+        action_url="/tour-plans",
+    )
     return plan
 
 
@@ -269,6 +282,18 @@ async def review_tour_plan(
     await audit(db, user.company_id, user.id, "tour_plan", plan.id, f"tour_plan.{data.status}", after={"review_notes": data.review_notes})
     await db.commit()
     await db.refresh(plan)
+    await notification_service.safe_notify_user(
+        db,
+        company_id=user.company_id,
+        recipient_user_id=plan.user_id,
+        type=f"tour_plan_{data.status}",
+        title=f"MTP {data.status.title()} ({plan.plan_month})",
+        message=f"Your Monthly Tour Plan for {plan.plan_month} was {data.status} by {user.name}.",
+        severity="success" if data.status == "approved" else "warning",
+        entity_type="tour_plan",
+        entity_id=plan.id,
+        action_url="/tour-plans",
+    )
     return plan
 
 
@@ -395,6 +420,18 @@ async def submit_tour_plan_deviation(
     day.deviation_approval_status = "pending" if data.deviation_status != "completed" else "approved"
     await audit(db, user.company_id, user.id, "tour_plan_day", day.id, "deviation.submitted", after=data.model_dump(mode="json"))
     await db.commit()
+    await notification_service.safe_notify_managers(
+        db,
+        company_id=user.company_id,
+        subject_user=user,
+        type="tour_deviation_submitted",
+        title=f"Tour Deviation submitted by {user.name}",
+        message=f"{user.name} logged a {data.deviation_status} deviation for {day.plan_date}: {day.deviation_reason}",
+        severity="warning",
+        entity_type="tour_plan_day",
+        entity_id=day.id,
+        action_url="/tour-plans",
+    )
     return {"id": str(day.id), "deviation_status": day.deviation_status, "deviation_approval_status": day.deviation_approval_status}
 
 
@@ -415,6 +452,20 @@ async def review_tour_plan_deviation(
     day.deviation_review_notes = data.review_notes
     await audit(db, user.company_id, user.id, "tour_plan_day", day.id, f"deviation.{data.status}", after=data.model_dump(mode="json"))
     await db.commit()
+    plan = await db.get(MonthlyTourPlan, day.tour_plan_id)
+    if plan:
+        await notification_service.safe_notify_user(
+            db,
+            company_id=user.company_id,
+            recipient_user_id=plan.user_id,
+            type=f"tour_deviation_{data.status}",
+            title=f"Tour Deviation {data.status.title()}",
+            message=f"Your tour deviation for {day.plan_date} was {data.status} by {user.name}.",
+            severity="success" if data.status == "approved" else "warning",
+            entity_type="tour_plan_day",
+            entity_id=day.id,
+            action_url="/tour-plans",
+        )
     return {"id": str(day.id), "deviation_approval_status": day.deviation_approval_status}
 
 

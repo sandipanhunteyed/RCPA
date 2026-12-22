@@ -13,6 +13,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import assert_role, current_user, db_session
 from app.core.security import utcnow
+from app.schemas.notification import NotificationCreate
+from app.services.notification_service import notification_service
 from app.models.campaign import (
     Campaign,
     CampaignAudienceType,
@@ -1129,6 +1131,35 @@ async def submit_public_patient_lead(
         .values(scan_count=CampaignDoctorQr.scan_count + 1)
     )
     await db.commit()
+    lead_msg = f"Patient {lead.patient_name} ({lead.phone}) registered{f' for {lead.doctor_name}' if lead.doctor_name else ''}."
+    if qr.mr_user_id:
+        await notification_service.safe_notify_user(
+            db,
+            company_id=qr.company_id,
+            recipient_user_id=qr.mr_user_id,
+            type="campaign_patient_lead",
+            title="New Campaign QR Patient Lead",
+            message=lead_msg,
+            severity="success",
+            entity_type="campaign_patient_lead",
+            entity_id=lead.id,
+            action_url="/campaign-qr",
+        )
+    await notification_service.notify_role(
+        db,
+        company_id=qr.company_id,
+        role_codes=["admin", "super_admin"],
+        payload_builder=lambda recipient: NotificationCreate(
+            recipient_user_id=recipient.id,
+            type="campaign_patient_lead",
+            title="New Campaign QR Patient Lead",
+            message=lead_msg,
+            severity="info",
+            entity_type="campaign_patient_lead",
+            entity_id=lead.id,
+            action_url="/campaign-qr",
+        ),
+    )
     cfg = qr.form_config or {}
     custom_msg = (cfg.get("success_message") or "").strip()
     if not custom_msg:

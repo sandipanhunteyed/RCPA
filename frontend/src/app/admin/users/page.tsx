@@ -166,7 +166,8 @@ function UsersPageContent() {
     }
   }, [router, searchParams]);
 
-  const requestedTab = (searchParams.get("tab") as TabKey | null) ?? "users";
+  const rawTab = searchParams.get("tab");
+  const requestedTab = (rawTab === "audit" ? "audit-logs" : (rawTab as TabKey | null)) ?? "users";
   const fallbackTab = availableTabs[0]?.key ?? "users";
   const initialTab = availableTabs.some((item) => item.key === requestedTab) ? requestedTab : fallbackTab;
   const [tab, setTab] = useState<TabKey>(initialTab);

@@ -90,7 +90,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/admin/users?tab=users", label: "Employee Management", icon: Users, group: "Settings & Administration", module: "users", roles: ADMIN_ROLES },
   { href: "/admin/roles-permissions", label: "Roles & Permissions", icon: Users, group: "Settings & Administration", roles: ADMIN_ROLES },
   { href: "/admin/users?tab=hierarchy", label: "Reporting Hierarchy", icon: Users, group: "Settings & Administration", module: "users", roles: ADMIN_ROLES },
-  { href: "/admin/users?tab=audit", label: "Audit Logs", icon: FileText, group: "Settings & Administration", roles: ADMIN_ROLES },
+  { href: "/admin/users?tab=audit-logs", label: "Audit Logs", icon: FileText, group: "Settings & Administration", roles: ADMIN_ROLES },
   { href: "/admin/tenants", label: "Tenant Management", icon: Building2, group: "Settings & Administration", roles: ["super_admin"] },
 ];
 

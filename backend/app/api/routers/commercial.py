@@ -1518,6 +1518,8 @@ def _compute_ledger_summary(rows: list[StockLedgerTransaction]) -> list[dict]:
         elif r.transaction_type == "transfer_out":
             b["transfers_net"] -= q
             b["adjustments"] -= q
+        elif r.transaction_type == "purchase_return":
+            b["adjustments"] -= q
         elif r.transaction_type == "adjustment":
             b["adjustments"] += q
         b["closing_stock"] = round(b["opening"] + b["purchases"] - b["sales"] + b["adjustments"], 2)
@@ -1695,6 +1697,23 @@ async def extract_stockist_stock_ocr(
         (await db.scalars(select(Product).where(Product.company_id == user.company_id, Product.is_deleted.is_(False)))).all()
     )
     detected_party_name: str | None = None
+    detected_phone: str | None = None
+    detected_gstin: str | None = None
+    detected_period_from: str | None = None
+    detected_period_to: str | None = None
+    gst_m = re.search(r"\b\d{2}[A-Z]{5}\d{4}[A-Z]\d[A-Z\d]{2}\b", extracted_text)
+    if gst_m:
+        detected_gstin = gst_m.group(0)
+    phone_m = re.search(r"(?:Phone|Ph|Mob|Mobile)\s*[:.-]?\s*(\+?\d[\d\s-]{8,14}\d)", extracted_text, re.IGNORECASE)
+    if phone_m:
+        detected_phone = re.sub(r"\s+", "", phone_m.group(1))
+    per_m = re.search(r"(\d{2}[-/]\d{2}[-/]\d{4})\s*[-–to]+\s*(\d{2}[-/]\d{2}[-/]\d{4})", extracted_text)
+    if per_m:
+        def _to_iso(dstr: str) -> str:
+            parts = re.split(r"[-/]", dstr)
+            return f"{parts[2]}-{parts[1]}-{parts[0]}" if len(parts) == 3 else dstr
+        detected_period_from = _to_iso(per_m.group(1))
+        detected_period_to = _to_iso(per_m.group(2))
     preview_rows: list[dict] = []
 
     for line in extracted_text.splitlines():
@@ -1785,6 +1804,10 @@ async def extract_stockist_stock_ocr(
         "filename": filename,
         "ocr_engine": ocr_engine,
         "detected_party_name": detected_party_name,
+        "detected_phone": detected_phone,
+        "detected_gstin": detected_gstin,
+        "detected_period_from": detected_period_from,
+        "detected_period_to": detected_period_to,
         "raw_text": extracted_text[:4000],
         "requires_review": True,
         "items": preview_rows,

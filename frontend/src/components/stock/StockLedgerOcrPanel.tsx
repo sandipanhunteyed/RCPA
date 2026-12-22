@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Camera, CheckCircle2, Layers, Plus, Printer } from "lucide-react";
+import { Camera, CheckCircle2, Layers, Plus, Printer, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
@@ -60,6 +60,13 @@ export function StockLedgerOcrPanel() {
   const [ocrPreview, setOcrPreview] = useState<OcrPreviewRow[] | null>(null);
   const [ocrEngine, setOcrEngine] = useState("");
   const [ocrScanning, setOcrScanning] = useState(false);
+  const [ocrMeta, setOcrMeta] = useState<{
+    detected_party_name?: string | null;
+    detected_phone?: string | null;
+    detected_gstin?: string | null;
+    detected_period_from?: string | null;
+    detected_period_to?: string | null;
+  } | null>(null);
 
   const retailers = useQuery({ queryKey: ["retailers", "ledger"], queryFn: () => api<PageType<Retailer>>("/retailers?page=1&size=200") });
   const products = useQuery({ queryKey: ["products", "ledger"], queryFn: () => api<PageType<Product>>("/products?page=1&size=200") });
@@ -249,6 +256,15 @@ export function StockLedgerOcrPanel() {
       const json = await res.json();
       setOcrEngine(json.ocr_engine);
       setOcrPreview(json.items || []);
+      setOcrMeta({
+        detected_party_name: json.detected_party_name,
+        detected_phone: json.detected_phone,
+        detected_gstin: json.detected_gstin,
+        detected_period_from: json.detected_period_from,
+        detected_period_to: json.detected_period_to,
+      });
+      if (json.detected_period_from) setPeriodFrom(json.detected_period_from);
+      if (json.detected_period_to) setPeriodTo(json.detected_period_to);
       if (json.detected_party_name && !retailerId) {
         const needle = String(json.detected_party_name).toLowerCase();
         const found = (retailers.data?.items ?? []).find((r) => r.name.toLowerCase().includes(needle) || needle.includes(r.name.toLowerCase()));
@@ -271,6 +287,7 @@ export function StockLedgerOcrPanel() {
         ["return", r.sale_return],
         ["transfer_in", r.repl_in],
         ["sale", r.sales],
+        ["purchase_return", r.purchase_return],
         ["transfer_out", r.repl_out],
         ["damaged", r.scrap_qty],
       ];
@@ -325,12 +342,77 @@ export function StockLedgerOcrPanel() {
       {ocrPreview && (
         <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50/70 p-4 print:hidden">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-bold text-amber-900">OCR Preview ({ocrEngine}) — Verify &amp; Edit Columns Before Posting</span>
+            <div>
+              <span className="text-xs font-bold text-amber-900">OCR Preview ({ocrEngine}) — Verify &amp; Edit Full Stockist Details Before Posting</span>
+              {(ocrMeta?.detected_party_name || ocrMeta?.detected_phone || ocrMeta?.detected_gstin) && (
+                <p className="mt-0.5 text-[11px] text-amber-800">
+                  Detected from sheet:{" "}
+                  <strong>{ocrMeta.detected_party_name || "Unknown Party"}</strong>
+                  {ocrMeta.detected_phone ? ` · Ph: ${ocrMeta.detected_phone}` : ""}
+                  {ocrMeta.detected_gstin ? ` · GSTIN: ${ocrMeta.detected_gstin}` : ""}
+                  {ocrMeta.detected_period_from && ocrMeta.detected_period_to
+                    ? ` · Period: ${ocrMeta.detected_period_from} to ${ocrMeta.detected_period_to}`
+                    : ""}
+                </p>
+              )}
+            </div>
             <div className="flex gap-2">
-              <Button variant="secondary" size="sm" onClick={() => setOcrPreview(null)}>Cancel</Button>
+              <Button variant="secondary" size="sm" onClick={() => { setOcrPreview(null); setOcrMeta(null); }}>Cancel</Button>
               <Button size="sm" onClick={() => void confirmOcr()}><CheckCircle2 size={14} /> Confirm &amp; Post</Button>
             </div>
           </div>
+
+          <div className="mb-3 grid gap-2 rounded-lg border border-amber-200/80 bg-white/90 p-3 sm:grid-cols-4">
+            <label className="text-[11px] font-semibold text-slate-700 sm:col-span-2">
+              Stockist / Party Name *
+              <select
+                value={retailerId}
+                onChange={(e) => setRetailerId(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-normal text-slate-900"
+              >
+                <option value="">Select Stockist / Party...</option>
+                {(retailers.data?.items ?? []).map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}{r.phone ? ` (${r.phone})` : ""}
+                  </option>
+                ))}
+              </select>
+              {selectedParty && (
+                <span className="mt-1 block text-[10px] font-normal text-slate-500">
+                  {[selectedParty.address, selectedParty.phone ? `Ph: ${selectedParty.phone}` : "", selectedParty.gst ? `GSTIN: ${selectedParty.gst}` : ""].filter(Boolean).join(" · ")}
+                </span>
+              )}
+            </label>
+            <label className="text-[11px] font-semibold text-slate-700">
+              Division
+              <input
+                value={divisionName}
+                onChange={(e) => setDivisionName(e.target.value)}
+                className="mt-1 w-full rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-normal text-slate-900"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <label className="text-[11px] font-semibold text-slate-700">
+                From
+                <input
+                  type="date"
+                  value={periodFrom}
+                  onChange={(e) => setPeriodFrom(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-1.5 py-1.5 text-[11px] font-normal text-slate-900"
+                />
+              </label>
+              <label className="text-[11px] font-semibold text-slate-700">
+                To
+                <input
+                  type="date"
+                  value={periodTo}
+                  onChange={(e) => setPeriodTo(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-slate-200 bg-white px-1.5 py-1.5 text-[11px] font-normal text-slate-900"
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[11px]">
               <thead>
@@ -341,29 +423,80 @@ export function StockLedgerOcrPanel() {
                   <th className="p-1.5">PURCHASES</th>
                   <th className="p-1.5">SALE RET</th>
                   <th className="p-1.5">REPL IN</th>
+                  <th className="p-1.5 text-right">TOTAL</th>
                   <th className="p-1.5">SALES</th>
+                  <th className="p-1.5">PUR. RET</th>
                   <th className="p-1.5">REPL OUT</th>
+                  <th className="p-1.5 text-right">CLOSING</th>
                   <th className="p-1.5">SCRAP</th>
+                  <th className="p-1.5"></th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-amber-100">
-                {ocrPreview.map((row, idx) => (
+                {ocrPreview.map((row, idx) => {
+                  const rowTotal = Number(row.opening_stock || 0) + Number(row.purchases || 0) + Number(row.sale_return || 0) + Number(row.repl_in || 0);
+                  const rowClosing = rowTotal - Number(row.sales || 0) - Number(row.purchase_return || 0) - Number(row.repl_out || 0) - Number(row.scrap_qty || 0);
+                  return (
                   <tr key={idx}>
-                    <td className="p-1 font-semibold">{row.product_name}</td>
-                    <td className="p-1">{row.pack_size}</td>
-                    {(["opening_stock", "purchases", "sale_return", "repl_in", "sales", "repl_out", "scrap_qty"] as const).map((field) => (
+                    <td className="p-1">
+                      <input
+                        value={row.product_name}
+                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, product_name: e.target.value } : x)) ?? null)}
+                        className="w-36 rounded border border-amber-200 bg-white px-1.5 py-1 text-[11px] font-semibold"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <input
+                        value={row.pack_size}
+                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, pack_size: e.target.value } : x)) ?? null)}
+                        className="w-16 rounded border border-amber-200 bg-white px-1.5 py-1 text-[11px]"
+                      />
+                    </td>
+                    {(["opening_stock", "purchases", "sale_return", "repl_in"] as const).map((field) => (
                       <td key={field} className="p-1">
                         <input
                           type="number"
                           min="0"
                           value={row[field]}
                           onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, [field]: Number(e.target.value) } : x)) ?? null)}
-                          className="w-16 rounded border border-amber-200 bg-white px-1.5 py-1 text-center text-[11px]"
+                          className="w-14 rounded border border-amber-200 bg-white px-1 py-1 text-center text-[11px]"
                         />
                       </td>
                     ))}
+                    <td className="p-1 text-right font-mono font-semibold text-slate-800">{rowTotal}</td>
+                    {(["sales", "purchase_return", "repl_out"] as const).map((field) => (
+                      <td key={field} className="p-1">
+                        <input
+                          type="number"
+                          min="0"
+                          value={row[field]}
+                          onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, [field]: Number(e.target.value) } : x)) ?? null)}
+                          className="w-14 rounded border border-amber-200 bg-white px-1 py-1 text-center text-[11px]"
+                        />
+                      </td>
+                    ))}
+                    <td className="p-1 text-right font-mono font-bold text-emerald-700">{rowClosing}</td>
+                    <td className="p-1">
+                      <input
+                        type="number"
+                        min="0"
+                        value={row.scrap_qty}
+                        onChange={(e) => setOcrPreview((p) => p?.map((x, i) => (i === idx ? { ...x, scrap_qty: Number(e.target.value) } : x)) ?? null)}
+                        className="w-14 rounded border border-amber-200 bg-white px-1 py-1 text-center text-[11px]"
+                      />
+                    </td>
+                    <td className="p-1">
+                      <button
+                        type="button"
+                        onClick={() => setOcrPreview((p) => p?.filter((_, i) => i !== idx) ?? null)}
+                        className="rounded p-1 text-rose-600 hover:bg-rose-50"
+                        title="Remove row"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </td>
                   </tr>
-                ))}
+                );})}
               </tbody>
             </table>
           </div>

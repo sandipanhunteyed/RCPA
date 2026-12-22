@@ -1461,7 +1461,7 @@ class StockLedgerTransactionCreate(BaseModel):
     product_id: uuid.UUID | None = None
     product_name: str
     batch_number: str | None = None
-    transaction_type: Literal["opening", "purchase", "sale", "return", "expiry", "damaged", "transfer_in", "transfer_out", "adjustment"]
+    transaction_type: Literal["opening", "purchase", "sale", "return", "purchase_return", "expiry", "damaged", "transfer_in", "transfer_out", "adjustment"]
     quantity: Decimal
     unit_rate: Decimal = Decimal("0.00")
     source: Literal["manual", "ocr", "order"] = "manual"
@@ -1596,7 +1596,7 @@ async def confirm_ocr_stock_ledger(
 ) -> dict:
     saved = 0
     for it in data.items:
-        if it.quantity == 0:
+        if it.quantity == 0 and it.transaction_type != "opening":
             continue
         tx = StockLedgerTransaction(
             company_id=user.company_id,

@@ -60,6 +60,7 @@ export function StockLedgerOcrPanel() {
   const [ocrPreview, setOcrPreview] = useState<OcrPreviewRow[] | null>(null);
   const [ocrEngine, setOcrEngine] = useState("");
   const [ocrScanning, setOcrScanning] = useState(false);
+  const [ocrPosting, setOcrPosting] = useState(false);
   const [ocrMeta, setOcrMeta] = useState<{
     detected_party_name?: string | null;
     detected_phone?: string | null;
@@ -278,43 +279,71 @@ export function StockLedgerOcrPanel() {
   }
 
   async function confirmOcr() {
-    if (!ocrPreview) return;
-    const ledgerItems: Record<string, unknown>[] = [];
-    for (const r of ocrPreview) {
-      const pairs: [string, number][] = [
-        ["opening", r.opening_stock],
-        ["purchase", r.purchases],
-        ["return", r.sale_return],
-        ["transfer_in", r.repl_in],
-        ["sale", r.sales],
-        ["purchase_return", r.purchase_return],
-        ["transfer_out", r.repl_out],
-        ["damaged", r.scrap_qty],
-      ];
-      for (const [type, val] of pairs) {
-        if (Number(val) > 0) {
+    if (!ocrPreview || ocrPosting) return;
+    setOcrPosting(true);
+    try {
+      const ledgerItems: Record<string, unknown>[] = [];
+      for (const r of ocrPreview) {
+        const pairs: [string, number][] = [
+          ["opening", r.opening_stock],
+          ["purchase", r.purchases],
+          ["return", r.sale_return],
+          ["transfer_in", r.repl_in],
+          ["sale", r.sales],
+          ["purchase_return", r.purchase_return],
+          ["transfer_out", r.repl_out],
+          ["damaged", r.scrap_qty],
+        ];
+        let addedForRow = 0;
+        for (const [type, val] of pairs) {
+          if (Number(val) > 0) {
+            ledgerItems.push({
+              retailer_id: retailerId || null,
+              product_id: r.product_id,
+              product_name: r.product_name,
+              batch_number: r.batch_number || null,
+              transaction_type: type,
+              quantity: Number(val),
+              unit_rate: Number(r.unit_rate || 0),
+              source: "ocr",
+              transaction_date: periodTo || undefined,
+            });
+            addedForRow += 1;
+          }
+        }
+        if (addedForRow === 0 && r.product_name.trim()) {
           ledgerItems.push({
             retailer_id: retailerId || null,
             product_id: r.product_id,
             product_name: r.product_name,
             batch_number: r.batch_number || null,
-            transaction_type: type,
-            quantity: Number(val),
+            transaction_type: "opening",
+            quantity: 0,
             unit_rate: Number(r.unit_rate || 0),
             source: "ocr",
+            transaction_date: periodTo || undefined,
           });
         }
       }
+      const res = await api<{ saved_count: number }>("/stock-ledger/confirm-ocr", {
+        method: "POST",
+        body: JSON.stringify({ retailer_id: retailerId || null, items: ledgerItems }),
+      });
+      toast({ title: `Posted ${res.saved_count} verified OCR stock record(s)`, tone: "success" });
+      setOcrPreview(null);
+      setOcrMeta(null);
+      await qc.invalidateQueries({ queryKey: ["stock-ledger"] });
+      await qc.invalidateQueries({ queryKey: ["retailers-live-stock"] });
+      await qc.invalidateQueries({ queryKey: ["company-inventory"] });
+    } catch (err) {
+      toast({
+        title: "Failed to post OCR stock",
+        description: err instanceof Error ? err.message : "Could not save stock ledger records",
+        tone: "error",
+      });
+    } finally {
+      setOcrPosting(false);
     }
-    const res = await api<{ saved_count: number }>("/stock-ledger/confirm-ocr", {
-      method: "POST",
-      body: JSON.stringify({ retailer_id: retailerId || null, items: ledgerItems }),
-    });
-    toast({ title: `Posted ${res.saved_count} verified OCR stock record(s)`, tone: "success" });
-    setOcrPreview(null);
-    await qc.invalidateQueries({ queryKey: ["stock-ledger"] });
-    await qc.invalidateQueries({ queryKey: ["retailers-live-stock"] });
-    await qc.invalidateQueries({ queryKey: ["company-inventory"] });
   }
 
   return (
@@ -358,7 +387,9 @@ export function StockLedgerOcrPanel() {
             </div>
             <div className="flex gap-2">
               <Button variant="secondary" size="sm" onClick={() => { setOcrPreview(null); setOcrMeta(null); }}>Cancel</Button>
-              <Button size="sm" onClick={() => void confirmOcr()}><CheckCircle2 size={14} /> Confirm &amp; Post</Button>
+              <Button size="sm" disabled={ocrPosting} onClick={() => void confirmOcr()}>
+                <CheckCircle2 size={14} /> {ocrPosting ? "Posting..." : "Confirm & Post"}
+              </Button>
             </div>
           </div>
 

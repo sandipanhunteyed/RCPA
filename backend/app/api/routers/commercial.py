@@ -1037,6 +1037,7 @@ class RetailerLiveProductRow(BaseModel):
     product_name: str
     pack: str | None = None
     unit_rate: Decimal
+    party_stock: Decimal = Decimal("0.00")
     company_current_stock: Decimal
     stock_status: str
     ordered_qty: Decimal
@@ -1109,6 +1110,55 @@ async def list_retailers_live_inventory(
         if o.retailer_id:
             orders_by_ret.setdefault(o.retailer_id, []).append(o)
 
+    # Load per-party stock from StockLedgerTransaction (Closing = Opening + Purchases - Sales + Adjustments)
+    ledger_stmt = select(StockLedgerTransaction).where(StockLedgerTransaction.company_id == user.company_id)
+    if retailer_id:
+        ledger_stmt = ledger_stmt.where(StockLedgerTransaction.retailer_id == retailer_id)
+    else:
+        ledger_stmt = ledger_stmt.where(StockLedgerTransaction.retailer_id.is_not(None))
+    ledger_rows = list((await db.scalars(ledger_stmt)).all())
+    ledger_summary = _compute_ledger_summary(ledger_rows)
+    party_stock_by_ret_prod: dict[tuple[str, str], Decimal] = {}
+    party_stock_by_ret_name: dict[tuple[str, str], Decimal] = {}
+    for entry in ledger_summary:
+        rid = entry.get("retailer_id")
+        if not rid:
+            continue
+        closing = Decimal(str(entry.get("closing_stock") or 0))
+        if entry.get("product_id"):
+            k = (rid, str(entry["product_id"]))
+            party_stock_by_ret_prod[k] = party_stock_by_ret_prod.get(k, Decimal("0.00")) + closing
+        if entry.get("product_name"):
+            kn = (rid, str(entry["product_name"]).strip().lower())
+            party_stock_by_ret_name[kn] = party_stock_by_ret_name.get(kn, Decimal("0.00")) + closing
+
+    # Fallback to latest StockStatementItem closing_stock per retailer if no ledger entry exists
+    stmt_q = (
+        select(StockStatement)
+        .where(StockStatement.company_id == user.company_id, StockStatement.retailer_id.is_not(None))
+        .order_by(StockStatement.period_to.desc(), StockStatement.created_at.desc())
+    )
+    if retailer_id:
+        stmt_q = stmt_q.where(StockStatement.retailer_id == retailer_id)
+    latest_stmt_by_ret: dict[uuid.UUID, StockStatement] = {}
+    for st_obj in (await db.scalars(stmt_q)).all():
+        if st_obj.retailer_id and st_obj.retailer_id not in latest_stmt_by_ret:
+            latest_stmt_by_ret[st_obj.retailer_id] = st_obj
+    stmt_ids = [s.id for s in latest_stmt_by_ret.values()]
+    stmt_items_by_ret: dict[uuid.UUID, dict[str, Decimal]] = {}
+    if stmt_ids:
+        ret_by_stmt = {s.id: s.retailer_id for s in latest_stmt_by_ret.values() if s.retailer_id}
+        for si in (await db.scalars(select(StockStatementItem).where(StockStatementItem.statement_id.in_(stmt_ids)))).all():
+            rid = ret_by_stmt.get(si.statement_id)
+            if not rid:
+                continue
+            bucket = stmt_items_by_ret.setdefault(rid, {})
+            val = si.closing_stock if si.closing_stock is not None else Decimal("0.00")
+            if si.product_id:
+                bucket[str(si.product_id)] = val
+            if si.item_description:
+                bucket[si.item_description.strip().lower()] = val
+
     out: list[RetailerLiveInventoryStatus] = []
     for r in retailers:
         r_orders = orders_by_ret.get(r.id, [])
@@ -1126,11 +1176,25 @@ async def list_retailers_live_inventory(
         rows: list[RetailerLiveProductRow] = []
         tot_qty = Decimal("0.00")
         tot_val = Decimal("0.00")
+        rid_str = str(r.id)
+        stmt_bucket = stmt_items_by_ret.get(r.id, {})
         for p in products:
             rate = getattr(p, "ptr", None) or getattr(p, "mrp", None) or Decimal("0.00")
-            curr = p.current_stock if p.current_stock is not None else Decimal("0.00")
+            comp_curr = p.current_stock if p.current_stock is not None else Decimal("0.00")
             reord = p.reorder_level if p.reorder_level is not None else Decimal("10.00")
-            st = "out_of_stock" if curr <= Decimal("0.00") else ("low_stock" if curr <= reord else "in_stock")
+            pid_str = str(p.id)
+            pname_key = p.name.strip().lower()
+            if (rid_str, pid_str) in party_stock_by_ret_prod:
+                p_stock = party_stock_by_ret_prod[(rid_str, pid_str)]
+            elif (rid_str, pname_key) in party_stock_by_ret_name:
+                p_stock = party_stock_by_ret_name[(rid_str, pname_key)]
+            elif pid_str in stmt_bucket:
+                p_stock = stmt_bucket[pid_str]
+            elif pname_key in stmt_bucket:
+                p_stock = stmt_bucket[pname_key]
+            else:
+                p_stock = Decimal("0.00")
+            st = "out_of_stock" if p_stock <= Decimal("0.00") else ("low_stock" if p_stock <= reord else "in_stock")
             oq = qty_by_prod.get(p.id, Decimal("0.00"))
             ov = val_by_prod.get(p.id, Decimal("0.00"))
             tot_qty += oq
@@ -1141,11 +1205,12 @@ async def list_retailers_live_inventory(
                     product_name=p.name,
                     pack=getattr(p, "pack", None) or getattr(p, "unit_of_measure", None),
                     unit_rate=rate,
-                    company_current_stock=curr,
+                    party_stock=p_stock.quantize(Decimal("0.01")),
+                    company_current_stock=comp_curr,
                     stock_status=st,
                     ordered_qty=oq,
                     ordered_value=ov.quantize(Decimal("0.01")),
-                    suggested_reorder_qty=max(Decimal("0.00"), (oq * Decimal("1.50")) - curr).quantize(Decimal("0.01")),
+                    suggested_reorder_qty=max(Decimal("0.00"), (oq * Decimal("1.50")) - p_stock).quantize(Decimal("0.01")),
                 )
             )
 

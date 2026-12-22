@@ -68,6 +68,7 @@ type RetailerLiveRow = {
   product_name: string;
   pack: string | null;
   unit_rate: string | number;
+  party_stock?: string | number;
   company_current_stock: string | number;
   stock_status: "in_stock" | "low_stock" | "out_of_stock";
   ordered_qty: string | number;
@@ -578,7 +579,7 @@ export default function StockStatementPage() {
                 Live Retailer Inventory &amp; Order Status {retailerId ? "(Filtered)" : "(All Retailers)"}
               </h2>
               <p className="text-xs text-slate-500">
-                Automatically reflects live company stock, retailer orders, dues, and suggested re-order quantities across all active retailers.
+                Shows each party&apos;s own closing stock (from Stock Ledger &amp; Statements), retailer orders, dues, and suggested re-order quantities across active retailers.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -647,7 +648,7 @@ export default function StockStatementPage() {
                         <th className="py-1.5 px-2 text-left">Product</th>
                         <th className="py-1.5 px-2 text-left">Pack</th>
                         <th className="py-1.5 px-2">Rate (Rs.)</th>
-                        <th className="py-1.5 px-2">Company Live Stock</th>
+                        <th className="py-1.5 px-2">Party Stock</th>
                         <th className="py-1.5 px-2 text-center">Status</th>
                         <th className="py-1.5 px-2">Retailer Ordered</th>
                         <th className="py-1.5 px-2">Ordered Value</th>
@@ -660,7 +661,7 @@ export default function StockStatementPage() {
                           <td className="py-1.5 px-2 text-left font-medium text-slate-900">{item.product_name}</td>
                           <td className="py-1.5 px-2 text-left text-slate-500">{item.pack || "-"}</td>
                           <td className="py-1.5 px-2">{item.unit_rate}</td>
-                          <td className="py-1.5 px-2 font-semibold">{item.company_current_stock}</td>
+                          <td className="py-1.5 px-2 font-semibold">{item.party_stock ?? item.company_current_stock}</td>
                           <td className="py-1.5 px-2 text-center">
                             <span
                               className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-semibold ${

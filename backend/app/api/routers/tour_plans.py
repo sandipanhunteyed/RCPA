@@ -338,12 +338,15 @@ async def list_tour_plan_deviations(
         actuals = actual_by_key.get(key, [])
         computed_status = day.deviation_status
         if computed_status in {"planned", "pending", ""} or not computed_status:
-            if day.doctor_id:
-                hit_same = any(a["type"] == "doctor" and a["entity_id"] == str(day.doctor_id) for a in actuals)
-                computed_status = "completed" if hit_same else ("unplanned" if actuals else ("missed" if day.plan_date < today else "planned"))
-            elif day.retailer_id:
-                hit_same = any(a["entity_id"] == str(day.retailer_id) for a in actuals)
-                computed_status = "completed" if hit_same else ("unplanned" if actuals else ("missed" if day.plan_date < today else "planned"))
+            if day.doctor_id or day.retailer_id:
+                doc_hit = (not day.doctor_id) or any(a["type"] == "doctor" and a["entity_id"] == str(day.doctor_id) for a in actuals)
+                ret_hit = (not day.retailer_id) or any(a["entity_id"] == str(day.retailer_id) for a in actuals)
+                if doc_hit and ret_hit:
+                    computed_status = "completed"
+                elif actuals:
+                    computed_status = "unplanned"
+                else:
+                    computed_status = "missed" if day.plan_date < today else "planned"
             else:
                 computed_status = "completed" if actuals else ("missed" if day.plan_date < today else "planned")
 

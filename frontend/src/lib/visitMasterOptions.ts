@@ -30,6 +30,14 @@ export function useRetailers() {
   return useMasterList("/retailers", { size: 200 });
 }
 
+export function useChemists() {
+  return useMasterList("/retailers/chemists", { size: 200 });
+}
+
+export function useStockists() {
+  return useMasterList("/retailers/stockists", { size: 200 });
+}
+
 export function useProducts() {
   return useMasterList("/products", { size: 200 });
 }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarDays, CheckCircle2, Plus, Send, Trash2 } from "lucide-react";
+import { CalendarDays, CheckCircle2, Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 import { toast } from "@/components/ui/toast";
 import { api, pageUrl } from "@/lib/api";
 import { me } from "@/lib/auth";
-import { useBeats, useDoctors, useRetailers, useTerritories } from "@/lib/visitMasterOptions";
+import { useBeats, useChemists, useDoctors, useStockists, useTerritories } from "@/lib/visitMasterOptions";
 import { TourDeviationsPanel } from "@/components/tour-plans/TourDeviationsPanel";
 
 type TourPlanDay = {
@@ -71,6 +71,8 @@ export default function TourPlansPage() {
   const [beatId, setBeatId] = useState("");
   const [doctorId, setDoctorId] = useState("");
   const [retailerId, setRetailerId] = useState("");
+  const [stockistId, setStockistId] = useState("");
+  const [editingDayId, setEditingDayId] = useState<string | null>(null);
   const [plannedCalls, setPlannedCalls] = useState("4");
   const [plannedVisits, setPlannedVisits] = useState("4");
   const [notes, setNotes] = useState("");
@@ -78,7 +80,9 @@ export default function TourPlansPage() {
   const territories = useTerritories();
   const beats = useBeats();
   const doctors = useDoctors();
-  const retailers = useRetailers();
+  const chemists = useChemists();
+  const stockists = useStockists();
+  const stockistIdSet = new Set((stockists.data ?? []).map((s) => s.id));
 
   const todayStp = useQuery({
     queryKey: ["stp-today"],
@@ -107,28 +111,83 @@ export default function TourPlansPage() {
     onError: (e) => toast({ title: "Could not create MTP", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
+  const resetDayForm = () => {
+    setEditingDayId(null);
+    setDoctorId("");
+    setRetailerId("");
+    setStockistId("");
+    setNotes("");
+  };
+
   const addDay = useMutation({
-    mutationFn: () =>
-      api(`/tour-plans/${activePlan!.id}/days`, {
+    mutationFn: async () => {
+      if (editingDayId) {
+        return api(`/tour-plans/${activePlan!.id}/days/${editingDayId}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            territory_id: territoryId || null,
+            beat_id: beatId || null,
+            doctor_id: doctorId || null,
+            retailer_id: stockistId || retailerId || null,
+            planned_calls: Number(plannedCalls || 0),
+            planned_visits: Number(plannedVisits || 0),
+            work_type: workType,
+            notes: notes.trim() || null,
+          }),
+        });
+      }
+      if (retailerId && stockistId) {
+        await api(`/tour-plans/${activePlan!.id}/days`, {
+          method: "POST",
+          body: JSON.stringify({
+            plan_date: planDate,
+            territory_id: territoryId || null,
+            beat_id: beatId || null,
+            doctor_id: doctorId || null,
+            retailer_id: retailerId,
+            planned_calls: Number(plannedCalls || 0),
+            planned_visits: Number(plannedVisits || 0),
+            work_type: workType,
+            notes: notes.trim() || null,
+          }),
+        });
+        return api(`/tour-plans/${activePlan!.id}/days`, {
+          method: "POST",
+          body: JSON.stringify({
+            plan_date: planDate,
+            territory_id: territoryId || null,
+            beat_id: beatId || null,
+            doctor_id: null,
+            retailer_id: stockistId,
+            planned_calls: 0,
+            planned_visits: Number(plannedVisits || 0),
+            work_type: workType,
+            notes: notes.trim() ? `${notes.trim()} (Stockist Visit)` : "Stockist Visit",
+          }),
+        });
+      }
+      return api(`/tour-plans/${activePlan!.id}/days`, {
         method: "POST",
         body: JSON.stringify({
           plan_date: planDate,
           territory_id: territoryId || null,
           beat_id: beatId || null,
           doctor_id: doctorId || null,
-          retailer_id: retailerId || null,
+          retailer_id: stockistId || retailerId || null,
           planned_calls: Number(plannedCalls || 0),
           planned_visits: Number(plannedVisits || 0),
           work_type: workType,
           notes: notes.trim() || null,
         }),
-      }),
-    onSuccess: () => {
-      invalidate();
-      setNotes("");
-      toast({ title: "Daily plan added to MTP", tone: "success" });
+      });
     },
-    onError: (e) => toast({ title: "Could not add day", description: e instanceof Error ? e.message : "Error", tone: "error" }),
+    onSuccess: () => {
+      const wasEditing = Boolean(editingDayId);
+      invalidate();
+      resetDayForm();
+      toast({ title: wasEditing ? "MTP day updated" : "Daily plan added to MTP", tone: "success" });
+    },
+    onError: (e) => toast({ title: "Could not save day", description: e instanceof Error ? e.message : "Error", tone: "error" }),
   });
 
   const updateDayStatus = useMutation({
@@ -189,9 +248,10 @@ export default function TourPlansPage() {
               <CalendarDays size={18} className="text-brand-600" />
               <h2 className="text-lg font-bold text-slate-900">Today&apos;s Daily Tour Plan (STP — {todayDate()})</h2>
             </div>
-            <div className="flex gap-2">
-              <Link href="/doctors"><Button variant="secondary" size="sm">Doctors</Button></Link>
-              <Link href="/retailer-visits/new"><Button size="sm">+ Start Retailer Visit</Button></Link>
+            <div className="flex flex-wrap gap-2">
+              <Link href="/doctor-visits"><Button variant="secondary" size="sm">+ Doctor Visit</Button></Link>
+              <Link href="/retailer-visits"><Button variant="secondary" size="sm">+ Chemist Visit</Button></Link>
+              <Link href="/stockist-visits"><Button size="sm">+ Stockist Visit</Button></Link>
             </div>
           </div>
           {(todayStp.data ?? []).length === 0 ? (
@@ -206,7 +266,7 @@ export default function TourPlansPage() {
                     </div>
                     <div className="text-xs text-slate-600">
                       {day.doctor_name ? `Doctor: ${day.doctor_name} · ` : ""}
-                      {day.retailer_name ? `Retailer: ${day.retailer_name} · ` : ""}
+                      {day.retailer_name ? `${day.retailer_id && stockistIdSet.has(day.retailer_id) ? "Stockist" : "Chemist"}: ${day.retailer_name} · ` : ""}
                       Calls: {day.planned_calls} · Visits: {day.planned_visits}
                     </div>
                   </div>
@@ -293,17 +353,30 @@ export default function TourPlansPage() {
                     {(doctors.data ?? []).map((d) => <option key={d.id} value={d.id}>{String(d.name)}</option>)}
                   </select>
                 </label>
-                <label className="text-xs">Retailer / Chemist
+                <label className="text-xs">Chemist / Retailer
                   <select value={retailerId} onChange={(e) => setRetailerId(e.target.value)} className="mt-1 w-full rounded border bg-white px-2 py-1.5 text-xs">
-                    <option value="">Optional Retailer...</option>
-                    {(retailers.data ?? []).map((r) => <option key={r.id} value={r.id}>{String(r.name)}</option>)}
+                    <option value="">Optional Chemist...</option>
+                    {(chemists.data ?? []).map((r) => <option key={r.id} value={r.id}>{String(r.name)}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs">Stockist
+                  <select value={stockistId} onChange={(e) => setStockistId(e.target.value)} className="mt-1 w-full rounded border bg-white px-2 py-1.5 text-xs">
+                    <option value="">Optional Stockist...</option>
+                    {(stockists.data ?? []).map((s) => <option key={s.id} value={s.id}>{String(s.name)}</option>)}
                   </select>
                 </label>
                 <label className="text-xs">Planned Calls<input type="number" min="0" value={plannedCalls} onChange={(e) => setPlannedCalls(e.target.value)} className="mt-1 w-full rounded border px-2 py-1.5 text-xs" /></label>
                 <label className="text-xs">Planned Visits<input type="number" min="0" value={plannedVisits} onChange={(e) => setPlannedVisits(e.target.value)} className="mt-1 w-full rounded border px-2 py-1.5 text-xs" /></label>
-                <label className="text-xs sm:col-span-3">Notes<input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Day objective / focus products..." className="mt-1 w-full rounded border px-2 py-1.5 text-xs" /></label>
-                <div className="flex items-end">
-                  <Button size="sm" onClick={() => addDay.mutate()} disabled={addDay.isPending}>+ Add Day to MTP</Button>
+                <label className="text-xs sm:col-span-2">Notes<input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Day objective / focus products..." className="mt-1 w-full rounded border px-2 py-1.5 text-xs" /></label>
+                <div className="flex items-end gap-2">
+                  <Button size="sm" onClick={() => addDay.mutate()} disabled={addDay.isPending}>
+                    {editingDayId ? "Update Day" : "+ Add Day to MTP"}
+                  </Button>
+                  {editingDayId && (
+                    <Button size="sm" variant="secondary" type="button" onClick={resetDayForm}>
+                      Cancel
+                    </Button>
+                  )}
                 </div>
               </div>
 
@@ -314,7 +387,7 @@ export default function TourPlansPage() {
                       <th className="p-2.5">Date</th>
                       <th className="p-2.5">Work Type</th>
                       <th className="p-2.5">Territory / Beat</th>
-                      <th className="p-2.5">Doctor / Retailer</th>
+                      <th className="p-2.5">Doctor / Chemist / Stockist</th>
                       <th className="p-2.5">Targets (Calls / Visits)</th>
                       <th className="p-2.5">Execution</th>
                       <th className="p-2.5 text-right">Action</th>
@@ -326,10 +399,35 @@ export default function TourPlansPage() {
                         <td className="p-2.5 font-medium">{d.plan_date}</td>
                         <td className="p-2.5 capitalize">{d.work_type}</td>
                         <td className="p-2.5">{[d.territory_name, d.beat_name].filter(Boolean).join(" / ") || "-"}</td>
-                        <td className="p-2.5">{[d.doctor_name, d.retailer_name].filter(Boolean).join(" · ") || "-"}</td>
+                        <td className="p-2.5">{[d.doctor_name, d.retailer_name ? `${d.retailer_id && stockistIdSet.has(d.retailer_id) ? "Stockist: " : "Chemist: "}${d.retailer_name}` : null].filter(Boolean).join(" · ") || "-"}</td>
                         <td className="p-2.5">{d.planned_calls} calls / {d.planned_visits} visits</td>
                         <td className="p-2.5"><Badge tone={STATUS_TONE[d.execution_status] ?? "slate"}>{d.execution_status}</Badge></td>
-                        <td className="p-2.5 text-right">
+                        <td className="p-2.5 text-right whitespace-nowrap">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-blue-600"
+                            onClick={() => {
+                              setEditingDayId(d.id);
+                              setPlanDate(d.plan_date);
+                              setWorkType(d.work_type);
+                              setTerritoryId(d.territory_id || "");
+                              setBeatId(d.beat_id || "");
+                              setDoctorId(d.doctor_id || "");
+                              if (d.retailer_id && stockistIdSet.has(d.retailer_id)) {
+                                setStockistId(d.retailer_id);
+                                setRetailerId("");
+                              } else {
+                                setRetailerId(d.retailer_id || "");
+                                setStockistId("");
+                              }
+                              setPlannedCalls(String(d.planned_calls));
+                              setPlannedVisits(String(d.planned_visits));
+                              setNotes(d.notes || "");
+                            }}
+                          >
+                            <Pencil size={14} />
+                          </Button>
                           <Button
                             size="sm"
                             variant="ghost"

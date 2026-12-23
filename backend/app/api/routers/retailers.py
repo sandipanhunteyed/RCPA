@@ -45,6 +45,35 @@ async def list_stockists_route(
 router.routes.insert(0, router.routes.pop())
 
 
+@router.get("/chemists", response_model=Page)
+async def list_chemists_route(
+    db: AsyncSession = Depends(db_session),
+    user: User = Depends(current_user),
+) -> Page:
+    rows = list(
+        (
+            await db.scalars(
+                select(Retailer)
+                .where(
+                    Retailer.company_id == user.company_id,
+                    Retailer.is_deleted.is_(False),
+                    Retailer.is_active.is_(True),
+                    or_(
+                        Retailer.retailer_type.is_(None),
+                        ~(Retailer.retailer_type.ilike("%stockist%") | Retailer.retailer_type.ilike("%distributor%")),
+                    ),
+                )
+                .order_by(Retailer.name.asc())
+            )
+        ).all()
+    )
+    items = [RetailerRead.model_validate(r).model_dump(mode="json") for r in rows]
+    return Page(items=items, total=len(items), page=1, size=max(len(items), 20))
+
+
+router.routes.insert(0, router.routes.pop())
+
+
 @router.post("/{retailer_id}/location-update-requests", response_model=MasterRequestActionResult)
 async def request_retailer_location_update_route(
     retailer_id: uuid.UUID,

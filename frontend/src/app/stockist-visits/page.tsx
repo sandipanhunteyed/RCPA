@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Briefcase, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { CustomTemplateFields } from "@/components/visits/CustomTemplateFields";
 import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -43,6 +44,7 @@ export default function StockistVisitsPage() {
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [customValues, setCustomValues] = useState<Record<string, unknown>>({});
 
   function startEdit(v: StockistVisitRow) {
     setEditingId(v.id);
@@ -60,6 +62,7 @@ export default function StockistVisitsPage() {
     setPaymentCollected("0");
     setOutstanding("0");
     setRemarks("");
+    setCustomValues({});
   }
 
   const stockists = useQuery({ queryKey: ["retailers", "stockist-visits"], queryFn: () => api<PageType<Retailer>>("/retailers/stockists?page=1&size=200") });
@@ -94,6 +97,7 @@ export default function StockistVisitsPage() {
         payment_collected: Number(paymentCollected || 0),
         outstanding_amount: Number(outstanding || 0),
         remarks: remarks || null,
+        custom_values: customValues,
       };
       if (editingId) {
         await api(`/stockist-visits/${editingId}`, {
@@ -183,6 +187,7 @@ export default function StockistVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Stock & Dispatch Remarks</label>
               <textarea rows={3} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Stock shortages, expiry return notes, dispatch details..." className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
+            <CustomTemplateFields visitType="stockist" value={customValues} onChange={setCustomValues} />
             <div className="flex gap-2">
               <Button type="submit" className="flex-1" disabled={submitting}>
                 <Plus size={15} /> {submitting ? "Saving..." : editingId ? "Update Stockist Visit" : "Submit Stockist Visit"}

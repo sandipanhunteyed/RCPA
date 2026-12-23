@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { MapPin, Pencil, Plus, Stethoscope, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/layout/AppShell";
+import { CustomTemplateFields } from "@/components/visits/CustomTemplateFields";
 import { VisitModeTabs } from "@/components/visits/VisitModeTabs";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { Card } from "@/components/ui/card";
@@ -54,6 +55,7 @@ export default function DoctorVisitsPage() {
   const [gps, setGps] = useState<{ lat: number; lng: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [customValues, setCustomValues] = useState<Record<string, unknown>>({});
 
   function startEdit(v: DoctorVisitRow) {
     setEditingId(v.id);
@@ -74,6 +76,7 @@ export default function DoctorVisitsPage() {
     setPobAmount("0");
     setNextFollowUp("");
     setRemarks("");
+    setCustomValues({});
   }
 
   const territories = useQuery({ queryKey: ["territories", "dv"], queryFn: () => api<PageType<Territory>>("/territories?page=1&size=200") });
@@ -145,6 +148,7 @@ export default function DoctorVisitsPage() {
         pob_amount: Number(pobAmount || 0),
         next_follow_up_date: nextFollowUp || null,
         remarks: remarks || null,
+        custom_values: customValues,
       };
       if (editingId) {
         await api(`/doctor-visits/${editingId}`, {
@@ -282,6 +286,7 @@ export default function DoctorVisitsPage() {
               <label className="text-xs font-semibold text-slate-600">Call Remarks</label>
               <textarea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} placeholder="Doctor feedback & commitment..." className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm" />
             </div>
+            <CustomTemplateFields visitType="doctor" value={customValues} onChange={setCustomValues} />
             <div className="flex gap-2">
               <Button type="submit" className="flex-1" disabled={submitting}>
                 <Plus size={15} /> {submitting ? "Saving..." : editingId ? "Update Doctor Visit" : "Submit Doctor Visit"}

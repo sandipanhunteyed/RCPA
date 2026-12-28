@@ -77,7 +77,13 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({ detail: response.statusText }));
-    throw new ApiError(response.status, body.detail ?? "Request failed");
+    const msg =
+      typeof body?.detail === "string" && body.detail.trim()
+        ? body.detail
+        : Array.isArray(body?.detail)
+          ? body.detail.map((d: { msg?: string }) => d?.msg || JSON.stringify(d)).join(", ")
+          : `Request failed (HTTP ${response.status})`;
+    throw new ApiError(response.status, msg);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;

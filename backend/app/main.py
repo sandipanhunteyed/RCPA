@@ -88,30 +88,32 @@ async def request_context_middleware(request: Request, call_next):
         if should_auto_audit:
             auth_hdr = request.headers.get("authorization") or ""
             if auth_hdr.lower().startswith("bearer "):
-                payload = decode_token_payload(auth_hdr.split(" ", 1)[1].strip())
-                if payload and payload.get("sub") and payload.get("company_id"):
+                payload = decode_token_payload(auth_hdr.split(" ", 1)[1].strip(), "access")
+                if payload and payload.get("sub"):
                     try:
                         import uuid as _uuid
+                        from app.models.user import User as _User
                         uid = _uuid.UUID(str(payload["sub"]))
-                        cid = _uuid.UUID(str(payload["company_id"]))
                         entity_type, mod = _infer_audit_module(path)
                         st = "success" if response.status_code < 400 else ("denied" if response.status_code in (401, 403) else "failed")
                         async for db in get_db():
-                            await audit(
-                                db,
-                                cid,
-                                uid,
-                                entity_type,
-                                None,
-                                f"{request.method.lower()}.{entity_type}",
-                                after={"path": path, "status_code": response.status_code},
-                                request=request,
-                                entity_label=path,
-                                description=f"{request.method} {path} (HTTP {response.status_code})",
-                                status=st,
-                                module=mod,
-                            )
-                            await db.commit()
+                            u_obj = await db.get(_User, uid)
+                            if u_obj:
+                                await audit(
+                                    db,
+                                    u_obj.company_id,
+                                    uid,
+                                    entity_type,
+                                    None,
+                                    f"{request.method.lower()}.{entity_type}",
+                                    after={"path": path, "status_code": response.status_code},
+                                    request=request,
+                                    entity_label=path,
+                                    description=f"{request.method} {path} (HTTP {response.status_code})",
+                                    status=st,
+                                    module=mod,
+                                )
+                                await db.commit()
                             break
                     except Exception:
                         pass

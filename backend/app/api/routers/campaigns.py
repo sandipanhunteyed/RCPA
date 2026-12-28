@@ -962,6 +962,8 @@ async def publish_campaign(
     campaign = await _get_managed_campaign(db, user, campaign_id)
     campaign.status = CampaignStatus.ACTIVE.value
     campaign.updated_by = user.id
+    if campaign.product_ids is None:
+        campaign.product_ids = []
     await db.commit()
     await db.refresh(campaign)
     return campaign
@@ -976,6 +978,8 @@ async def pause_campaign(
     campaign = await _get_managed_campaign(db, user, campaign_id)
     campaign.status = CampaignStatus.PAUSED.value
     campaign.updated_by = user.id
+    if campaign.product_ids is None:
+        campaign.product_ids = []
     await db.commit()
     await db.refresh(campaign)
     return campaign
@@ -990,6 +994,8 @@ async def archive_campaign(
     campaign = await _get_managed_campaign(db, user, campaign_id)
     campaign.status = CampaignStatus.ARCHIVED.value
     campaign.updated_by = user.id
+    if campaign.product_ids is None:
+        campaign.product_ids = []
     await db.commit()
     await db.refresh(campaign)
     return campaign
